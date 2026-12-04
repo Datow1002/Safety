@@ -1110,6 +1110,9 @@
                                     <i class="fa-solid fa-clipboard-check text-amber-400 mr-1.5"></i>已完成簽名人員
                                 </h3>
                                 <div class="flex items-center gap-1.5">
+                                    <button type="button" id="btnTab2SyncRemoteSigs" onclick="pullGuestSigsFromRemote(false)" class="bg-sky-500/25 hover:bg-sky-500/40 text-sky-200 border border-sky-400/40 font-bold px-2 py-0.5 rounded-lg text-[11px] transition" title="從遠端後台同步工班手機上傳的簽名">
+                                        <i class="fa-solid fa-cloud-arrow-down mr-1"></i>同步收件
+                                    </button>
                                     <button type="button" onclick="openGuestQrModal()" class="bg-emerald-500/25 hover:bg-emerald-500/40 text-emerald-300 border border-emerald-400/40 font-bold px-2 py-0.5 rounded-lg text-[11px] transition" title="開啟 QR Code 讓工班手機掃碼簽名">
                                         <i class="fa-solid fa-qrcode mr-1"></i>掃碼自簽
                                     </button>
@@ -1588,7 +1591,7 @@
         </div>
     </div>
 
-    <!-- ==================== GUEST QR CODE SIGNING MODAL (HOST SIDE - ZERO-BACKEND P2P) ==================== -->
+    <!-- ==================== GUEST QR CODE SIGNING MODAL (REMOTE BACKEND + P2P HYBRID) ==================== -->
     <div id="guestQrModal" class="fixed inset-0 z-[113] hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3">
         <div class="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col animate-fadeIn">
             <div class="px-5 py-3.5 bg-gradient-to-r from-slate-900 to-emerald-950 text-white flex items-center justify-between shrink-0">
@@ -1597,21 +1600,26 @@
                         <i class="fa-solid fa-qrcode text-amber-400"></i>
                         <span>施工人員 (GUEST) 掃碼自簽 QR Code</span>
                     </h3>
-                    <p id="qrModalDocSubtitle" class="text-[11px] text-slate-300 mt-0.5">純 GitHub Pages 免後台直連｜工班掃碼免登入、簽完即時傳回本表單</p>
+                    <p id="qrModalDocSubtitle" class="text-[11px] text-slate-300 mt-0.5">遠端後台直傳｜工班掃碼免登入、免回傳碼，簽完直接上傳回本表單</p>
                 </div>
                 <button type="button" onclick="closeGuestQrModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm shrink-0">✕</button>
             </div>
 
             <div class="p-4 space-y-3.5 overflow-y-auto flex-1">
-                <!-- P2P Direct Connection Status Banner -->
+                <!-- Remote Backend / P2P Connection Status Banner -->
                 <div id="qrRelayStatusBanner" class="rounded-2xl border p-3 text-xs flex flex-wrap items-center justify-between gap-2 bg-amber-50 border-amber-200 text-amber-950">
                     <div class="flex items-center gap-2 min-w-0 flex-1">
                         <span id="qrRelayDot" class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
-                        <span id="qrRelayStatusText" class="font-bold leading-snug">正在建立免後台即時直連通道...</span>
+                        <span id="qrRelayStatusText" class="font-bold leading-snug">正在檢查遠端收件後台狀態...</span>
                     </div>
-                    <button type="button" onclick="reconnectHostPeerSession()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 font-black px-3 py-1.5 rounded-xl text-xs shrink-0 transition">
-                        <i class="fa-solid fa-rotate mr-1"></i>重連通道
-                    </button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" id="btnQrSyncRemoteNow" onclick="pullGuestSigsFromRemote(false)" class="bg-emerald-600 hover:bg-emerald-500 text-white font-black px-3 py-1.5 rounded-xl text-xs transition hidden">
+                            <i class="fa-solid fa-cloud-arrow-down mr-1"></i>立即同步
+                        </button>
+                        <button type="button" id="btnQrReconnectPeer" onclick="reconnectHostPeerSession()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 font-black px-3 py-1.5 rounded-xl text-xs transition">
+                            <i class="fa-solid fa-rotate mr-1"></i>重連通道
+                        </button>
+                    </div>
                 </div>
 
                 <!-- QR Code Display Card -->
@@ -1621,7 +1629,7 @@
                         <span id="qrDocNoTag" class="ml-1.5 font-mono text-[11px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded-lg"></span>
                     </div>
                     <div id="guestQrCodeBox" class="bg-white p-3.5 rounded-2xl border-2 border-slate-200 shadow-sm min-h-[210px] min-w-[210px] flex items-center justify-center"></div>
-                    <p class="text-[11px] text-slate-500 font-semibold leading-snug">請施工人員用手機相機掃描上方 QR Code，簽完即自動傳回。<br><span class="text-amber-700">（等待工班簽名期間，請保持此視窗開啟不關閉）</span></p>
+                    <p id="qrModalHintText" class="text-[11px] text-slate-500 font-semibold leading-snug">請施工人員用手機相機掃描上方 QR Code，檢視危害告知單並簽名上傳。</p>
                     <div class="flex flex-wrap items-center justify-center gap-2 w-full pt-1">
                         <button type="button" onclick="copyGuestSignLink()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 font-black px-3.5 py-2 rounded-xl text-xs transition">
                             <i class="fa-solid fa-link mr-1"></i>複製簽名連結（傳 LINE）
@@ -1635,7 +1643,7 @@
                 <!-- Live Received Signatures Counter -->
                 <div class="bg-white border border-slate-200 rounded-2xl p-3 space-y-2">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-black text-slate-800"><i class="fa-solid fa-users-viewfinder text-blue-600 mr-1"></i>本張表單已簽名人員（即時接收中）</span>
+                        <span class="text-xs font-black text-slate-800"><i class="fa-solid fa-users-viewfinder text-blue-600 mr-1"></i>本張表單已簽名人員（自動同步中）</span>
                         <div class="flex items-center gap-1.5">
                             <span id="qrConnectedPeersBadge" class="text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">0 台連線</span>
                             <span id="qrModalSignedCount" class="text-xs font-black bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full">0 人</span>
@@ -1644,10 +1652,46 @@
                     <div id="qrModalSignedChips" class="flex flex-wrap gap-1.5 text-xs"></div>
                 </div>
 
-                <!-- Offline Return Code Import Fallback (if strict firewall blocks P2P) -->
+                <!-- Remote HTTPS Backend Config (Firebase RTDB / Apps Script Auto-Detect) -->
+                <details id="qrRemoteBackendPanel" class="bg-sky-50/80 border border-sky-200 rounded-2xl p-3 text-xs space-y-2.5">
+                    <summary class="font-black text-sky-950 cursor-pointer flex items-center justify-between">
+                        <span><i class="fa-solid fa-cloud-arrow-up text-sky-600 mr-1.5"></i>遠端簽名收件後台設定（免回傳碼・直接上傳，推薦免費 Firebase）</span>
+                    </summary>
+                    <div class="pt-2 space-y-2.5 text-slate-700 leading-relaxed">
+                        <p class="text-[11px] font-semibold text-slate-600">
+                            貼上您的 <strong>Firebase 即時資料庫網址</strong>（推薦，GitHub Pages 最穩免 Script）或 <strong>Google Apps Script <code>/exec</code> 網址</strong>，廠商掃碼簽完會直接透過 HTTPS 上傳到雲端後台，徹底免除回傳碼，關閉此視窗也能隨時同步收件。
+                        </p>
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <input id="qrRemoteRelayUrlInput" type="url" placeholder="https://你的專案-default-rtdb.asia-southeast1.firebasedatabase.app" class="tbm-field flex-1 bg-white border border-sky-300 rounded-xl px-3 font-mono text-xs text-slate-900">
+                            <div class="flex gap-1.5 shrink-0">
+                                <button type="button" onclick="saveRemoteRelayUrlFromQrModal()" class="bg-sky-600 hover:bg-sky-500 text-white font-black px-3.5 py-2 rounded-xl text-xs transition">儲存並套用</button>
+                                <button type="button" onclick="testRemoteRelayConnection()" class="bg-white hover:bg-sky-100 text-sky-800 border border-sky-300 font-bold px-3 py-2 rounded-xl text-xs transition">測試連線</button>
+                            </div>
+                        </div>
+                        <div class="bg-white/90 border border-sky-200/80 rounded-xl p-2.5 text-[11px] space-y-1.5">
+                            <div class="font-black text-slate-800"><i class="fa-solid fa-fire text-amber-500 mr-1"></i>免費 Firebase 即時資料庫 3 步驟（約 2 分鐘，永久免費 Spark 方案）：</div>
+                            <ol class="list-decimal pl-4 space-y-0.5 text-slate-600 font-medium">
+                                <li>前往 <strong>console.firebase.google.com</strong> 新增專案 → 左側「建構」點選 <strong>Realtime Database</strong> →「建立資料庫」（選新加坡或美國皆可）。</li>
+                                <li>切到「規則 (Rules)」分頁，貼上安全規則並發佈（點下方按鈕一鍵複製規則）。</li>
+                                <li>切回「資料 (Data)」分頁，複製頂端 <code class="bg-slate-100 px-1 rounded">https://...firebasedatabase.app</code> 網址貼到上方輸入框即可！</li>
+                            </ol>
+                            <div class="flex flex-wrap items-center gap-2 pt-1">
+                                <button type="button" onclick="copyFirebaseRulesJson()" class="bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-bold px-2.5 py-1 rounded-lg text-[11px] transition">
+                                    <i class="fa-regular fa-copy mr-1"></i>複製 Firebase 規則 JSON
+                                </button>
+                                <button type="button" onclick="copyGasNativeCodeGs()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 font-bold px-2.5 py-1 rounded-lg text-[11px] transition">
+                                    <i class="fa-solid fa-code mr-1"></i>改用 Apps Script？複製 Code.gs
+                                </button>
+                                <span class="text-[10px] text-slate-500">※ 設定後可至右上角「打包下載 index.html」永久寫入 GitHub</span>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+
+                <!-- Offline Return Code Import Fallback (only if zero internet) -->
                 <details class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs space-y-2">
-                    <summary class="font-bold text-slate-700 cursor-pointer">
-                        <i class="fa-solid fa-paste text-slate-500 mr-1.5"></i>備援方案：若現場訊號受限，貼上工班「簽名回傳碼」匯入
+                    <summary class="font-bold text-slate-600 cursor-pointer">
+                        <i class="fa-solid fa-paste text-slate-400 mr-1.5"></i>極端離線備援：貼上工班「簽名回傳碼」手動匯入
                     </summary>
                     <div class="pt-2 flex gap-2">
                         <input id="offlineGuestCodeInput" type="text" placeholder="貼上工班手機產生的 TBM_SIG:... 回傳碼" class="tbm-field flex-1 bg-white border border-slate-300 rounded-xl px-3 font-mono text-slate-900">
@@ -1904,6 +1948,7 @@
         // =========================================================================
         const EMBEDDED_OAUTH_CLIENT_ID = '583085277230-aunf7v5bis3pbs0o8up53uoumn6diuqn.apps.googleusercontent.com';
         const EMBEDDED_GAS_WEBHOOK_URL = '';
+        const EMBEDDED_REMOTE_RELAY_URL = '';
         const PRODUCTION_COMMERCIAL_MODE = false;
 
         const PERSONAL_DRIVE_FOLDER_NAME = '工安工具箱會議_個人歸檔';
@@ -1917,6 +1962,7 @@
             UI_STATE: 'tbm_ui_state_v5',
             OAUTH_CLIENT_ID: 'tbm_oauth_client_id_v5',
             GAS_URL: 'tbm_gas_url_v5',
+            REMOTE_RELAY_URL: 'tbm_remote_relay_url_v5',
             GOOGLE_AUTH: 'tbm_google_auth_v5',
             GOOGLE_PROFILE: 'tbm_google_profile_v5',
             WELCOME_DISMISSED: 'tbm_welcome_dismissed_v5',
@@ -2570,7 +2616,9 @@
                 requestAnimationFrame(() => resizeCanvasPreserveInk(inlineSigCanvas, inlineSigCtx));
                 renderRosterChips();
                 renderSignedWorkersList();
+                if (getConfiguredRemoteRelayUrl()) pullGuestSigsFromRemote(true);
             } else if (tabNum === 3) {
+                if (getConfiguredRemoteRelayUrl()) pullGuestSigsFromRemote(true);
                 renderA4Report();
             } else if (tabNum === 4) {
                 renderSavedRecordsList();
@@ -5010,6 +5058,7 @@
             }
             const clientId = (inputClientId || getConfiguredOAuthClientId()).replace(/['"\\]/g, '');
             const gasUrl = getConfiguredGasUrl().replace(/['"\\]/g, '');
+            const remoteRelayUrl = getConfiguredRemoteRelayUrl().replace(/['"\\]/g, '');
             const enableCommercial = !!clientId && (document.getElementById('exportCommercialModeCheck')?.checked !== false);
 
             const cloned = document.documentElement.cloneNode(true);
@@ -5028,6 +5077,7 @@
             let html = '<!DOCTYPE html>\n' + cloned.outerHTML;
             html = html.replace(/const\s+EMBEDDED_OAUTH_CLIENT_ID\s*=\s*['"][^'"]*['"];/, `const EMBEDDED_OAUTH_CLIENT_ID = '${clientId}';`);
             html = html.replace(/const\s+EMBEDDED_GAS_WEBHOOK_URL\s*=\s*['"][^'"]*['"];/, `const EMBEDDED_GAS_WEBHOOK_URL = '${gasUrl}';`);
+            html = html.replace(/const\s+EMBEDDED_REMOTE_RELAY_URL\s*=\s*['"][^'"]*['"];/, `const EMBEDDED_REMOTE_RELAY_URL = '${remoteRelayUrl}';`);
             html = html.replace(/const\s+PRODUCTION_COMMERCIAL_MODE\s*=\s*(true|false);/, `const PRODUCTION_COMMERCIAL_MODE = ${enableCommercial ? 'true' : 'false'};`);
             return html;
         }
@@ -5198,6 +5248,259 @@ function deleteProjectFile(req) {
         let guestFsHasInk = false;
         let guestFsInkColor = '#0f172a';
         let guestPageParams = null;
+        let hostRemotePollTimer = null;
+
+        function normalizeRemoteRelayUrl(raw) {
+            return String(raw || '').trim().replace(/\/+$/, '');
+        }
+
+        function getConfiguredRemoteRelayUrl() {
+            try {
+                const stored = normalizeRemoteRelayUrl(localStorage.getItem(STORAGE_KEYS.REMOTE_RELAY_URL));
+                if (stored) return stored;
+            } catch (e) {}
+            const embedded = normalizeRemoteRelayUrl(EMBEDDED_REMOTE_RELAY_URL);
+            if (embedded) return embedded;
+            const gasFallback = normalizeRemoteRelayUrl(typeof getConfiguredGasUrl === 'function' ? getConfiguredGasUrl() : '');
+            return gasFallback;
+        }
+
+        function detectRemoteRelayType(url) {
+            const u = normalizeRemoteRelayUrl(url).toLowerCase();
+            if (!u) return 'none';
+            if (u.includes('.firebasedatabase.app') || u.includes('.firebaseio.com')) return 'firebase';
+            if (u.includes('script.google.com/macros/s/') || u.includes('script.googleusercontent.com')) return 'gas';
+            if (u.startsWith('https://')) return 'gas';
+            return 'invalid';
+        }
+
+        function sanitizeRemoteDocKey(docNo) {
+            return String(docNo || 'TBM_DEFAULT').replace(/[^A-Za-z0-9_-]/g, '_');
+        }
+
+        async function pushMeetingBriefToRemote(relayUrl) {
+            const url = normalizeRemoteRelayUrl(relayUrl || getConfiguredRemoteRelayUrl());
+            const type = detectRemoteRelayType(url);
+            if (type === 'none' || type === 'invalid') return false;
+            const brief = getCurrentMeetingBriefObject();
+            const docKey = sanitizeRemoteDocKey(brief.docNo);
+            try {
+                if (type === 'firebase') {
+                    const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(docKey)}.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ...brief, updatedAt: Date.now() })
+                    });
+                    return res.ok;
+                } else {
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({ action: 'saveMeetingBrief', docNo: brief.docNo, brief })
+                    });
+                    return res.ok;
+                }
+            } catch (e) {
+                return false;
+            }
+        }
+
+        async function fetchMeetingBriefFromRemote(relayUrl, docNo) {
+            const url = normalizeRemoteRelayUrl(relayUrl);
+            const type = detectRemoteRelayType(url);
+            if (type === 'none' || type === 'invalid' || !docNo) return null;
+            const docKey = sanitizeRemoteDocKey(docNo);
+            try {
+                if (type === 'firebase') {
+                    const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(docKey)}.json`, { cache: 'no-store' });
+                    if (!res.ok) return null;
+                    const data = await res.json();
+                    return (data && typeof data === 'object' && data.docNo) ? data : null;
+                } else {
+                    const res = await fetch(`${url}?action=getMeetingBrief&docNo=${encodeURIComponent(docNo)}`, { cache: 'no-store' });
+                    if (!res.ok) return null;
+                    const data = await res.json();
+                    return (data && data.brief) ? data.brief : null;
+                }
+            } catch (e) {
+                return null;
+            }
+        }
+
+        async function uploadGuestSigToRemote(relayUrl, sigRecord) {
+            const url = normalizeRemoteRelayUrl(relayUrl);
+            const type = detectRemoteRelayType(url);
+            if (type === 'none' || type === 'invalid') return { ok: false, reason: '未設定有效遠端後台網址' };
+            const docKey = sanitizeRemoteDocKey(sigRecord.docNo);
+            const sigKey = sanitizeRemoteDocKey(sigRecord.id);
+            try {
+                if (type === 'firebase') {
+                    const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(docKey)}/${encodeURIComponent(sigKey)}.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ...sigRecord, uploadedAt: Date.now() })
+                    });
+                    if (!res.ok) {
+                        const errTxt = await res.text().catch(() => '');
+                        return { ok: false, reason: `HTTP ${res.status}${errTxt ? ' ' + errTxt.slice(0, 60) : ''}` };
+                    }
+                    return { ok: true };
+                } else {
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({ action: 'submitGuestSig', docNo: sigRecord.docNo, signature: sigRecord })
+                    });
+                    if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+                    const data = await res.json().catch(() => ({ ok: true }));
+                    return { ok: data.ok !== false, reason: data.error || '' };
+                }
+            } catch (e) {
+                return { ok: false, reason: e.message || '網路連線失敗' };
+            }
+        }
+
+        async function pullGuestSigsFromRemote(silent = false) {
+            const url = getConfiguredRemoteRelayUrl();
+            const type = detectRemoteRelayType(url);
+            if (type === 'none' || type === 'invalid') {
+                if (!silent) {
+                    showToast('尚未設定遠端收件後台，請先點「掃碼自簽」下方設定 Firebase 網址', 'info');
+                }
+                return 0;
+            }
+            const docNo = window.currentMeeting?.docNo || '';
+            if (!docNo) return 0;
+            const docKey = sanitizeRemoteDocKey(docNo);
+            try {
+                let sigList = [];
+                if (type === 'firebase') {
+                    const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(docKey)}.json`, { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+                    if (data && typeof data === 'object') {
+                        sigList = Object.values(data).filter(item => item && item.name && item.signatureDataUrl);
+                    }
+                } else {
+                    const res = await fetch(`${url}?action=getGuestSigs&docNo=${encodeURIComponent(docNo)}`, { cache: 'no-store' });
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+                    if (data && Array.isArray(data.signatures)) {
+                        sigList = data.signatures;
+                    }
+                }
+
+                let addedCount = 0;
+                sigList.forEach(sig => {
+                    const res = acceptIncomingGuestSignature(sig, true);
+                    if (res === 'added') addedCount++;
+                });
+
+                if (addedCount > 0) {
+                    if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
+                    showToast(`☁️ 已從遠端後台同步 ${addedCount} 筆最新工班簽名！`, 'success');
+                } else if (!silent) {
+                    showToast(`已完成同步（單號 ${docNo} 目前共 ${(window.currentMeeting.signatures || []).length} 人簽名）`, 'info');
+                }
+                return addedCount;
+            } catch (e) {
+                if (!silent) {
+                    showToast('遠端同步失敗：' + (e.message || '請檢查資料庫網址與權限規則'), 'error');
+                }
+                return 0;
+            }
+        }
+
+        function copyFirebaseRulesJson() {
+            const rules = JSON.stringify({
+                rules: {
+                    tbm_briefs: { '.read': true, '.write': true },
+                    tbm_sigs: { '.read': true, '.write': true }
+                }
+            }, null, 2);
+            copyTextSafe(rules);
+            showToast('✅ 已複製 Firebase 安全規則 JSON，請貼到 Firebase「規則 (Rules)」發佈！', 'success');
+        }
+
+        async function saveRemoteRelayUrlFromQrModal() {
+            const inp = document.getElementById('qrRemoteRelayUrlInput');
+            const val = normalizeRemoteRelayUrl(inp?.value || '');
+            if (!val) {
+                try { localStorage.removeItem(STORAGE_KEYS.REMOTE_RELAY_URL); } catch (e) {}
+                showToast('已清除遠端後台設定（改回點對點直連模式）', 'info');
+                refreshHostQrRemoteModeUi();
+                renderGuestQrCodeNow();
+                return;
+            }
+            const type = detectRemoteRelayType(val);
+            if (type === 'invalid') {
+                showToast('請貼上正確的 https:// Firebase 網址或 Apps Script /exec 網址', 'error');
+                return;
+            }
+            try { localStorage.setItem(STORAGE_KEYS.REMOTE_RELAY_URL, val); } catch (e) {}
+            if (type === 'gas') {
+                try { localStorage.setItem(STORAGE_KEYS.GAS_URL, val); } catch (e) {}
+            }
+            showToast('⏳ 正在寫入本張危害告知單並更新 QR Code...', 'info');
+            const pushed = await pushMeetingBriefToRemote(val);
+            refreshHostQrRemoteModeUi();
+            renderGuestQrCodeNow();
+            await pullGuestSigsFromRemote(true);
+            if (pushed) {
+                showToast('✅ 遠端後台已連結成功！QR Code 已更新為直傳模式', 'success');
+                const panel = document.getElementById('qrRemoteBackendPanel');
+                if (panel) panel.open = false;
+            } else {
+                showToast('已儲存網址，但測試寫入未成功；請確認 Firebase Rules 已發佈', 'error');
+            }
+        }
+
+        async function testRemoteRelayConnection() {
+            const inp = document.getElementById('qrRemoteRelayUrlInput');
+            const val = normalizeRemoteRelayUrl(inp?.value || getConfiguredRemoteRelayUrl());
+            const type = detectRemoteRelayType(val);
+            if (type === 'none' || type === 'invalid') {
+                showToast('請先輸入有效的 Firebase 或 Apps Script 網址', 'error');
+                return;
+            }
+            showToast('⏳ 正在測試遠端後台讀寫連線...', 'info');
+            const ok = await pushMeetingBriefToRemote(val);
+            if (ok) {
+                showToast(`✅ 連線成功！（${type === 'firebase' ? 'Firebase 即時資料庫' : 'Apps Script 後台'} 可正常讀寫）`, 'success');
+            } else {
+                showToast('❌ 無法寫入遠端後台，請確認網址正確且已發佈讀寫規則', 'error');
+            }
+        }
+
+        function refreshHostQrRemoteModeUi() {
+            const url = getConfiguredRemoteRelayUrl();
+            const type = detectRemoteRelayType(url);
+            const inp = document.getElementById('qrRemoteRelayUrlInput');
+            if (inp && !inp.value && url) inp.value = url;
+
+            const btnSync = document.getElementById('btnQrSyncRemoteNow');
+            const btnReconn = document.getElementById('btnQrReconnectPeer');
+            const hintEl = document.getElementById('qrModalHintText');
+            const panel = document.getElementById('qrRemoteBackendPanel');
+
+            if (type === 'firebase' || type === 'gas') {
+                const label = type === 'firebase' ? 'Firebase 遠端後台' : 'Apps Script 遠端後台';
+                updateHostQrStatus('ready', `已連結 ${label}！工班掃碼簽完直接上傳，免回傳碼、關閉視窗也能收件`);
+                btnSync?.classList.remove('hidden');
+                btnReconn?.classList.add('hidden');
+                if (hintEl) {
+                    hintEl.innerHTML = '請施工人員用手機掃描上方 QR Code，檢視危害告知單並簽名。<br><span class="text-emerald-700 font-bold">（已啟用遠端後台直傳：免回傳碼，主辦端可隨時關閉視窗或稍後按「同步收件」）</span>';
+                }
+                if (panel) panel.open = false;
+            } else {
+                btnSync?.classList.add('hidden');
+                btnReconn?.classList.remove('hidden');
+                if (hintEl) {
+                    hintEl.innerHTML = '請施工人員用手機相機掃描上方 QR Code，簽完即自動傳回。<br><span class="text-amber-700">（尚未設定遠端後台：建議展開下方貼上免費 Firebase 網址，即可徹底免除回傳碼）</span>';
+                }
+                if (panel) panel.open = true;
+            }
+        }
 
         const PEER_ICE_CONFIG = {
             config: {
@@ -5251,6 +5554,10 @@ function deleteProjectFile(req) {
             if (m.weather) params.set('weather', m.weather);
             if (Array.isArray(m.selectedPresets) && m.selectedPresets.length > 0) {
                 params.set('presets', m.selectedPresets.join(','));
+            }
+            const relayUrl = getConfiguredRemoteRelayUrl();
+            if (relayUrl && detectRemoteRelayType(relayUrl) !== 'invalid') {
+                params.set('api', relayUrl);
             }
             return `${getCleanBasePageUrl()}?${params.toString()}`;
         }
@@ -5326,7 +5633,7 @@ function deleteProjectFile(req) {
             `).join('');
         }
 
-        function acceptIncomingGuestSignature(sig) {
+        function acceptIncomingGuestSignature(sig, silentToast = false) {
             if (!sig || !sig.name || !sig.signatureDataUrl) return false;
             const docTarget = sig.docNo || window.currentMeeting.docNo;
             const targetMeeting = (docTarget === window.currentMeeting.docNo)
@@ -5334,7 +5641,7 @@ function deleteProjectFile(req) {
                 : window.savedMeetings.find(m => m.docNo === docTarget) || window.currentMeeting;
 
             const existingIds = new Set((targetMeeting.signatures || []).map(s => s.id));
-            if (sig.id && existingIds.has(sig.id)) return true;
+            if (sig.id && existingIds.has(sig.id)) return 'duplicate';
 
             targetMeeting.isDefaultUnmodified = false;
             targetMeeting.signatures.push({
@@ -5358,8 +5665,10 @@ function deleteProjectFile(req) {
                 renderQrModalSignedChips();
             }
             persistAllStateImmediately(true);
-            showToast(`📥 已即時接收「${sig.name}」的手機簽名！`, 'success');
-            return true;
+            if (!silentToast) {
+                showToast(`📥 已即時接收「${sig.name}」的手機簽名！`, 'success');
+            }
+            return 'added';
         }
 
         function initHostBroadcastChannel() {
@@ -5414,7 +5723,11 @@ function deleteProjectFile(req) {
 
                 hostPeer.on('open', (id) => {
                     hostPeerId = id;
-                    updateHostQrStatus('ready', '免後台直連通道已就緒！工班掃碼簽完名會即時傳回本張表單');
+                    if (!getConfiguredRemoteRelayUrl()) {
+                        updateHostQrStatus('ready', '免後台直連通道已就緒！工班掃碼簽完名會即時傳回本張表單');
+                    } else {
+                        refreshHostQrRemoteModeUi();
+                    }
                     renderGuestQrCodeNow();
                 });
 
@@ -5456,7 +5769,9 @@ function deleteProjectFile(req) {
                 });
 
                 hostPeer.on('error', () => {
-                    updateHostQrStatus('error', '直連通道連線異常，請點右側「重連通道」或使用離線回傳碼備援');
+                    if (!getConfiguredRemoteRelayUrl()) {
+                        updateHostQrStatus('error', '直連通道連線異常，建議於下方設定免費 Firebase 遠端後台');
+                    }
                     renderGuestQrCodeNow();
                 });
             } catch (e) {
@@ -5477,11 +5792,27 @@ function deleteProjectFile(req) {
             const modal = document.getElementById('guestQrModal');
             modal.classList.remove('hidden');
             modal.classList.add('flex');
+
+            const relayUrl = getConfiguredRemoteRelayUrl();
+            refreshHostQrRemoteModeUi();
             renderGuestQrCodeNow();
+
+            if (relayUrl && detectRemoteRelayType(relayUrl) !== 'invalid') {
+                pushMeetingBriefToRemote(relayUrl);
+                pullGuestSigsFromRemote(true);
+                if (hostRemotePollTimer) clearInterval(hostRemotePollTimer);
+                hostRemotePollTimer = setInterval(() => {
+                    pullGuestSigsFromRemote(true);
+                }, 4000);
+            }
             startHostPeerSession(false);
         }
 
         function closeGuestQrModal() {
+            if (hostRemotePollTimer) {
+                clearInterval(hostRemotePollTimer);
+                hostRemotePollTimer = null;
+            }
             const modal = document.getElementById('guestQrModal');
             if (modal) {
                 modal.classList.add('hidden');
@@ -5919,7 +6250,7 @@ function deleteProjectFile(req) {
             });
         }
 
-        function connectGuestToHostPeer(targetPeerId) {
+        function connectGuestToHostPeer(targetPeerId, silentStatus = false) {
             // Also connect BroadcastChannel for same-device / preview tab instant sync
             if (typeof BroadcastChannel !== 'undefined') {
                 try {
@@ -5936,17 +6267,17 @@ function deleteProjectFile(req) {
             }
 
             if (!targetPeerId || typeof Peer === 'undefined') {
-                updateGuestConnUi('offline', '離線簽名模式：簽完後可複製回傳碼交給主辦人員');
+                if (!silentStatus) updateGuestConnUi('offline', '離線簽名模式：簽完後可複製回傳碼交給主辦人員');
                 return;
             }
 
-            updateGuestConnUi('connecting', '正在連線至現場主辦表單...');
+            if (!silentStatus) updateGuestConnUi('connecting', '正在連線至現場主辦表單...');
             try {
                 guestPeer = new Peer(PEER_ICE_CONFIG);
                 guestPeer.on('open', () => {
                     guestConn = guestPeer.connect(targetPeerId, { reliable: true });
                     guestConn.on('open', () => {
-                        updateGuestConnUi('connected', '已連線至現場主辦表單！簽完點上傳即可即時回傳');
+                        if (!silentStatus) updateGuestConnUi('connected', '已連線至現場主辦表單！簽完點上傳即可即時回傳');
                         try { guestConn.send({ type: 'request_brief' }); } catch (e) {}
                     });
                     guestConn.on('data', (msg) => {
@@ -5955,17 +6286,17 @@ function deleteProjectFile(req) {
                         }
                     });
                     guestConn.on('close', () => {
-                        updateGuestConnUi('offline', '主辦端已關閉 QR 視窗（簽完仍可複製回傳碼交給主辦）');
+                        if (!silentStatus) updateGuestConnUi('offline', '主辦端已關閉 QR 視窗（簽完仍可複製回傳碼交給主辦）');
                     });
                     guestConn.on('error', () => {
-                        updateGuestConnUi('offline', '無法直連主辦端（簽完仍可複製回傳碼交給主辦）');
+                        if (!silentStatus) updateGuestConnUi('offline', '無法直連主辦端（簽完仍可複製回傳碼交給主辦）');
                     });
                 });
                 guestPeer.on('error', () => {
-                    updateGuestConnUi('offline', '網路環境不支援直連（簽完仍可複製回傳碼交給主辦）');
+                    if (!silentStatus) updateGuestConnUi('offline', '網路環境不支援直連（簽完仍可複製回傳碼交給主辦）');
                 });
             } catch (e) {
-                updateGuestConnUi('offline', '離線簽名模式：簽完後可複製回傳碼交給主辦人員');
+                if (!silentStatus) updateGuestConnUi('offline', '離線簽名模式：簽完後可複製回傳碼交給主辦人員');
             }
         }
 
@@ -5975,6 +6306,7 @@ function deleteProjectFile(req) {
             guestPageParams = {
                 docNo: p.get('docNo') || '',
                 peer: p.get('peer') || '',
+                api: normalizeRemoteRelayUrl(p.get('api') || getConfiguredRemoteRelayUrl()),
                 proj: p.get('proj') || '工安危害告知與工具箱會議',
                 loc: p.get('loc') || '-',
                 date: p.get('date') || getLocalDateString(),
@@ -6027,7 +6359,16 @@ function deleteProjectFile(req) {
                 initGuestCanvas();
                 initGuestFullscreenCanvas();
             });
-            connectGuestToHostPeer(guestPageParams.peer);
+            if (guestPageParams.api && detectRemoteRelayType(guestPageParams.api) !== 'invalid') {
+                updateGuestConnUi('connected', '已連結遠端簽名後台！檢視完危害告知後簽名即可直接上傳（免回傳碼）');
+                fetchMeetingBriefFromRemote(guestPageParams.api, guestPageParams.docNo).then((remoteBrief) => {
+                    if (remoteBrief) applyGuestMeetingBrief(remoteBrief);
+                });
+                // Also connect P2P silently if peer is present for sub-second host notification
+                if (guestPageParams.peer) connectGuestToHostPeer(guestPageParams.peer, true);
+            } else {
+                connectGuestToHostPeer(guestPageParams.peer, false);
+            }
 
             window.addEventListener('resize', () => {
                 if (guestSigCanvas && guestSigCtx) resizeCanvasPreserveInk(guestSigCanvas, guestSigCtx);
@@ -6128,14 +6469,32 @@ function deleteProjectFile(req) {
                     signatureDataUrl: sigDataUrl
                 };
 
-                const deliveredDirect = await sendSignatureViaPeerWithAck(sigRecord);
+                let deliveredViaRemote = false;
+                let remoteErrReason = '';
+                if (guestPageParams.api && detectRemoteRelayType(guestPageParams.api) !== 'invalid') {
+                    const remoteRes = await uploadGuestSigToRemote(guestPageParams.api, sigRecord);
+                    if (remoteRes.ok) {
+                        deliveredViaRemote = true;
+                        // Fire-and-forget live ping to Host if P2P/BroadcastChannel is also open
+                        try { sendSignatureViaPeerWithAck(sigRecord); } catch (e) {}
+                    } else {
+                        remoteErrReason = remoteRes.reason || '';
+                    }
+                }
+
+                const deliveredDirect = deliveredViaRemote ? true : await sendSignatureViaPeerWithAck(sigRecord);
 
                 closeGuestFullscreenSignature();
                 document.getElementById('guestSignFormCard').classList.add('hidden');
                 const successCard = document.getElementById('guestSuccessCard');
                 successCard.classList.remove('hidden');
 
-                if (deliveredDirect) {
+                if (deliveredViaRemote) {
+                    document.getElementById('guestSuccessTitle').textContent = `✅ ${name}，簽名已上傳至遠端後台！`;
+                    document.getElementById('guestSuccessDesc').textContent = `您的簽名已透過雲端直接建檔至單號 ${guestPageParams.docNo}，無須複製回傳碼，主辦人員畫面將自動同步。`;
+                    document.getElementById('guestOfflineCodeBox').classList.add('hidden');
+                    showToast('✅ 簽名已成功上傳至遠端後台！', 'success');
+                } else if (deliveredDirect) {
                     document.getElementById('guestSuccessTitle').textContent = `✅ ${name}，簽名已即時傳回表單！`;
                     document.getElementById('guestSuccessDesc').textContent = `您的簽名已直接回傳至單號 ${guestPageParams.docNo}，主辦人員畫面已同步完成建檔。`;
                     document.getElementById('guestOfflineCodeBox').classList.add('hidden');
@@ -6143,15 +6502,18 @@ function deleteProjectFile(req) {
                 } else {
                     const code = 'TBM_SIG:' + btoa(unescape(encodeURIComponent(JSON.stringify(sigRecord))));
                     document.getElementById('guestSuccessTitle').textContent = `✅ ${name}，已完成簽名！`;
-                    document.getElementById('guestSuccessDesc').textContent = '目前與主辦端無法直連（可能主辦視窗已關閉或網路限制），請點下方按鈕複製回傳碼並傳給主辦人員即可匯入。';
+                    document.getElementById('guestSuccessDesc').textContent = remoteErrReason
+                        ? `遠端後台上傳暫時受限（${remoteErrReason}），請點下方按鈕複製回傳碼交給主辦人員。`
+                        : '主辦端尚未設定遠端收件後台且目前無法點對點直連，請點下方按鈕複製回傳碼交給主辦人員。';
                     document.getElementById('guestOfflineCodeText').value = code;
                     document.getElementById('guestOfflineCodeBox').classList.remove('hidden');
-                    showToast('已產生離線簽名回傳碼', 'info');
+                    showToast('已產生備援簽名回傳碼', 'info');
                 }
             } catch (e) {
                 showToast('上傳失敗：' + (e.message || e), 'error');
             } finally {
                 if (btn) btn.disabled = false;
+                if (fsBtn) fsBtn.disabled = false;
             }
         }
 
