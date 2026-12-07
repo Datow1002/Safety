@@ -3528,12 +3528,30 @@
         function deleteSignatureRecord(idx) {
             const sig = window.currentMeeting.signatures[idx];
             if (!sig) return;
-            openConfirmDialog('刪除簽名紀錄', `確定要刪除「${sig.name}」的簽名嗎？`, () => {
+            openConfirmDialog('刪除簽名紀錄', `確定要刪除「${sig.name}」的簽名嗎？（將同步從遠端後台移除）`, async () => {
+                const deletedId = sig.id || '';
+                const docNo = window.currentMeeting.docNo || '';
+                if (deletedId) {
+                    if (!Array.isArray(window.currentMeeting.deletedSignatureIds)) {
+                        window.currentMeeting.deletedSignatureIds = [];
+                    }
+                    if (!window.currentMeeting.deletedSignatureIds.includes(deletedId)) {
+                        window.currentMeeting.deletedSignatureIds.push(deletedId);
+                    }
+                }
                 window.currentMeeting.signatures.splice(idx, 1);
                 renderSignedWorkersList();
                 renderRosterChips();
+                if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
+                if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
                 persistAllStateImmediately(true);
-                showToast(`已刪除 ${sig.name} 的簽名`, 'info');
+
+                if (deletedId && typeof deleteGuestSigFromRemote === 'function') {
+                    const remoteDeleted = await deleteGuestSigFromRemote(docNo, deletedId);
+                    showToast(remoteDeleted ? `已刪除 ${sig.name} 的簽名（已同步移除遠端後台紀錄）` : `已刪除 ${sig.name} 的簽名`, 'info');
+                } else {
+                    showToast(`已刪除 ${sig.name} 的簽名`, 'info');
+                }
             });
         }
 
@@ -5360,6 +5378,25 @@ function deleteProjectFile(req) {
             }
         }
 
+        async function deleteGuestSigFromRemote(docNo, sigId) {
+            const url = getConfiguredRemoteRelayUrl();
+            const type = detectRemoteRelayType(url);
+            if (!docNo || !sigId || type === 'none' || type === 'invalid') return false;
+            const docKey = sanitizeRemoteDocKey(docNo);
+            const sigKey = sanitizeRemoteDocKey(sigId);
+            try {
+                if (type === 'firebase') {
+                    const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(docKey)}/${encodeURIComponent(sigKey)}.json`, {
+                        method: 'DELETE'
+                    });
+                    return res.ok;
+                }
+                return false;
+            } catch (e) {
+                return false;
+            }
+        }
+
         async function pullGuestSigsFromRemote(silent = false) {
             const url = getConfiguredRemoteRelayUrl();
             const type = detectRemoteRelayType(url);
@@ -5640,6 +5677,8 @@ function deleteProjectFile(req) {
                 ? window.currentMeeting
                 : window.savedMeetings.find(m => m.docNo === docTarget) || window.currentMeeting;
 
+            const deletedIds = new Set(Array.isArray(targetMeeting.deletedSignatureIds) ? targetMeeting.deletedSignatureIds : []);
+            if (sig.id && deletedIds.has(sig.id)) return 'deleted';
             const existingIds = new Set((targetMeeting.signatures || []).map(s => s.id));
             if (sig.id && existingIds.has(sig.id)) return 'duplicate';
 
