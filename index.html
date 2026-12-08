@@ -197,8 +197,12 @@
 
         .a4-paper {
             width: 794px;
+            min-width: 794px;
+            max-width: 794px;
+            height: 1123px;
             min-height: 1123px;
             max-height: 1123px;
+            flex-shrink: 0;
             font-size: 16px !important;
             background: #ffffff;
             color: #0f172a;
@@ -829,6 +833,45 @@
                 <!-- ======================== TAB 4: 專案紀錄庫 ======================== -->
                 <section id="tabPanel-4" class="hidden space-y-5 animate-fadeIn">
 
+                    <!-- Manager Overview KPI Strip -->
+                    <div id="hostKpiStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                        <button type="button" onclick="switchTab(3)" class="saas-card p-3 sm:p-3.5 text-left hover:border-slate-300 transition group">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-semibold text-slate-500">會議單號狀態</span>
+                                <span id="kpiStatusPill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600">填寫中</span>
+                            </div>
+                            <div id="kpiDocNoText" class="text-xs sm:text-sm font-black font-mono text-slate-900 mt-1.5 truncate">TBM-</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5 group-hover:text-slate-600 transition">檢視歸檔完整度 →</div>
+                        </button>
+
+                        <button type="button" onclick="switchTab(1)" class="saas-card p-3 sm:p-3.5 text-left hover:border-slate-300 transition group">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-semibold text-slate-500">已選風險管控</span>
+                                <i class="fa-solid fa-shield-halved text-amber-500 text-xs"></i>
+                            </div>
+                            <div id="kpiRiskCountText" class="text-xs sm:text-sm font-black text-slate-900 mt-1.5 tabular-nums">危害 0・對策 0</div>
+                            <div id="kpiPpeCountText" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">必戴防護具 0 項</div>
+                        </button>
+
+                        <button type="button" onclick="switchTab(2)" class="saas-card p-3 sm:p-3.5 text-left hover:border-slate-300 transition group">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-semibold text-slate-500">今日現場簽到</span>
+                                <i class="fa-solid fa-pen-nib text-emerald-600 text-xs"></i>
+                            </div>
+                            <div id="kpiSignedCountText" class="text-sm sm:text-base font-black text-slate-900 mt-1 tabular-nums">0 人</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5 group-hover:text-slate-600 transition">前往手寫或掃碼簽名 →</div>
+                        </button>
+
+                        <div class="saas-card p-3 sm:p-3.5 text-left">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[11px] font-semibold text-slate-500">累積專案與歸檔</span>
+                                <i class="fa-solid fa-folder-open text-slate-500 text-xs"></i>
+                            </div>
+                            <div id="kpiArchiveCountText" class="text-xs sm:text-sm font-black text-slate-900 mt-1.5 tabular-nums">本機 0 筆</div>
+                            <div id="kpiCloudCountText" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">雲端 PDF 0 份</div>
+                        </div>
+                    </div>
+
                     <!-- Unified Archive Search & Filter Bar -->
                     <div class="saas-card p-3.5 sm:p-4 flex flex-wrap items-center gap-2.5">
                         <div class="relative flex-1 min-w-[200px]">
@@ -1007,6 +1050,24 @@
                         <button type="button" onclick="selectFontScaleFromModal('auto')" id="fontOpt-auto" class="py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">標準 (自動)</button>
                         <button type="button" onclick="selectFontScaleFromModal('lg')" id="fontOpt-lg" class="py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">加大 112%</button>
                         <button type="button" onclick="selectFontScaleFromModal('xl')" id="fontOpt-xl" class="py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">特大 124%</button>
+                    </div>
+                </div>
+
+                <!-- Sales Pitch Demo Mode -->
+                <div class="pt-2 border-t border-slate-100 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="block text-xs font-bold text-slate-800">業務提案快速演示（Demo 模式）</label>
+                        <span class="text-[10px] text-amber-600 font-semibold">含 4 位擬真簽名與完整報表</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button type="button" onclick="loadSalesDemoCase()" class="py-2 px-3 rounded-xl text-xs font-bold border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 transition inline-flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-wand-magic-sparkles text-amber-600"></i>
+                            <span>載入展示案例</span>
+                        </button>
+                        <button type="button" onclick="clearSalesDemoCase()" class="py-2 px-3 rounded-xl text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition inline-flex items-center justify-center gap-1.5">
+                            <i class="fa-solid fa-eraser text-slate-400"></i>
+                            <span>清空恢復空白</span>
+                        </button>
                     </div>
                 </div>
 
@@ -2034,6 +2095,7 @@
                 }
             }
 
+            updateKpiDashboardStrip();
             if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
             closeBrandSettingsModal();
             showToast('✅ 已套用公司品牌與偏好設定！', 'success');
@@ -2300,6 +2362,7 @@
                 localStorage.setItem(STORAGE_KEYS.UI_STATE, JSON.stringify(bundle.uiState));
             } catch (e) {}
             writeIdbValue('tbm_bundle_v5', bundle);
+            updateKpiDashboardStrip();
 
             const nowText = getLocalTimeString() + ':' + String(new Date().getSeconds()).padStart(2, '0');
             const saveLabel = document.getElementById('autoSaveTimeText');
@@ -2463,6 +2526,7 @@
             renderSignedWorkersList();
             renderQuickHistoryDropdown();
             renderSavedRecordsList();
+            updateKpiDashboardStrip();
             if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
         }
 
@@ -2798,6 +2862,136 @@
             reader.readAsText(file);
         }
 
+        function updateKpiDashboardStrip() {
+            const m = window.currentMeeting || {};
+            const docEl = document.getElementById('kpiDocNoText');
+            const statusPill = document.getElementById('kpiStatusPill');
+            const riskEl = document.getElementById('kpiRiskCountText');
+            const ppeEl = document.getElementById('kpiPpeCountText');
+            const sigEl = document.getElementById('kpiSignedCountText');
+            const archEl = document.getElementById('kpiArchiveCountText');
+            const cloudEl = document.getElementById('kpiCloudCountText');
+
+            if (docEl) docEl.textContent = m.docNo || 'TBM-';
+            const hCount = (m.hazards || []).length;
+            const msCount = (m.measures || []).length;
+            const ppeCount = (m.ppe || []).length;
+            const sigCount = (m.signatures || []).length;
+            if (riskEl) riskEl.textContent = `危害 ${hCount}・對策 ${msCount}`;
+            if (ppeEl) ppeEl.textContent = `必戴防護具 ${ppeCount} 項`;
+            if (sigEl) sigEl.textContent = `${sigCount} 人`;
+            if (archEl) archEl.textContent = `本機 ${(window.savedMeetings || []).length} 筆`;
+            if (cloudEl) cloudEl.textContent = `雲端 PDF ${(window.cloudDrivePdfFiles || []).length} 份`;
+
+            if (statusPill) {
+                const hasBasic = Boolean((m.projectName || '').trim() && (m.contractor || '').trim() && (m.host || '').trim());
+                const hasHazards = (hCount + msCount) > 0;
+                if (hasBasic && hasHazards && sigCount > 0) {
+                    statusPill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
+                    statusPill.textContent = '可歸檔';
+                } else if (hasBasic && hasHazards) {
+                    statusPill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200';
+                    statusPill.textContent = '待簽名';
+                } else {
+                    statusPill.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600';
+                    statusPill.textContent = '填寫中';
+                }
+            }
+        }
+
+        function createRealisticDemoSignatureDataUrl(seedIndex) {
+            const c = document.createElement('canvas');
+            c.width = 240; c.height = 84;
+            const ctx = c.getContext('2d');
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 2.8;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            const strokes = [
+                [[26,52,44,24,62,48],[56,34,88,28,74,56],[98,26,126,56,158,34],[148,48,188,40,210,54]],
+                [[24,38,58,26,48,58],[68,28,96,54,116,24],[122,42,162,32,148,58],[172,34,206,48]],
+                [[30,54,52,22,74,52],[84,32,112,26,98,56],[124,28,144,54,174,30],[178,44,212,42]],
+                [[22,48,48,28,68,46],[74,42,102,32,126,48],[132,36,164,28,188,50],[194,42,218,38]]
+            ][seedIndex % 4];
+            strokes.forEach(pts => {
+                ctx.beginPath();
+                ctx.moveTo(pts[0], pts[1]);
+                for (let i = 2; i < pts.length; i += 2) {
+                    const cx = pts[i], cy = pts[i + 1];
+                    ctx.quadraticCurveTo(cx - 6, cy - 8, cx, cy);
+                }
+                ctx.stroke();
+            });
+            return c.toDataURL('image/png');
+        }
+
+        function loadSalesDemoCase() {
+            const dateStr = getLocalDateString();
+            const timeStr = getLocalTimeString();
+            const pin = generatePin4();
+            const chosenIds = ['height', 'lifting', 'electric'];
+            const hazardsSet = new Set(), measuresSet = new Set(), ppeSet = new Set();
+            chosenIds.forEach(id => {
+                const p = HAZARD_PRESETS.find(x => x.id === id);
+                if (!p) return;
+                (p.hazards || []).forEach(h => hazardsSet.add(h));
+                (p.measures || []).forEach(ms => measuresSet.add(ms));
+                (p.ppe || []).forEach(pp => ppeSet.add(pp));
+            });
+            const demoSigners = [
+                { name: '林建宏', contractor: '宏達機電工程股份有限公司', role: '吊裝領班', time: timeStr },
+                { name: '黃俊傑', contractor: '宏達機電工程股份有限公司', role: '機電技師', time: timeStr },
+                { name: '吳明哲', contractor: '宏達機電工程股份有限公司', role: '配電技術員', time: timeStr },
+                { name: 'NGUYEN VAN MINH', contractor: '宏達機電工程股份有限公司', role: '施工人員', time: timeStr }
+            ];
+            window.currentMeeting = {
+                docNo: `TBM-${dateStr.replace(/-/g, '')}-${pin}`,
+                pin: pin,
+                projectName: '竹科三期無塵室冰水主機吊裝與配電盤檢修工程',
+                location: 'B 棟三樓機房吊裝區',
+                date: dateStr,
+                time: timeStr,
+                weather: '晴天',
+                weatherTemp: 27,
+                weatherWind: 11,
+                contractor: '宏達機電工程股份有限公司',
+                host: '陳志明（職安管理師）',
+                workSummary: '冰水主機高處吊掛定位、施工架組搭與主配電盤斷電檢修作業',
+                selectedPresets: chosenIds,
+                hazards: Array.from(hazardsSet),
+                measures: Array.from(measuresSet),
+                ppe: Array.from(ppeSet),
+                preChecks: [...DEFAULT_PRE_CHECKS],
+                notes: '吊掛下方嚴禁人員通行，配電盤檢修前務必完成上鎖掛牌（LOTO）與檢電確認。',
+                photos: [],
+                signatures: demoSigners.map((s, idx) => ({
+                    id: `demo_sig_${Date.now()}_${idx}`,
+                    name: s.name,
+                    contractor: s.contractor,
+                    role: s.role,
+                    time: s.time,
+                    signatureDataUrl: createRealisticDemoSignatureDataUrl(idx)
+                })),
+                deletedSignatureIds: [],
+                updatedAt: Date.now(),
+                isDefaultUnmodified: false
+            };
+            closeBrandSettingsModal();
+            syncFormFromCurrentMeeting();
+            persistAllStateImmediately(false);
+            switchTab(3);
+            showToast('已載入業務展示案例（含 4 位擬真簽名），可直接展示 ISO 正式 A4 報表', 'success');
+        }
+
+        function clearSalesDemoCase() {
+            window.currentMeeting = createDefaultMeeting(true);
+            closeBrandSettingsModal();
+            syncFormFromCurrentMeeting();
+            persistAllStateImmediately(false);
+            switchTab(1);
+            showToast('已清空展示資料並恢復空白表單', 'info');
+        }
+
         function onDateInputChanged() {
             const newDate = document.getElementById('inputDate').value || getLocalDateString();
             window.currentMeeting.date = newDate;
@@ -2824,21 +3018,26 @@
             const selected = window.currentMeeting.selectedPresets || [];
             container.innerHTML = HAZARD_PRESETS.map(p => {
                 const isSelected = selected.includes(p.id);
+                const hCnt = (p.hazards || []).length;
+                const ppeCnt = (p.ppe || []).length;
                 return `
-                    <button type="button" onclick="toggleHazardPreset('${p.id}')" class="relative text-left p-3 rounded-xl border transition flex items-center gap-2.5 ${
+                    <button type="button" onclick="toggleHazardPreset('${p.id}')" class="relative text-left p-3 rounded-xl border transition flex items-center gap-2.5 overflow-hidden ${
                         isSelected
-                            ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
+                            ? 'bg-slate-900 border-slate-900 border-l-4 border-l-amber-400 text-white shadow-sm'
                             : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400 hover:bg-slate-50'
                     }">
                         <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                            isSelected ? 'bg-amber-400 text-slate-950' : 'bg-slate-100 text-slate-600'
+                            isSelected ? 'bg-amber-400 text-slate-950 shadow-sm' : 'bg-slate-100 text-slate-600'
                         }">
                             <i class="fa-solid ${p.icon}"></i>
                         </div>
                         <div class="min-w-0 flex-1">
-                            <div class="text-xs font-bold truncate">${escapeHtml(p.name)}</div>
-                            <div class="text-[10px] font-medium ${isSelected ? 'text-amber-300' : 'text-slate-400'}">
-                                ${isSelected ? '✓ 已套用' : '點擊加入'}
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-xs font-bold truncate">${escapeHtml(p.name)}</span>
+                                ${isSelected ? '<span class="w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black inline-flex items-center justify-center shrink-0">✓</span>' : ''}
+                            </div>
+                            <div class="text-[10px] font-medium mt-0.5 tabular-nums ${isSelected ? 'text-amber-300' : 'text-slate-400'}">
+                                ${isSelected ? `已套用・危害 ${hCnt}・防護 ${ppeCnt}` : `危害 ${hCnt} 項・防護 ${ppeCnt} 項`}
                             </div>
                         </div>
                     </button>
@@ -3424,6 +3623,7 @@
         function renderSignedWorkersList() {
             const sigs = window.currentMeeting.signatures || [];
             document.getElementById('tabSignedBadge').textContent = sigs.length;
+            updateKpiDashboardStrip();
             const mobBadge = document.getElementById('mobNavSignedBadge');
             if (mobBadge) {
                 mobBadge.textContent = sigs.length;
@@ -3598,29 +3798,37 @@
                 ? `<div style="display:flex; gap:8px; align-items:center;">${photos.map(src => `<img src="${src}" style="height:66px; width:108px; object-fit:cover; border:1px solid #64748b; border-radius:3px;">`).join('')}</div>`
                 : '<div style="font-size:10px; color:#64748b;">現場勤前教育檢點確認完畢（無附照片）</div>';
 
-            const logoBlock = bp.logoDataUrl
-                ? `<img src="${bp.logoDataUrl}" style="height:40px; max-width:110px; object-fit:contain; margin-right:10px; flex-shrink:0;">`
+            const isoLogoCell = bp.logoDataUrl
+                ? `<img src="${bp.logoDataUrl}" style="max-height:46px; max-width:104px; object-fit:contain; display:block; margin:0 auto;">`
+                : `<div style="font-size:12px; font-weight:900; color:#0f172a; letter-spacing:0.5px; line-height:1.2;">${escapeHtml(bp.name || 'SafeSite TBM')}</div><div style="font-size:8.5px; color:#64748b; margin-top:2px; font-weight:700;">OSH MANAGEMENT</div>`;
+
+            const isoCompanyLine = bp.name && bp.name !== DEFAULT_BRAND_PROFILE.name
+                ? `<div style="font-size:11px; font-weight:800; color:#334155; letter-spacing:0.5px;">${escapeHtml(bp.name)}</div>`
                 : '';
 
-            const brandTopLabel = bp.name && bp.name !== DEFAULT_BRAND_PROFILE.name
-                ? `${escapeHtml(bp.name)} ｜ ${escapeHtml(bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}`
-                : escapeHtml(bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle);
-
             return `
-                <div style="display:flex; flex-direction:column; gap:7px; flex:1;">
-                    <div style="display:flex; justify-content:space-between; align-items:flex-end; border-bottom:2.5px solid #0f172a; padding-bottom:6px;">
-                        <div style="display:flex; align-items:center;">
-                            ${logoBlock}
-                            <div>
-                                <div style="font-size:10px; font-weight:700; color:#475569;">${brandTopLabel}</div>
-                                <div style="font-size:20px; font-weight:900; color:#0f172a; letter-spacing:1px; margin-top:2px;">工安危害告知與工具箱會議簽到紀錄表</div>
-                            </div>
-                        </div>
-                        <div style="text-align:right; font-size:10px; line-height:1.45; shrink:0;">
-                            <div style="font-weight:700; font-family:monospace;">單號：${escapeHtml(m.docNo)}</div>
-                            <div style="color:#475569; font-family:monospace;">日期：${escapeHtml(m.date)}</div>
-                        </div>
-                    </div>
+                <div style="display:flex; flex-direction:column; gap:6px; flex:1;">
+                    <!-- ISO 45001 Three-Column Document Control Header -->
+                    <table class="a4-table" style="border:1.5px solid #0f172a;">
+                        <colgroup><col style="width:19%;"><col style="width:53%;"><col style="width:28%;"></colgroup>
+                        <tr>
+                            <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 6px; background:#ffffff;">
+                                ${isoLogoCell}
+                            </td>
+                            <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 8px; background:#ffffff;">
+                                ${isoCompanyLine}
+                                <div style="font-size:17px; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表</div>
+                                <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
+                            </td>
+                            <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
+                        </tr>
+                        <tr>
+                            <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(m.docNo)}</span></td>
+                        </tr>
+                        <tr>
+                            <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ 1 / 1</span></td>
+                        </tr>
+                    </table>
 
                     <table class="a4-table" style="font-size:10.5px;">
                         <colgroup><col style="width:12%;"><col style="width:28%;"><col style="width:11%;"><col style="width:21%;"><col style="width:11%;"><col style="width:17%;"></colgroup>
@@ -3689,12 +3897,32 @@
                     </table>
                 </div>
 
-                <table class="a4-table" style="font-size:10.5px; margin-top:8px;">
-                    <colgroup><col style="width:42%;"><col style="width:29%;"><col style="width:29%;"></colgroup>
+                ${photos.length > 0 ? `
+                <table class="a4-table" style="font-size:9.5px; margin-top:6px;">
+                    <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
                     <tr>
-                        <td style="height:74px; vertical-align:middle;">${photosHtml}</td>
-                        <td style="vertical-align:middle; padding-left:10px;"><div style="font-weight:700;">會議主持人簽章：${escapeHtml(m.host || '')}</div></td>
-                        <td style="vertical-align:middle; padding-left:10px;"><div style="font-weight:700;">工地主任 / 職安複核：</div></td>
+                        <th>現場佐證照片</th>
+                        <td style="padding:4px 8px;">${photosHtml}</td>
+                    </tr>
+                </table>` : ''}
+
+                <!-- ISO 45001 Three-Column Official Approval & Stamp Row -->
+                <table class="a4-table" style="font-size:10px; margin-top:6px; border:1.5px solid #0f172a;">
+                    <colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup>
+                    <tr>
+                        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">會議主持人 / 工安人員</th>
+                        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">工地主任 / 承攬商覆核</th>
+                        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">監造 / 業主核備</th>
+                    </tr>
+                    <tr>
+                        <td style="height:44px; vertical-align:bottom; padding:4px 8px; font-size:9.5px; color:#334155;">
+                            <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+                                <span style="font-weight:700; color:#0f172a;">${escapeHtml(m.host || '')}</span>
+                                <span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span>
+                            </div>
+                        </td>
+                        <td style="height:44px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+                        <td style="height:44px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
                     </tr>
                 </table>
             `;
@@ -3717,9 +3945,11 @@
                 const wrapper = document.getElementById(wrapperId);
                 const sheet = document.getElementById(sheetId);
                 if (!wrapper || !sheet || wrapper.clientWidth < 50) return;
-                const scale = Math.min(1, (wrapper.clientWidth - 4) / 794);
+                const availW = Math.max(200, wrapper.clientWidth - 8);
+                const scale = Math.min(1, availW / 794);
+                sheet.style.transformOrigin = 'top center';
                 sheet.style.transform = `scale(${scale})`;
-                wrapper.style.height = `${Math.ceil(1123 * scale) + 12}px`;
+                wrapper.style.height = `${Math.ceil(1123 * scale) + 16}px`;
             };
             scaleTarget('a4ReportScaleWrapper', 'a4ReportSheet');
             if (window.isPcSplitMode) scaleTarget('pcSplitScaleWrapper', 'pcSplitPreviewMount');
@@ -4426,6 +4656,7 @@
         }
 
         function renderDrivePdfFilesList() {
+            updateKpiDashboardStrip();
             const el = document.getElementById('drivePdfFilesContainer');
             if (!el) return;
             if (!isPersonalDriveConnected()) {
@@ -5005,6 +5236,14 @@
                 }
             });
 
+            if (typeof ResizeObserver !== 'undefined') {
+                const a4Ro = new ResizeObserver(() => requestAnimationFrame(fitA4PreviewToScreen));
+                ['a4ReportScaleWrapper', 'pcSplitScaleWrapper'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) a4Ro.observe(el);
+                });
+                window.a4PreviewResizeObserver = a4Ro;
+            }
             window.addEventListener('resize', () => {
                 if (window.activeTab === 2) resizeCanvasPreserveInk(inlineSigCanvas, inlineSigCtx);
                 if (!document.getElementById('soloFullscreenModal').classList.contains('hidden')) resizeCanvasPreserveInk(fsSigCanvas, fsSigCtx);
