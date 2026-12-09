@@ -1483,13 +1483,19 @@
                     </div>
                     <div id="guestQrCodeBox" class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm min-h-[210px] min-w-[210px] flex items-center justify-center"></div>
                     <p id="qrModalHintText" class="text-[0.78rem] text-slate-500 font-medium leading-snug">請施工人員以手機相機掃描上方 QR Code，檢視危害告知單並親筆簽名。</p>
-                    <div class="flex flex-wrap items-center justify-center gap-2 w-full pt-1">
-                        <button type="button" onclick="copyGuestSignLink()" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs transition">
-                            <i class="fa-solid fa-link text-amber-400 mr-1.5"></i>複製簽名連結
+                    <div class="w-full space-y-2 pt-1">
+                        <button type="button" onclick="copyGuestLineNotice()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs shadow-sm transition inline-flex items-center justify-center gap-1.5">
+                            <i class="fa-brands fa-line text-sm"></i>
+                            <span>一鍵複製 LINE 危害告知通知＋簽名連結</span>
                         </button>
-                        <button type="button" onclick="previewGuestModeInModal()" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-xs transition">
-                            <i class="fa-solid fa-mobile-screen mr-1"></i>預覽掃碼畫面
-                        </button>
+                        <div class="flex flex-wrap items-center justify-center gap-2 w-full">
+                            <button type="button" onclick="copyGuestSignLink()" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs transition">
+                                <i class="fa-solid fa-link text-amber-400 mr-1.5"></i>複製簽名連結
+                            </button>
+                            <button type="button" onclick="previewGuestModeInModal()" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-xs transition">
+                                <i class="fa-solid fa-mobile-screen mr-1"></i>預覽掃碼畫面
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -5735,6 +5741,28 @@
         function copyGuestSignLink() {
             copyTextSafe(buildGuestSigningUrl());
             showToast('✅ 已複製工班專屬簽名連結，可直接傳至 LINE 群組！', 'success');
+        }
+
+        function copyGuestLineNotice() {
+            const m = window.currentMeeting || {};
+            const relayUrl = getConfiguredRemoteRelayUrl();
+            if (relayUrl) pushMeetingBriefToRemote(relayUrl);
+            const signUrl = buildGuestSigningUrl();
+            const hazards = (m.hazards || []).slice(0, 4).map((h, i) => `${i + 1}. ${h}`).join('；');
+            const ppe = (m.ppe || []).join('、');
+            const lines = [
+                '【施工前工安危害告知暨簽到通知】',
+                `工程名稱：${m.projectName || '現場作業（未命名）'}`,
+                m.contractor ? `承攬廠商：${m.contractor}` : '',
+                `作業時間：${m.date || ''} ${m.time || ''}｜地點：${m.location || '現場'}`,
+                hazards ? `重點危害提醒：${hazards}` : '',
+                ppe ? `應穿戴防護具：${ppe}` : '',
+                '',
+                '請承攬廠商代表／現場人員於開工前點開下方連結詳閱危害內容並親筆簽名（收到請回覆「已知悉」）：',
+                signUrl
+            ].filter(line => line !== '');
+            copyTextSafe(lines.join('\n'));
+            showToast('✅ 已複製 LINE 危害告知通知與簽名連結，可直接貼到群組！', 'success');
         }
 
         function previewGuestModeInModal() {
