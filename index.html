@@ -5650,16 +5650,13 @@
             const url = new URL(window.location.href);
             url.search = ''; url.hash = '';
             const params = new URLSearchParams();
-            params.set('guest', '1'); params.set('docNo', m.docNo || '');
-            if (m.projectName) params.set('proj', m.projectName.slice(0, 32));
-            if (m.location) params.set('loc', m.location.slice(0, 24));
-            if (m.date) params.set('date', m.date);
-            if (m.time) params.set('time', m.time);
-            if (m.contractor) params.set('contractor', m.contractor.slice(0, 24));
-            if (m.host) params.set('host', m.host.slice(0, 16));
-            if (Array.isArray(m.selectedPresets) && m.selectedPresets.length > 0) params.set('presets', m.selectedPresets.join(','));
+            params.set('g', '1');
+            params.set('d', m.docNo || '');
             const relayUrl = getConfiguredRemoteRelayUrl();
-            if (relayUrl) params.set('api', relayUrl);
+            const defaultRelay = normalizeRemoteRelayUrl(EMBEDDED_REMOTE_RELAY_URL);
+            if (relayUrl && relayUrl !== defaultRelay) {
+                params.set('api', relayUrl);
+            }
             return `${url.toString()}?${params.toString()}`;
         }
 
@@ -5739,8 +5736,10 @@
         }
 
         function copyGuestSignLink() {
+            const relayUrl = getConfiguredRemoteRelayUrl();
+            if (relayUrl) pushMeetingBriefToRemote(relayUrl);
             copyTextSafe(buildGuestSigningUrl());
-            showToast('✅ 已複製工班專屬簽名連結，可直接傳至 LINE 群組！', 'success');
+            showToast('✅ 已複製工班專屬短網址，可直接傳至 LINE 群組！', 'success');
         }
 
         function copyGuestLineNotice() {
@@ -5748,19 +5747,21 @@
             const relayUrl = getConfiguredRemoteRelayUrl();
             if (relayUrl) pushMeetingBriefToRemote(relayUrl);
             const signUrl = buildGuestSigningUrl();
-            const hazards = (m.hazards || []).slice(0, 4).map((h, i) => `${i + 1}. ${h}`).join('；');
-            const ppe = (m.ppe || []).join('、');
+            const rawHazards = (m.hazards || []).filter(Boolean);
+            const hazardLines = rawHazards.slice(0, 6).map((h, i) => `${i + 1}. ${h}`);
+            if (rawHazards.length > 6) hazardLines.push(`（以上共 ${rawHazards.length} 項，其餘請於簽到頁面詳閱）`);
+            const ppe = Array.from(new Set((m.ppe || []).filter(Boolean))).join('、');
             const lines = [
                 '【施工前工安危害告知暨簽到通知】',
                 `工程名稱：${m.projectName || '現場作業（未命名）'}`,
                 m.contractor ? `承攬廠商：${m.contractor}` : '',
                 `作業時間：${m.date || ''} ${m.time || ''}｜地點：${m.location || '現場'}`,
-                hazards ? `重點危害提醒：${hazards}` : '',
+                ...(hazardLines.length > 0 ? ['重點危害提醒：', ...hazardLines] : []),
                 ppe ? `應穿戴防護具：${ppe}` : '',
                 '',
                 '請承攬廠商代表／現場人員於開工前點開下方連結詳閱危害內容並親筆簽名（收到請回覆「已知悉」）：',
                 signUrl
-            ].filter(line => line !== '');
+            ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
             copyTextSafe(lines.join('\n'));
             showToast('✅ 已複製 LINE 危害告知通知與簽名連結，可直接貼到群組！', 'success');
         }
@@ -5814,7 +5815,9 @@
         // ---- GUEST PAGE HANDLERS ----
         function isGuestModeUrl() {
             const p = new URLSearchParams(window.location.search);
-            return p.get('guest') === '1' && !!p.get('docNo');
+            const flag = p.get('g') === '1' || p.get('guest') === '1';
+            const docNo = p.get('d') || p.get('docNo');
+            return flag && !!docNo;
         }
 
         const GUEST_SELF_PROFILES_KEY = 'tbm_guest_self_profiles_v1';
@@ -6259,7 +6262,7 @@
             loadBrandProfile();
             if (isGuestModeUrl()) {
                 const p = new URLSearchParams(window.location.search);
-                guestPageParams = { docNo: p.get('docNo') || '', api: normalizeRemoteRelayUrl(p.get('api') || getConfiguredRemoteRelayUrl()), contractor: p.get('contractor') || '' };
+                guestPageParams = { docNo: p.get('d') || p.get('docNo') || '', api: normalizeRemoteRelayUrl(p.get('api') || getConfiguredRemoteRelayUrl()), contractor: p.get('contractor') || '' };
                 document.getElementById('hostMainHeader').style.display = 'none';
                 document.getElementById('mainWorkspace').style.display = 'none';
                 document.getElementById('hostMobileBottomNav').style.display = 'none';
