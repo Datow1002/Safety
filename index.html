@@ -692,6 +692,11 @@
                                 <span>新人員自動存入名冊</span>
                             </label>
                         </div>
+                        <div id="hostRosterSearchWrap" class="hidden relative">
+                            <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input id="hostRosterSearchInput" type="text" placeholder="搜尋姓名、廠商或工種..." oninput="renderRosterChips()" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl pl-8 pr-8 text-xs text-slate-900 font-medium focus:outline-none" style="height:2.25rem;">
+                            <button type="button" onclick="clearHostRosterSearch()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs">✕</button>
+                        </div>
                         <div id="workerRosterChips" class="space-y-2.5"></div>
                     </div>
 
@@ -1608,8 +1613,13 @@
                         </span>
                         <span class="text-[0.72rem] text-slate-500">點選後免打字直接簽名</span>
                     </div>
+                    <div class="relative">
+                        <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input id="guestRosterSearchInput" type="text" placeholder="搜尋姓名、廠商或工種..." oninput="renderGuestRosterPicker()" class="tbm-field bg-white border border-slate-200 focus:border-slate-900 rounded-xl pl-8 pr-8 text-xs text-slate-900 font-medium focus:outline-none" style="height:2.25rem;">
+                        <button type="button" onclick="clearGuestRosterSearch()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs">✕</button>
+                    </div>
                     <div id="guestRosterContractorTabs" class="flex flex-wrap gap-1.5"></div>
-                    <div id="guestRosterChipsContainer" class="space-y-2 max-h-48 overflow-y-auto pr-0.5"></div>
+                    <div id="guestRosterChipsContainer" class="space-y-2 max-h-52 overflow-y-auto pr-0.5"></div>
                 </div>
 
                 <!-- Layer 2: Worker Phone Local Memory -->
@@ -3611,8 +3621,22 @@
             }
         }
 
+        window.hostRosterForceExpandAll = false;
+
+        function clearHostRosterSearch() {
+            const inp = document.getElementById('hostRosterSearchInput');
+            if (inp) inp.value = '';
+            renderRosterChips();
+        }
+
         function setRosterContractorFilter(groupName) {
             window.activeRosterContractorFilter = groupName || '__ALL__';
+            if (groupName !== '__ALL__') window.hostRosterForceExpandAll = false;
+            renderRosterChips();
+        }
+
+        function toggleHostRosterExpandAll() {
+            window.hostRosterForceExpandAll = !window.hostRosterForceExpandAll;
             renderRosterChips();
         }
 
@@ -3628,12 +3652,16 @@
 
         function renderRosterChips() {
             const container = document.getElementById('workerRosterChips');
+            const searchWrap = document.getElementById('hostRosterSearchWrap');
             if (!container) return;
             const signedNames = new Set((window.currentMeeting.signatures || []).map(s => s.name));
             if (window.workerRoster.length === 0) {
+                if (searchWrap) searchWrap.classList.add('hidden');
                 container.innerHTML = '<span class="text-xs text-slate-400">尚無常用人員，點擊「管理名冊」新增，或簽名時自動存入。</span>';
                 return;
             }
+            if (searchWrap) searchWrap.classList.toggle('hidden', window.workerRoster.length < 6);
+            const kw = (document.getElementById('hostRosterSearchInput')?.value || '').trim().toLowerCase();
             const groups = getGroupedWorkerRoster();
             const groupNames = Array.from(groups.keys());
             if (window.activeRosterContractorFilter !== '__ALL__' && !groups.has(window.activeRosterContractorFilter)) {
@@ -3678,18 +3706,41 @@
 
             updateRosterGroupModeButton();
 
+            const matchesKw = ({ w }) => {
+                if (!kw) return true;
+                return (w.name || '').toLowerCase().includes(kw)
+                    || (w.contractor || '').toLowerCase().includes(kw)
+                    || (w.role || '').toLowerCase().includes(kw);
+            };
+
             if (window.rosterGroupMode === 'flat') {
-                const allItems = (window.workerRoster || []).map((w, idx) => ({ w, idx }));
-                container.innerHTML = `<div class="flex flex-wrap gap-1.5">${allItems.map(renderChip).join('')}</div>`;
+                const allItems = (window.workerRoster || []).map((w, idx) => ({ w, idx })).filter(matchesKw);
+                container.innerHTML = allItems.length > 0
+                    ? `<div class="flex flex-wrap gap-1.5 max-h-60 overflow-y-auto pr-0.5">${allItems.map(renderChip).join('')}</div>`
+                    : '<div class="text-xs text-slate-400 py-2">找不到符合搜尋關鍵字的人員</div>';
                 return;
             }
 
-            const visibleGroups = window.activeRosterContractorFilter === '__ALL__'
+            if (!kw && window.activeRosterContractorFilter === '__ALL__' && groupNames.length > 1 && window.workerRoster.length > 24 && !window.hostRosterForceExpandAll) {
+                container.innerHTML = `
+                    <div class="w-full space-y-2.5">
+                        ${filterBarHtml}
+                        <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-xs text-slate-600">
+                            <span>名冊共 <strong>${window.workerRoster.length}</strong> 人（${groupNames.length} 家廠商），請點上方廠商展開或輸入關鍵字搜尋。</span>
+                            <button type="button" onclick="toggleHostRosterExpandAll()" class="text-slate-900 font-bold hover:underline shrink-0">全部展開</button>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            const visibleGroups = kw
                 ? groupNames
-                : [window.activeRosterContractorFilter];
+                : (window.activeRosterContractorFilter === '__ALL__' ? groupNames : [window.activeRosterContractorFilter]);
 
             const groupedBodyHtml = visibleGroups.map(g => {
-                const items = groups.get(g) || [];
+                const items = (groups.get(g) || []).filter(matchesKw);
+                if (items.length === 0) return '';
                 return `
                     <div class="w-full space-y-1.5">
                         <div class="flex items-center gap-1.5 text-[0.72rem] font-bold text-slate-500">
@@ -3702,9 +3753,13 @@
                         </div>
                     </div>
                 `;
-            }).join('');
+            }).filter(Boolean).join('');
 
-            container.innerHTML = `<div class="w-full space-y-2.5">${filterBarHtml}${groupedBodyHtml}</div>`;
+            const collapseHint = (!kw && window.hostRosterForceExpandAll && window.workerRoster.length > 24 && window.activeRosterContractorFilter === '__ALL__')
+                ? '<div class="text-right"><button type="button" onclick="toggleHostRosterExpandAll()" class="text-[0.72rem] font-bold text-slate-500 hover:text-slate-900">收合名單</button></div>'
+                : '';
+
+            container.innerHTML = `<div class="w-full space-y-2.5">${filterBarHtml}${groupedBodyHtml || '<div class="text-xs text-slate-400 py-2">找不到符合搜尋關鍵字的人員</div>'}${collapseHint}</div>`;
         }
 
         function renderFullscreenRosterStrip() {
@@ -5329,7 +5384,7 @@
             const m = window.currentMeeting || {};
             const allowRoster = getAllowGuestRosterPick();
             const roster = allowRoster
-                ? (window.workerRoster || []).slice(0, 120).map(w => ({
+                ? (window.workerRoster || []).slice(0, 500).map(w => ({
                     name: String(w?.name || '').trim(),
                     contractor: String(w?.contractor || '').trim(),
                     role: String(w?.role || '施工人員').trim()
@@ -5572,8 +5627,22 @@
             }).join('');
         }
 
+        let guestRosterForceExpandAll = false;
+
+        function clearGuestRosterSearch() {
+            const inp = document.getElementById('guestRosterSearchInput');
+            if (inp) inp.value = '';
+            renderGuestRosterPicker();
+        }
+
         function setGuestRosterContractorFilter(gName) {
             guestActiveContractorFilter = gName || '__ALL__';
+            if (gName !== '__ALL__') guestRosterForceExpandAll = false;
+            renderGuestRosterPicker();
+        }
+
+        function toggleGuestRosterExpandAll() {
+            guestRosterForceExpandAll = !guestRosterForceExpandAll;
             renderGuestRosterPicker();
         }
 
@@ -5618,11 +5687,28 @@
                 tabsEl.innerHTML = '';
             }
 
-            const curName = (document.getElementById('guestInputName')?.value || '').trim();
-            const visibleGroups = guestActiveContractorFilter === '__ALL__' ? groupNames : [guestActiveContractorFilter];
+            const kw = (document.getElementById('guestRosterSearchInput')?.value || '').trim().toLowerCase();
+            if (!kw && guestActiveContractorFilter === '__ALL__' && groupNames.length > 1 && guestRemoteRoster.length > 24 && !guestRosterForceExpandAll) {
+                listEl.innerHTML = `
+                    <div class="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-600">
+                        <span>名單共 <strong>${guestRemoteRoster.length}</strong> 人，請先點上方廠商或輸入關鍵字搜尋。</span>
+                        <button type="button" onclick="toggleGuestRosterExpandAll()" class="text-slate-900 font-bold hover:underline shrink-0">展開全部</button>
+                    </div>
+                `;
+                return;
+            }
 
-            listEl.innerHTML = visibleGroups.map(g => {
-                const items = groups.get(g) || [];
+            const curName = (document.getElementById('guestInputName')?.value || '').trim();
+            const visibleGroups = kw ? groupNames : (guestActiveContractorFilter === '__ALL__' ? groupNames : [guestActiveContractorFilter]);
+
+            const renderedGroups = visibleGroups.map(g => {
+                const items = (groups.get(g) || []).filter(w => {
+                    if (!kw) return true;
+                    return (w.name || '').toLowerCase().includes(kw)
+                        || (w.contractor || '').toLowerCase().includes(kw)
+                        || (w.role || '').toLowerCase().includes(kw);
+                });
+                if (items.length === 0) return '';
                 return `
                     <div class="space-y-1">
                         <div class="text-[0.72rem] font-bold text-slate-500 flex items-center gap-1">
@@ -5651,7 +5737,9 @@
                         </div>
                     </div>
                 `;
-            }).join('');
+            }).filter(Boolean).join('');
+
+            listEl.innerHTML = renderedGroups || '<div class="text-xs text-slate-400 py-2 text-center">找不到符合條件的人員</div>';
         }
 
         function applyGuestMeetingBrief(b) {
@@ -5672,7 +5760,10 @@
 
             guestRemoteRoster = Array.isArray(b.roster) ? b.roster.filter(w => w && w.name) : [];
             guestSignedNamesSet = new Set(Array.isArray(b.signedNames) ? b.signedNames : []);
-            guestActiveContractorFilter = '__ALL__';
+            guestRosterForceExpandAll = false;
+            const meetingCon = (b.contractor || '').trim();
+            const hasMatchingCon = meetingCon && guestRemoteRoster.some(w => (w.contractor || '').trim() === meetingCon);
+            guestActiveContractorFilter = hasMatchingCon ? meetingCon : '__ALL__';
 
             const selfList = loadGuestSelfProfiles();
             if (selfList.length > 0 && !document.getElementById('guestInputName').value.trim() && !window._isInModalGuestPreview) {
