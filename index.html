@@ -1470,6 +1470,15 @@
                     </div>
                 </div>
 
+                <!-- Allow Guest Roster Pick Toggle -->
+                <label class="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 cursor-pointer select-none">
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-slate-800">開放掃碼頁依廠商快速點名</div>
+                        <div class="text-[0.72rem] text-slate-500">工班掃碼可直接從常用名單點選姓名，免重複打字</div>
+                    </div>
+                    <input id="allowGuestRosterPickToggle" type="checkbox" checked onchange="onToggleAllowGuestRosterPick()" class="w-4 h-4 rounded border-slate-300 text-slate-900 shrink-0">
+                </label>
+
                 <!-- Live Received Signatures -->
                 <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2">
                     <div class="flex items-center justify-between gap-2">
@@ -1589,6 +1598,32 @@
             <!-- Guest Signer Form -->
             <div id="guestSignFormCard" class="saas-card border-2 border-slate-900 p-4 space-y-3.5">
                 <h3 class="text-sm font-bold text-slate-900 pb-2 border-b border-slate-100">填寫資料並親筆簽名</h3>
+
+                <!-- Layer 1: Host Roster Quick-Pick (Grouped by Contractor) -->
+                <div id="guestRosterPickerBox" class="hidden bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                        <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <i class="fa-solid fa-users text-amber-500"></i>
+                            <span>從工地名單快速點選自己</span>
+                        </span>
+                        <span class="text-[0.72rem] text-slate-500">點選後免打字直接簽名</span>
+                    </div>
+                    <div id="guestRosterContractorTabs" class="flex flex-wrap gap-1.5"></div>
+                    <div id="guestRosterChipsContainer" class="space-y-2 max-h-48 overflow-y-auto pr-0.5"></div>
+                </div>
+
+                <!-- Layer 2: Worker Phone Local Memory -->
+                <div id="guestSelfProfilesBox" class="hidden bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                            <i class="fa-solid fa-mobile-screen-button text-amber-600"></i>
+                            <span>本機曾簽到紀錄（免重打）</span>
+                        </span>
+                        <span class="text-[0.7rem] text-amber-700 font-medium">僅存於此手機</span>
+                    </div>
+                    <div id="guestSelfProfilesChips" class="flex flex-wrap gap-1.5"></div>
+                </div>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-slate-600 mb-1">您的姓名 <span class="text-rose-500">*</span></label>
@@ -1603,6 +1638,10 @@
                         <input id="guestInputRole" type="text" value="施工人員" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 rounded-xl px-3 text-slate-900 font-semibold focus:outline-none">
                     </div>
                 </div>
+                <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
+                    <input id="guestRememberMeToggle" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-slate-900">
+                    <span>記住我的資料於此手機（下次掃碼免重打字）</span>
+                </label>
 
                 <div class="space-y-2">
                     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -5272,13 +5311,39 @@
             showToast(ok ? '✅ Firebase 遠端後台讀寫正常！' : '❌ 無法連線，請檢查網址與規則', ok ? 'success' : 'error');
         }
 
+        function getAllowGuestRosterPick() {
+            const el = document.getElementById('allowGuestRosterPickToggle');
+            if (el) return !!el.checked;
+            try { return localStorage.getItem('tbm_allow_guest_roster_v1') !== '0'; } catch (e) { return true; }
+        }
+
+        function onToggleAllowGuestRosterPick() {
+            const checked = !!document.getElementById('allowGuestRosterPickToggle')?.checked;
+            try { localStorage.setItem('tbm_allow_guest_roster_v1', checked ? '1' : '0'); } catch (e) {}
+            const relayUrl = getConfiguredRemoteRelayUrl();
+            if (relayUrl) pushMeetingBriefToRemote(relayUrl);
+            showToast(checked ? '已開放掃碼頁依廠商快速點名' : '已關閉掃碼頁名冊顯示（僅限手動輸入）', 'info');
+        }
+
         function getCurrentMeetingBriefObject() {
             const m = window.currentMeeting || {};
+            const allowRoster = getAllowGuestRosterPick();
+            const roster = allowRoster
+                ? (window.workerRoster || []).slice(0, 120).map(w => ({
+                    name: String(w?.name || '').trim(),
+                    contractor: String(w?.contractor || '').trim(),
+                    role: String(w?.role || '施工人員').trim()
+                })).filter(w => w.name)
+                : [];
+            const signedNames = allowRoster
+                ? Array.from(new Set((m.signatures || []).map(s => String(s?.name || '').trim()).filter(Boolean)))
+                : [];
             return {
                 docNo: m.docNo || '', projectName: m.projectName || '', location: m.location || '',
                 date: m.date || '', time: m.time || '', weather: m.weather || '晴天', host: m.host || '',
                 workSummary: m.workSummary || '', contractor: m.contractor || '', selectedPresets: m.selectedPresets || [],
-                hazards: m.hazards || [], measures: m.measures || [], ppe: m.ppe || [], notes: m.notes || ''
+                hazards: m.hazards || [], measures: m.measures || [], ppe: m.ppe || [], notes: m.notes || '',
+                roster, signedNames
             };
         }
 
@@ -5331,11 +5396,19 @@
             if (sig.id && deletedIds.has(sig.id)) return 'deleted';
             if (sig.id && (m.signatures || []).some(s => s.id === sig.id)) return 'duplicate';
             m.isDefaultUnmodified = false;
+            const sigContractor = (sig.contractor && sig.contractor !== '-') ? sig.contractor : (m.contractor || '');
             m.signatures.push({
                 id: sig.id || ('gsig_' + Date.now()), name: sig.name,
-                contractor: sig.contractor || m.contractor || '-', role: sig.role || '施工人員',
+                contractor: sigContractor || '-', role: sig.role || '施工人員',
                 time: sig.time || getLocalTimeString(), signatureDataUrl: sig.signatureDataUrl
             });
+            if (document.getElementById('autoSaveWorkerToRoster')?.checked) {
+                const exists = (window.workerRoster || []).some(w => w.name === sig.name && (w.contractor || '') === sigContractor);
+                if (!exists) {
+                    window.workerRoster.push({ name: sig.name, contractor: sigContractor, role: sig.role || '施工人員' });
+                    updateRosterContractorSuggestions();
+                }
+            }
             renderRosterChips(); renderSignedWorkersList(); renderQrModalSignedChips();
             persistAllStateImmediately(true);
             if (!silentToast) showToast(`📥 已收到「${sig.name}」的簽名！`, 'success');
@@ -5343,6 +5416,10 @@
         }
 
         function openGuestQrModal() {
+            const toggle = document.getElementById('allowGuestRosterPickToggle');
+            if (toggle) {
+                try { toggle.checked = localStorage.getItem('tbm_allow_guest_roster_v1') !== '0'; } catch (e) { toggle.checked = true; }
+            }
             window.currentMeeting.isDefaultUnmodified = false;
             persistAllStateImmediately(false);
             const modal = document.getElementById('guestQrModal');
@@ -5420,6 +5497,163 @@
             return p.get('guest') === '1' && !!p.get('docNo');
         }
 
+        const GUEST_SELF_PROFILES_KEY = 'tbm_guest_self_profiles_v1';
+        let guestRemoteRoster = [];
+        let guestSignedNamesSet = new Set();
+        let guestActiveContractorFilter = '__ALL__';
+
+        function loadGuestSelfProfiles() {
+            try {
+                const raw = JSON.parse(localStorage.getItem(GUEST_SELF_PROFILES_KEY) || '[]');
+                return Array.isArray(raw) ? raw.filter(p => p && p.name) : [];
+            } catch (e) { return []; }
+        }
+
+        function saveGuestSelfProfile(name, contractor, role) {
+            if (!name) return;
+            const cleanCon = (contractor && contractor !== '-') ? contractor.trim() : '';
+            const cleanRole = (role || '施工人員').trim();
+            let list = loadGuestSelfProfiles().filter(p => !(p.name === name && (p.contractor || '') === cleanCon));
+            list.unshift({ name, contractor: cleanCon, role: cleanRole, lastUsedAt: Date.now() });
+            list = list.slice(0, 12);
+            try { localStorage.setItem(GUEST_SELF_PROFILES_KEY, JSON.stringify(list)); } catch (e) {}
+            renderGuestSelfProfiles();
+        }
+
+        function removeGuestSelfProfile(idx) {
+            const list = loadGuestSelfProfiles();
+            list.splice(idx, 1);
+            try { localStorage.setItem(GUEST_SELF_PROFILES_KEY, JSON.stringify(list)); } catch (e) {}
+            renderGuestSelfProfiles();
+        }
+
+        function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '') {
+            document.getElementById('guestInputName').value = name || '';
+            if (contractor && contractor !== '-') {
+                document.getElementById('guestInputContractor').value = contractor;
+            }
+            if (role) {
+                document.getElementById('guestInputRole').value = role;
+            }
+            const fsName = document.getElementById('guestFsSignerName');
+            if (fsName) fsName.value = name || '';
+            renderGuestRosterPicker();
+            renderGuestSelfProfiles();
+            if (sourceLabel) showToast(`已帶入「${name}」資料，請直接簽名`, 'success');
+        }
+
+        function renderGuestSelfProfiles() {
+            const box = document.getElementById('guestSelfProfilesBox');
+            const chipsEl = document.getElementById('guestSelfProfilesChips');
+            if (!box || !chipsEl) return;
+            const list = loadGuestSelfProfiles();
+            if (list.length === 0) {
+                box.classList.add('hidden');
+                return;
+            }
+            box.classList.remove('hidden');
+            const curName = (document.getElementById('guestInputName')?.value || '').trim();
+            chipsEl.innerHTML = list.map((p, idx) => {
+                const active = curName === p.name;
+                const safeName = escapeHtml(p.name).replace(/'/g, '&#39;');
+                const safeCon = escapeHtml(p.contractor || '').replace(/'/g, '&#39;');
+                const safeRole = escapeHtml(p.role || '施工人員').replace(/'/g, '&#39;');
+                return `
+                    <div class="inline-flex items-center rounded-lg border text-xs overflow-hidden transition ${
+                        active ? 'bg-slate-900 border-slate-900 text-white' : 'bg-white border-amber-300 text-slate-800 hover:border-slate-500'
+                    }">
+                        <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','local')" class="px-2.5 py-1.5 font-bold flex items-center gap-1">
+                            <span>${escapeHtml(p.name)}</span>
+                            ${p.contractor ? `<span class="text-[0.7rem] opacity-70 font-medium">${escapeHtml(p.contractor)}</span>` : ''}
+                        </button>
+                        <button type="button" onclick="removeGuestSelfProfile(${idx})" class="px-1.5 py-1.5 opacity-60 hover:opacity-100 border-l ${active ? 'border-slate-700' : 'border-amber-200'}" title="從此手機移除">✕</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function setGuestRosterContractorFilter(gName) {
+            guestActiveContractorFilter = gName || '__ALL__';
+            renderGuestRosterPicker();
+        }
+
+        function renderGuestRosterPicker() {
+            const box = document.getElementById('guestRosterPickerBox');
+            const tabsEl = document.getElementById('guestRosterContractorTabs');
+            const listEl = document.getElementById('guestRosterChipsContainer');
+            if (!box || !tabsEl || !listEl) return;
+            if (!Array.isArray(guestRemoteRoster) || guestRemoteRoster.length === 0) {
+                box.classList.add('hidden');
+                return;
+            }
+            box.classList.remove('hidden');
+
+            const groups = new Map();
+            guestRemoteRoster.forEach(w => {
+                const gName = (w.contractor && w.contractor.trim()) ? w.contractor.trim() : '未分類廠商';
+                if (!groups.has(gName)) groups.set(gName, []);
+                groups.get(gName).push(w);
+            });
+            const groupNames = Array.from(groups.keys());
+            if (guestActiveContractorFilter !== '__ALL__' && !groups.has(guestActiveContractorFilter)) {
+                guestActiveContractorFilter = '__ALL__';
+            }
+
+            if (groupNames.length > 1) {
+                tabsEl.classList.remove('hidden');
+                tabsEl.innerHTML = `
+                    <button type="button" onclick="setGuestRosterContractorFilter('__ALL__')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-bold transition ${
+                        guestActiveContractorFilter === '__ALL__' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'
+                    }">全部 (${guestRemoteRoster.length})</button>
+                    ${groupNames.map(g => {
+                        const safeG = escapeHtml(g).replace(/'/g, '&#39;');
+                        const active = guestActiveContractorFilter === g;
+                        return `<button type="button" onclick="setGuestRosterContractorFilter('${safeG}')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-semibold transition ${
+                            active ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600'
+                        }">${escapeHtml(g)} (${groups.get(g).length})</button>`;
+                    }).join('')}
+                `;
+            } else {
+                tabsEl.classList.add('hidden');
+                tabsEl.innerHTML = '';
+            }
+
+            const curName = (document.getElementById('guestInputName')?.value || '').trim();
+            const visibleGroups = guestActiveContractorFilter === '__ALL__' ? groupNames : [guestActiveContractorFilter];
+
+            listEl.innerHTML = visibleGroups.map(g => {
+                const items = groups.get(g) || [];
+                return `
+                    <div class="space-y-1">
+                        <div class="text-[0.72rem] font-bold text-slate-500 flex items-center gap-1">
+                            <i class="fa-solid fa-building text-amber-500 text-[0.68rem]"></i>
+                            <span>${escapeHtml(g)}</span>
+                            <span class="text-slate-400 font-medium">(${items.length})</span>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            ${items.map(w => {
+                                const done = guestSignedNamesSet.has(w.name);
+                                const selected = curName === w.name;
+                                const safeName = escapeHtml(w.name).replace(/'/g, '&#39;');
+                                const safeCon = escapeHtml(w.contractor || '').replace(/'/g, '&#39;');
+                                const safeRole = escapeHtml(w.role || '施工人員').replace(/'/g, '&#39;');
+                                let cls = 'bg-white border-slate-200 text-slate-800 hover:border-slate-500';
+                                if (selected) cls = 'bg-slate-900 border-slate-900 text-white shadow-sm';
+                                else if (done) cls = 'bg-emerald-50 border-emerald-200 text-emerald-800';
+                                return `
+                                    <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','roster')" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${cls}">
+                                        ${done ? '<i class="fa-solid fa-check text-emerald-600 text-[0.7rem]"></i>' : ''}
+                                        <span>${escapeHtml(w.name)}</span>
+                                        <span class="text-[0.7rem] opacity-65">(${escapeHtml(w.role || '人員')})</span>
+                                    </button>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
         function applyGuestMeetingBrief(b) {
             if (!b) return;
             document.getElementById('guestProjectName').textContent = b.projectName || '現場工安危害告知';
@@ -5435,6 +5669,20 @@
             document.getElementById('guestMeasuresList').innerHTML = measures.map((ms, i) => `<li><strong class="text-emerald-600 mr-1">${i + 1}.</strong>${escapeHtml(ms)}</li>`).join('');
             document.getElementById('guestPpeList').innerHTML = ppe.map(item => `<span class="inline-flex items-center gap-1 bg-white border border-slate-200 px-2 py-0.5 rounded-md text-[0.78rem] font-semibold text-slate-800">✓ ${escapeHtml(item)}</span>`).join('');
             document.getElementById('guestNotesBox').innerHTML = `<strong>現場叮嚀：</strong>${escapeHtml(b.notes || '請全員確實遵守工地安全規定。')}`;
+
+            guestRemoteRoster = Array.isArray(b.roster) ? b.roster.filter(w => w && w.name) : [];
+            guestSignedNamesSet = new Set(Array.isArray(b.signedNames) ? b.signedNames : []);
+            guestActiveContractorFilter = '__ALL__';
+
+            const selfList = loadGuestSelfProfiles();
+            if (selfList.length > 0 && !document.getElementById('guestInputName').value.trim() && !window._isInModalGuestPreview) {
+                const last = selfList[0];
+                document.getElementById('guestInputName').value = last.name || '';
+                if (last.contractor) document.getElementById('guestInputContractor').value = last.contractor;
+                if (last.role) document.getElementById('guestInputRole').value = last.role;
+            }
+            renderGuestRosterPicker();
+            renderGuestSelfProfiles();
         }
 
         function setGuestDeclLang(lang) {
@@ -5531,6 +5779,11 @@
         function confirmGuestFullscreenToPreview() {
             if (!guestFsHasInk) { showToast('請先手寫簽名！', 'error'); return; }
             const cropped = cropSignatureCanvasToDataUrl(guestFsCanvas);
+            guestSignedNamesSet.add(name);
+            if (document.getElementById('guestRememberMeToggle')?.checked && !window._isInModalGuestPreview) {
+                saveGuestSelfProfile(name, contractor, role);
+            }
+            renderGuestRosterPicker();
             closeGuestFullscreenSignature();
             clearGuestCanvas();
             const img = new Image();
@@ -5591,6 +5844,8 @@
         function resetGuestForNextWorker() {
             document.getElementById('guestInputName').value = '';
             clearGuestCanvas();
+            renderGuestRosterPicker();
+            renderGuestSelfProfiles();
             document.getElementById('guestSuccessCard').classList.add('hidden');
             document.getElementById('guestSignFormCard').classList.remove('hidden');
             requestAnimationFrame(() => resizeCanvasPreserveInk(guestSigCanvas, guestSigCtx));
