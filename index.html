@@ -6230,28 +6230,34 @@
             const modal = document.getElementById('guestFullscreenModal');
             const v = document.getElementById('guestFsSignerName')?.value.trim();
             if (v) document.getElementById('guestInputName').value = v;
-            modal.classList.add('hidden'); modal.classList.remove('flex');
+            if (modal) {
+                modal.classList.add('hidden'); modal.classList.remove('flex');
+                modal.style.top = ''; modal.style.left = ''; modal.style.right = '';
+                modal.style.bottom = ''; modal.style.width = ''; modal.style.height = '';
+            }
             unlockBodyScroll();
+            resetViewportZoom();
         }
         function confirmGuestFullscreenToPreview() {
             if (!guestFsHasInk) { showToast('請先手寫簽名！', 'error'); return; }
             const cropped = cropSignatureCanvasToDataUrl(guestFsCanvas);
-            guestSignedNamesSet.add(name);
-            if (document.getElementById('guestRememberMeToggle')?.checked && !window._isInModalGuestPreview) {
-                saveGuestSelfProfile(name, contractor, role);
-            }
-            renderGuestRosterPicker();
             closeGuestFullscreenSignature();
-            clearGuestCanvas();
-            const img = new Image();
-            img.onload = () => {
-                const rect = guestSigCanvas.parentElement.getBoundingClientRect();
-                const scale = Math.min((rect.width - 28) / img.width, (rect.height - 28) / img.height);
-                const dw = img.width * scale, dh = img.height * scale;
-                guestSigCtx.drawImage(img, (rect.width - dw) / 2, (rect.height - dh) / 2, dw, dh);
-                guestHasInk = true; document.getElementById('guestSigPlaceholder')?.classList.add('hidden');
-            };
-            img.src = cropped;
+            if (!cropped) { showToast('簽名空白，請重新手寫！', 'error'); return; }
+            requestAnimationFrame(() => {
+                resizeCanvasPreserveInk(guestSigCanvas, guestSigCtx);
+                clearGuestCanvas();
+                const img = new Image();
+                img.onload = () => {
+                    const rect = guestSigCanvas.parentElement.getBoundingClientRect();
+                    const scale = Math.min((rect.width - 28) / img.width, (rect.height - 28) / img.height);
+                    const dw = img.width * scale, dh = img.height * scale;
+                    guestSigCtx.drawImage(img, (rect.width - dw) / 2, (rect.height - dh) / 2, dw, dh);
+                    guestHasInk = true;
+                    const ph = document.getElementById('guestSigPlaceholder');
+                    if (ph) { ph.classList.add('hidden'); ph.style.display = 'none'; }
+                };
+                img.src = cropped;
+            });
         }
         async function submitGuestFromFullscreen() {
             const v = document.getElementById('guestFsSignerName')?.value.trim();
