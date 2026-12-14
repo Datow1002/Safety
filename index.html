@@ -96,6 +96,7 @@
             overflow: hidden !important;
             overscroll-behavior: none !important;
             touch-action: none !important;
+            background-color: #0f172a !important;
         }
         body.lock-scroll {
             position: fixed;
@@ -146,10 +147,11 @@
         #soloFullscreenModal.hidden, #guestFullscreenModal.hidden { display: none !important; }
         #soloFullscreenModal, #guestFullscreenModal {
             position: fixed !important;
-            top: 0; left: 0; right: 0;
+            top: 0; left: 0; right: 0; bottom: 0;
             width: 100%;
-            height: 100dvh;
+            height: auto;
             max-width: 100vw;
+            background-color: #0f172a;
             overflow: hidden !important;
             overscroll-behavior: none !important;
             touch-action: none !important;
@@ -1132,7 +1134,7 @@
     </div>
 
     <!-- ==================== 100% STANDALONE FULLSCREEN SIGNATURE MODAL ==================== -->
-    <div id="soloFullscreenModal" class="fixed inset-0 z-[100] hidden flex-col bg-slate-950 text-white" style="height: 100dvh;">
+    <div id="soloFullscreenModal" class="fixed inset-0 z-[100] hidden flex-col bg-slate-900 text-white">
         <div class="px-3 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0" style="padding-top: max(10px, var(--safe-top));">
             <div class="flex items-center gap-2 flex-1 min-w-[200px]">
                 <input id="fsSignerName" type="text" placeholder="請輸入或點選下方姓名 *" class="w-36 sm:w-44 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-bold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-400">
@@ -1738,7 +1740,7 @@
     </div>
 
     <!-- ==================== GUEST FULLSCREEN SIGNATURE MODAL ==================== -->
-    <div id="guestFullscreenModal" class="fixed inset-0 z-[130] hidden flex-col bg-slate-950 text-white" style="height: 100dvh;">
+    <div id="guestFullscreenModal" class="fixed inset-0 z-[130] hidden flex-col bg-slate-900 text-white">
         <div class="px-3 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0" style="padding-top: max(10px, var(--safe-top));">
             <div class="flex items-center gap-2 flex-1 min-w-[180px]">
                 <input id="guestFsSignerName" type="text" placeholder="請輸入您的姓名 *" class="w-40 sm:w-48 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-bold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-400">
@@ -3576,10 +3578,21 @@
                 if (!modal || modal.classList.contains('hidden')) return;
                 if (window.visualViewport) {
                     const vv = window.visualViewport;
-                    modal.style.top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
-                    modal.style.left = `${Math.max(0, Math.round(vv.offsetLeft))}px`;
-                    modal.style.width = `${Math.round(vv.width)}px`;
-                    modal.style.height = `${Math.round(vv.height)}px`;
+                    const keyboardOpen = (window.innerHeight - vv.height) > 120;
+                    if (keyboardOpen) {
+                        modal.style.top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
+                        modal.style.left = `${Math.max(0, Math.round(vv.offsetLeft))}px`;
+                        modal.style.width = `${Math.round(vv.width)}px`;
+                        modal.style.height = `${Math.round(vv.height)}px`;
+                        modal.style.bottom = 'auto';
+                    } else {
+                        modal.style.top = '0px';
+                        modal.style.left = '0px';
+                        modal.style.right = '0px';
+                        modal.style.bottom = '0px';
+                        modal.style.width = '100%';
+                        modal.style.height = '';
+                    }
                 }
                 if (canvasRef && ctxRef) requestAnimationFrame(() => resizeCanvasPreserveInk(canvasRef, ctxRef));
             };
