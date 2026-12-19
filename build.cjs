@@ -47,7 +47,7 @@ async function build() {
       corePlugins: { preflight: true },
     }),
   ]).process('@tailwind base;\n@tailwind components;\n@tailwind utilities;', { from: undefined });
-  const css = [utilities.css, iconCss(content), read('src/base.css'), read('src/field.css')].join('\n');
+  const css = [utilities.css, iconCss(content), read('src/base.css'), read('src/field.css'), read('src/report-iso.css')].join('\n');
   const vendors = ['html2canvas/dist/html2canvas.min.js', 'jspdf/dist/jspdf.umd.min.js', 'qrcodejs/qrcode.min.js']
     .map((path) => dep(path).replace(/^\/\/# sourceMappingURL=.*$/gm, ''))
     .join('\n;\n');
