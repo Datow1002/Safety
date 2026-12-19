@@ -622,6 +622,9 @@ video {
 .right-3\.5 {
   right: 0.875rem;
 }
+.right-4 {
+  right: 1rem;
+}
 .top-0 {
   top: 0px;
 }
@@ -639,6 +642,9 @@ video {
 }
 .top-32 {
   top: 8rem;
+}
+.top-4 {
+  top: 1rem;
 }
 .z-40 {
   z-index: 40;
@@ -672,6 +678,9 @@ video {
 }
 .z-\[150\] {
   z-index: 150;
+}
+.z-\[160\] {
+  z-index: 160;
 }
 .z-\[95\] {
   z-index: 95;
@@ -721,6 +730,9 @@ video {
 }
 .mt-2 {
   margin-top: 0.5rem;
+}
+.mt-3 {
+  margin-top: 0.75rem;
 }
 .block {
   display: block;
@@ -796,6 +808,9 @@ video {
 }
 .max-h-\[420px\] {
   max-height: 420px;
+}
+.max-h-\[85vh\] {
+  max-height: 85vh;
 }
 .max-h-\[88dvh\] {
   max-height: 88dvh;
@@ -901,6 +916,9 @@ video {
 }
 .max-w-\[84px\] {
   max-width: 84px;
+}
+.max-w-full {
+  max-width: 100%;
 }
 .max-w-lg {
   max-width: 32rem;
@@ -1320,6 +1338,9 @@ video {
 }
 .bg-slate-950\/75 {
   background-color: rgb(2 6 23 / 0.75);
+}
+.bg-slate-950\/90 {
+  background-color: rgb(2 6 23 / 0.9);
 }
 .bg-white {
   --tw-bg-opacity: 1;
@@ -11519,6 +11540,7 @@ function mountPrivacySecurityUi() {
   }
 
   const brandNotice = document.getElementById('brandCloudSyncNotice');
+    bindSitePhotoLightbox();
   if (brandNotice && !document.getElementById('privacySecurityBox')) {
     const box = document.createElement('div');
     box.id = 'privacySecurityBox';
@@ -11546,6 +11568,38 @@ if (typeof document !== 'undefined') {
   } else {
     mountPrivacySecurityUi();
   }
+}
+function openSitePhotoLightbox(src) {
+  const safeSrc = imageSource(src);
+  if (!safeSrc) return;
+  let overlay = document.getElementById('sitePhotoLightbox');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'sitePhotoLightbox';
+    overlay.className = 'fixed inset-0 z-[160] bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-4';
+    overlay.innerHTML = `
+      <button type="button" id="sitePhotoLightboxClose" aria-label="關閉大圖預覽" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-lg font-bold flex items-center justify-center">✕</button>
+      <img id="sitePhotoLightboxImg" alt="現場佐證照大圖" class="max-w-full max-h-[85vh] object-contain rounded-xl shadow-2xl border border-white/20 bg-slate-900">
+      <div class="text-xs text-slate-300 mt-3">點擊任意空白處或右上角 ✕ 關閉預覽</div>
+    `;
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay || e.target.id === 'sitePhotoLightboxClose') overlay.classList.add('hidden');
+    });
+    document.body.appendChild(overlay);
+  }
+  const img = document.getElementById('sitePhotoLightboxImg');
+  if (img) img.src = safeSrc;
+  overlay.classList.remove('hidden');
+}
+
+function bindSitePhotoLightbox() {
+  const container = document.getElementById('sitePhotosPreview');
+  if (!container || container.dataset.lightboxBound) return;
+  container.dataset.lightboxBound = '1';
+  container.addEventListener('click', (e) => {
+    const img = e.target.closest('img');
+    if (img && img.src) openSitePhotoLightbox(img.src);
+  });
 }
 
 </script>
