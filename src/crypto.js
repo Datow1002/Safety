@@ -621,6 +621,7 @@ function mountPrivacySecurityUi() {
   }
 
   const brandNotice = document.getElementById('brandCloudSyncNotice');
+    bindSitePhotoLightbox();
   if (brandNotice && !document.getElementById('privacySecurityBox')) {
     const box = document.createElement('div');
     box.id = 'privacySecurityBox';
@@ -648,4 +649,36 @@ if (typeof document !== 'undefined') {
   } else {
     mountPrivacySecurityUi();
   }
+}
+function openSitePhotoLightbox(src) {
+  const safeSrc = imageSource(src);
+  if (!safeSrc) return;
+  let overlay = document.getElementById('sitePhotoLightbox');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'sitePhotoLightbox';
+    overlay.className = 'fixed inset-0 z-[160] bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-4';
+    overlay.innerHTML = `
+      <button type="button" id="sitePhotoLightboxClose" aria-label="關閉大圖預覽" class="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white text-lg font-bold flex items-center justify-center">✕</button>
+      <img id="sitePhotoLightboxImg" alt="現場佐證照大圖" class="max-w-full max-h-[85vh] object-contain rounded-xl shadow-2xl border border-white/20 bg-slate-900">
+      <div class="text-xs text-slate-300 mt-3">點擊任意空白處或右上角 ✕ 關閉預覽</div>
+    `;
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay || e.target.id === 'sitePhotoLightboxClose') overlay.classList.add('hidden');
+    });
+    document.body.appendChild(overlay);
+  }
+  const img = document.getElementById('sitePhotoLightboxImg');
+  if (img) img.src = safeSrc;
+  overlay.classList.remove('hidden');
+}
+
+function bindSitePhotoLightbox() {
+  const container = document.getElementById('sitePhotosPreview');
+  if (!container || container.dataset.lightboxBound) return;
+  container.dataset.lightboxBound = '1';
+  container.addEventListener('click', (e) => {
+    const img = e.target.closest('img');
+    if (img && img.src) openSitePhotoLightbox(img.src);
+  });
 }
