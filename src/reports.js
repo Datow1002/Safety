@@ -84,20 +84,43 @@ function buildA4PagesPlan() {
           `<th>${label}${i ? '（續）' : ''}</th><td>${text(l[i])}</td><th>${rightLabel}</th><td>${text(r[i])}</td>`
         );
     }
-    openTable(
-      `<table class="report-risks">${columns([50, 50])}<thead><tr><th>一、潛在危害（${m.hazards.length} 項）</th><th>二、防範對策（${m.measures.length} 項）</th></tr></thead></table>`
-    );
+    // Fit each list independently so a wrapped measure never stretches the hazard next to it.
+    const count = Math.max(m.hazards.length, m.measures.length);
+    const density = count >= 15 ? 'density-ultra' : count >= 10 ? 'density-compact' : '';
+    const riskTable = `<table class="report-risks ${density}">${columns([48, 52])}
+      <thead><tr><th>【一、潛在危害因素告知】（共 ${m.hazards.length} 項）</th>
+      <th>【二、危害防範與安全對策】（共 ${m.measures.length} 項）</th></tr></thead></table>`;
     function numbered(list) {
-      return list.length
-        ? list.flatMap((v, i) => chunks(v).map((part, k) => (k ? '（續）' : i + 1 + '. ') + part))
-        : ['未填寫'];
-    }
-    const risks = numbered(m.hazards),
-      controls = numbered(m.measures);
-    for (let i = 0; i < Math.max(risks.length, controls.length); i++) {
-      appendRow(
-        `<td class="report-note">${escapeHtml(risks[i])}</td><td class="report-note">${escapeHtml(controls[i])}</td>`
+      const items = list.flatMap((v, i) =>
+        chunks(v).map((part, k) => (k ? '（續）' : `<strong>${i + 1}.</strong> `) + escapeHtml(part))
       );
+      return items.length ? items : ['無填寫項目'];
+    }
+    const lists = [numbered(m.hazards), numbered(m.measures)];
+    const next = [0, 0];
+    const hasMore = () => lists.some((items, col) => next[col] < items.length);
+    while (hasMore()) {
+      openTable(riskTable);
+      const row = tbody.insertRow();
+      const start = next.slice();
+      lists.forEach((items, col) => {
+        const cell = row.insertCell();
+        while (next[col] < items.length) {
+          const item = document.createElement('div');
+          item.innerHTML = items[next[col]];
+          cell.appendChild(item);
+          if (!fits()) {
+            item.remove();
+            break;
+          }
+          next[col]++;
+        }
+      });
+      if (next.every((index, col) => index === start[col])) {
+        section.remove();
+        if (!body.childElementCount) throw new Error('危害或對策超過 A4 高度，請分段填寫。');
+      }
+      if (hasMore()) page();
     }
     openTable(`<table>${columns([16, 84])}</table>`);
     const checks = DEFAULT_PRE_CHECKS.map(
