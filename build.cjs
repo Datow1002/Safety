@@ -37,6 +37,7 @@ async function build() {
     'report-view',
     'relay',
     'guest',
+    'crypto',
   ]
     .map((name) => read('src/' + name + '.js'))
     .join('\n');
