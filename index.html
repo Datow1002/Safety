@@ -11448,20 +11448,37 @@ async function importOfflineGuestCode() {
   }
 }
 
+const _origPersistAllStateImmediately =
+  typeof persistAllStateImmediately === 'function' ? persistAllStateImmediately : null;
+if (_origPersistAllStateImmediately) {
+  persistAllStateImmediately = function guardedPersistAllStateImmediately(triggerCloud = true) {
+    if (window.__tbmWipingLocalData) return;
+    return _origPersistAllStateImmediately(triggerCloud);
+  };
+}
+
 async function closeAndRevokeGuestSession() {
   const m = window.currentMeeting;
   if (!m) return;
   openConfirmDialog(
     '結束收件並作廢此連結',
-    '確定要立即停用本次掃碼連結並清除雲端暫存的危害告知內容嗎？（系統會先接收最後一批簽名，確認雲端作廢成功後才會清除金鑰）',
+    '確定要立即停用本次掃碼連結並清除雲端暫存內容嗎？（系統會先確認最後一批簽名已接收，再作廢連結並清除雲端簽名暫存）',
     async () => {
       const url = relayEndpoint();
       if (url && detectRemoteRelayType(url) === 'firebase' && m.docNo) {
+        const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
+        let pulled = null;
         try {
-          await pullGuestSigsFromRemote(true);
-        } catch (e) {}
+          pulled = await pullGuestSigsFromRemote(true);
+        } catch (e) {
+          pulled = null;
+        }
+        if (pulled === null) {
+          showToast('無法確認最後一批簽名是否已收齊，已保留目前金鑰，請於網路恢復後重試。', 'error');
+          return;
+        }
         try {
-          const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(m.docNo))}.json`, {
+          const res = await fetch(`${url}/tbm_briefs/${docKey}.json`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -11477,6 +11494,12 @@ async function closeAndRevokeGuestSession() {
           showToast('無法連線至雲端作廢連結，已保留目前金鑰，請於網路恢復後重試。', 'error');
           return;
         }
+        try {
+          await fetch(`${url}/tbm_sigs/${docKey}.json`, {
+            method: 'DELETE',
+            signal: AbortSignal.timeout(9000),
+          });
+        } catch (e) {}
       }
       if (typeof hostRemotePollTimer !== 'undefined' && hostRemotePollTimer) {
         clearInterval(hostRemotePollTimer);
@@ -11487,7 +11510,7 @@ async function closeAndRevokeGuestSession() {
       m.relayExpiresAt = 0;
       persistAllStateImmediately(true);
       closeGuestQrModal();
-      showToast('已接收最新簽名並作廢雲端連結，暫存內容已清除。', 'success');
+      showToast('已收齊最新簽名、作廢雲端連結並清除雲端暫存。', 'success');
     }
   );
 }
@@ -11497,17 +11520,14 @@ function confirmClearAllLocalData() {
     '清除本機所有資料',
     '確定要徹底清除這台裝置上所有會議紀錄、常用名冊、親筆簽名、現場照片與登入狀態嗎？（已同步至個人 Google 雲端硬碟的檔案不會被刪除）',
     async () => {
-      try {
-        if (typeof signOutGoogleAccount === 'function') signOutGoogleAccount();
-      } catch (e) {}
-      try {
-        const toRemove = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          if (k && /^(tbm_|safesite_|TBM_)/i.test(k)) toRemove.push(k);
-        }
-        toRemove.forEach((k) => localStorage.removeItem(k));
-      } catch (e) {}
+      window.__tbmWipingLocalData = true;
+      if (typeof hostRemotePollTimer !== 'undefined' && hostRemotePollTimer) {
+        clearInterval(hostRemotePollTimer);
+        hostRemotePollTimer = null;
+      }
+      if (typeof cloudAutoSyncDebounce !== 'undefined' && cloudAutoSyncDebounce) {
+        clearTimeout(cloudAutoSyncDebounce);
+      }
       let dbStatus = 'ok';
       try {
         if (window.indexedDB) {
@@ -11522,13 +11542,26 @@ function confirmClearAllLocalData() {
         dbStatus = 'error';
       }
       if (dbStatus === 'blocked') {
+        window.__tbmWipingLocalData = false;
         showToast('本機資料庫正被其他分頁使用，請先關閉其他 Safety 分頁後再重試。', 'error');
         return;
       }
       if (dbStatus === 'error') {
+        window.__tbmWipingLocalData = false;
         showToast('清除本機資料庫失敗，請重新整理後再試一次。', 'error');
         return;
       }
+      try {
+        if (typeof signOutGoogleAccount === 'function') signOutGoogleAccount();
+      } catch (e) {}
+      try {
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && /^(tbm_|safesite_|TBM_)/i.test(k)) toRemove.push(k);
+        }
+        toRemove.forEach((k) => localStorage.removeItem(k));
+      } catch (e) {}
       showToast('已徹底清除本機所有個資與快取，即將重新整理…', 'success');
       setTimeout(() => window.location.reload(), 700);
     }
