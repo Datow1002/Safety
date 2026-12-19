@@ -1059,18 +1059,40 @@ input[type='checkbox'] {
   text-align: center;
   font-weight: 700;
 }
-.report-body .report-note {
+.report-body .report-risks {
+  border: 1.5px solid #1e293b;
+  color: #0f172a;
+  font-size: 10px;
+}
+.report-risks th,
+.report-risks td {
+  border-color: #475569;
+  text-align: left;
+}
+.report-risks th {
+  padding: 4px 6px 7px 8px;
+  background-color: #fff1f2;
+  color: #9f1239;
+}
+.report-risks th:last-child {
+  background-color: #ecfdf5;
+  color: #065f46;
+}
+.report-risks td {
   vertical-align: top;
+  padding: 6px 8px 8px;
+  line-height: 1.4;
 }
-/* The two lists are independent. An item may need several controls. */
-.report-body .report-risks td {
-  border-top: 0;
-  border-bottom: 0;
-  padding-top: 4px;
-  padding-bottom: 4px;
+.report-risks td > div {
+  margin-bottom: 2px;
 }
-.report-body .report-risks tbody tr:last-child td {
-  border-bottom: 1px solid #667c8a;
+.report-risks.density-compact td {
+  font-size: 9.5px;
+  line-height: 1.32;
+}
+.report-risks.density-ultra td {
+  font-size: 8.8px;
+  line-height: 1.24;
 }
 .report-photos {
   display: flex;

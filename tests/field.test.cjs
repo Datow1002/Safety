@@ -235,6 +235,52 @@ test('host QR, guest acknowledgement, one upload, revision matching and no dupli
   assert.deepEqual(await p.evaluate(() => currentMeeting.signatures.map((s) => s.name)), ['測試丁']);
 });
 
+test('A4 uses compact independent lists even when a measure wraps to several lines', async (t) => {
+  const { host: p } = await fixture(t);
+  const result = await p.evaluate(() => {
+    toggleHazardPreset('lifting');
+    toggleHazardPreset('general');
+    currentMeeting.measures[2] += '加長對策測試'.repeat(12);
+    switchTab(3);
+    const table = document.querySelector('#a4ReportSheet .report-risks');
+    const [left, right] = table.tBodies[0].rows[0].cells;
+    return {
+      sizes: [left.childElementCount, right.childElementCount],
+      leftWidth: left.offsetWidth / table.offsetWidth,
+      leftSteps: [...left.children].slice(1).map((el) => el.offsetTop - el.previousElementSibling.offsetTop),
+      rightStep: right.children[3].offsetTop - right.children[2].offsetTop,
+      pages: document.querySelectorAll('#a4ReportSheet .a4-paper').length,
+    };
+  });
+  assert.deepEqual(result.sizes, [7, 7]);
+  assert.ok(Math.abs(result.leftWidth - 0.48) < 0.005);
+  assert.deepEqual(result.leftSteps, [16, 16, 16, 16, 16, 16]);
+  assert.ok(result.rightStep > 32);
+  assert.equal(result.pages, 1);
+});
+
+test('A4 carries uneven lists across pages without repeating or dropping entries', async (t) => {
+  const { host: p } = await fixture(t);
+  const result = await p.evaluate(() => {
+    const m = currentMeeting;
+    m.hazards = Array.from({ length: 128 }, (_, i) => '危害 ' + (i + 1));
+    m.measures = Array.from({ length: 55 }, (_, i) => '對策 ' + (i + 1) + '現場紀錄'.repeat(24));
+    switchTab(3);
+    const tables = [...document.querySelectorAll('#a4ReportSheet .report-risks')];
+    const column = (col) => tables.flatMap((table) => [...table.tBodies[0].rows[0].cells[col].children]);
+    const intact = [m.hazards, m.measures].map((items, col) => {
+      const entries = column(col);
+      return entries.length === items.length && entries.every((el, i) => el.textContent === i + 1 + '. ' + items[i]);
+    });
+    const fits = [...document.querySelectorAll('#a4ReportSheet .report-body')].every(
+      (body) => body.scrollHeight <= body.clientHeight
+    );
+    return { intact, fits, pages: tables.length };
+  });
+  assert.deepEqual(result.intact, [true, true]);
+  assert.ok(result.fits && result.pages > 1);
+});
+
 test('many signatures, long risk lists, page boundaries and complete offline PDF', async (t) => {
   const { host: p } = await fixture(t);
   await setup(p);
