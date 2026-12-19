@@ -11542,16 +11542,6 @@ async function closeAndRevokeGuestSession() {
       const url = relayEndpoint();
       if (url && detectRemoteRelayType(url) === 'firebase' && m.docNo) {
         const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
-        let pulled = null;
-        try {
-          pulled = await pullGuestSigsFromRemote(true);
-        } catch (e) {
-          pulled = null;
-        }
-        if (pulled === null) {
-          showToast('無法確認最後一批簽名是否已收齊，已保留目前金鑰，請於網路恢復後重試。', 'error');
-          return;
-        }
         try {
           const res = await fetch(`${url}/tbm_briefs/${docKey}.json`, {
             method: 'PUT',
@@ -11566,15 +11556,29 @@ async function closeAndRevokeGuestSession() {
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
         } catch (e) {
-          showToast('無法連線至雲端作廢連結，已保留目前金鑰，請於網路恢復後重試。', 'error');
+          showToast('無法連線至雲端停用連結，已保留目前金鑰，請於網路恢復後重試。', 'error');
+          return;
+        }
+        let pulled = null;
+        try {
+          pulled = await pullGuestSigsFromRemote(true);
+        } catch (e) {
+          pulled = null;
+        }
+        if (pulled === null) {
+          showToast('雲端連結已停用，但最後一批簽名尚未確認收齊，已保留金鑰，請於網路恢復後重試。', 'error');
           return;
         }
         try {
-          await fetch(`${url}/tbm_sigs/${docKey}.json`, {
+          const delRes = await fetch(`${url}/tbm_sigs/${docKey}.json`, {
             method: 'DELETE',
             signal: AbortSignal.timeout(9000),
           });
-        } catch (e) {}
+          if (!delRes.ok) throw new Error(`HTTP ${delRes.status}`);
+        } catch (e) {
+          showToast('簽名已收齊且連結已停用，但雲端暫存清除失敗，已保留金鑰，請於網路恢復後重試。', 'error');
+          return;
+        }
       }
       if (typeof hostRemotePollTimer !== 'undefined' && hostRemotePollTimer) {
         clearInterval(hostRemotePollTimer);
@@ -11585,7 +11589,7 @@ async function closeAndRevokeGuestSession() {
       m.relayExpiresAt = 0;
       persistAllStateImmediately(true);
       closeGuestQrModal();
-      showToast('已收齊最新簽名、作廢雲端連結並清除雲端暫存。', 'success');
+      showToast('已停用連結、收齊簽名並確認清除雲端暫存。', 'success');
     }
   );
 }
