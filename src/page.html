@@ -1,0 +1,1434 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta id="appViewportMeta" name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="SafeSite TBM">
+    <meta name="application-name" content="SafeSite TBM">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f172a'/%3E%3Crect x='14' y='14' width='100' height='100' rx='22' fill='%23f59e0b'/%3E%3Cg transform='translate(28,30) scale(3)' fill='none' stroke='%230f172a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v2z'/%3E%3Cpath d='M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5'/%3E%3Cpath d='M4 15v-3a6 6 0 0 1 6-6h0'/%3E%3Cpath d='M14 6h0a6 6 0 0 1 6 6v3'/%3E%3C/g%3E%3C/svg%3E">
+    <title>SafeSite TBM｜工安危害告知與工具箱會議系統</title>
+
+    <!-- CSS -->
+    <script>
+        // Only the host uses Google login. Guests do not need its client library.
+        if (/^https?:$/.test(location.protocol) && !new URLSearchParams(location.search).has('g') && !new URLSearchParams(location.search).has('guest')) {
+            const gsi = document.createElement('script');
+            gsi.src = 'https://accounts.google.com/gsi/client';
+            gsi.async = true;
+            document.head.appendChild(gsi);
+        }
+    </script>
+</head>
+<body class="min-h-screen flex flex-col pb-24 lg:pb-10">
+
+    <!-- ==================== CLEAN TOAST NOTIFICATION ==================== -->
+    <div id="toastContainer" role="status" aria-live="polite" style="display: none;" class="fixed top-16 left-1/2 -translate-x-1/2 z-[150] w-[92vw] max-w-md pointer-events-auto">
+        <div id="toastBox" class="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl shadow-xl border text-xs font-bold bg-slate-900 text-white border-slate-700">
+            <span id="toastMessage" class="leading-snug flex-1"></span>
+            <button type="button" onclick="hideToast()" class="w-6 h-6 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 text-xs" aria-label="關閉通知">✕</button>
+        </div>
+    </div>
+
+    <!-- Header and navigation -->
+    <header id="hostMainHeader" class="app-top-header sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800/80 shadow-sm">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+            <!-- Company identity -->
+            <div  class="flex items-center gap-3 min-w-0 select-none group" title="SafeSite TBM 職安通">
+                <div id="headerBrandLogoBox" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shadow-sm shrink-0 overflow-hidden ring-1 ring-white/10 transition group-active:scale-95">
+                    <svg id="headerBrandDefaultIcon" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v2z"/><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M4 15v-3a6 6 0 0 1 6-6h0"/><path d="M14 6h0a6 6 0 0 1 6 6v3"/></svg>
+                    <img id="headerBrandLogoImg" src="" alt="公司 Logo" class="hidden w-full h-full object-contain bg-white p-0.5">
+                </div>
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <h1 id="headerBrandTitle" class="text-sm sm:text-base font-extrabold tracking-tight leading-tight truncate text-white">
+                            SafeSite TBM
+                        </h1>
+
+                    </div>
+                    <div class="flex items-center gap-2 text-[0.78rem] text-slate-400 font-medium">
+                        <span id="headerBrandSub" class="truncate">工安危害告知與工具箱會議</span>
+                        <span class="hidden sm:inline text-slate-600">•</span>
+                        <span id="autoSaveIndicator" class="hidden sm:inline-flex items-center gap-1 text-emerald-400/90 tabular-nums shrink-0">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                            <span id="autoSaveTimeText">自動存檔就緒</span>
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Commercial Toolbar -->
+            <div class="flex items-center gap-2 shrink-0">
+                <!-- PC Split View Toggle -->
+                <button type="button" id="pcSplitToggleBtn" onclick="togglePcSplitMode()" class="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold transition">
+                    <i class="fa-solid fa-table-columns text-amber-400"></i>
+                    <span id="pcSplitToggleLabel">雙欄預覽</span>
+                </button>
+
+                <!-- Primary Field Action: Fullscreen Sign -->
+                <button type="button" onclick="openSoloFullscreenSignature()" class="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs shadow-sm transition">
+                    <i class="fa-solid fa-signature"></i>
+                    <span>現場全螢幕簽名</span>
+                </button>
+
+                <!-- Google Account Sign-In (Logged Out) -->
+                <button type="button" id="googleSignInHeaderBtn" onclick="signInWithGoogleAccount(false)" class="inline-flex items-center gap-1.5 bg-white/10 hover:bg-white/15 text-white border border-white/15 font-semibold px-3 py-2 rounded-lg text-xs transition shrink-0">
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"></path><path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"></path><path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"></path><path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"></path></svg>
+                    <span id="googleSignInBtnText" class="hidden sm:inline">登入雲端</span>
+                    <span class="sm:hidden">登入</span>
+                </button>
+
+                <!-- Logged-In Google Account Pill -->
+                <button type="button" id="googleUserHeaderPill" onclick="toggleAccountPopover(event)" class="hidden items-center gap-2 bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 pl-1.5 pr-2.5 py-1 rounded-full transition max-w-[160px]">
+                    <img id="googleUserAvatar" src="" alt="" class="w-6 h-6 rounded-full object-cover border border-white/20 shrink-0 hidden">
+                    <span id="googleUserInitial" class="w-6 h-6 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">G</span>
+                    <span id="googleUserNameText" class="text-xs font-semibold text-white truncate">個人帳號</span>
+                    <i class="fa-solid fa-chevron-down text-[0.72rem] text-slate-400 shrink-0"></i>
+                </button>
+
+                <!-- White-Label & Company Preferences Button -->
+                <button type="button" onclick="openBrandSettingsModal()" class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center justify-center transition shrink-0" title="公司品牌與偏好設定">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Clean Commercial 4-Step Workflow Stepper (Desktop only; mobile uses bottom nav) -->
+        <div class="hidden lg:block bg-white border-b border-slate-200 text-slate-700">
+            <div class="max-w-7xl mx-auto px-2 sm:px-6">
+                <nav class="grid grid-cols-4 gap-1 py-1.5" role="tablist">
+                    <button type="button" id="tabBtn-1" onclick="switchTab(1)" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition bg-slate-900 text-white shadow-sm">
+                        <span class="step-num w-5 h-5 rounded-md bg-amber-400 text-slate-950 text-[0.78rem] font-black flex items-center justify-center shrink-0">1</span>
+                        <span class="truncate">危害告知</span>
+                    </button>
+                    <button type="button" id="tabBtn-2" onclick="switchTab(2)" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:bg-slate-100">
+                        <span class="step-num w-5 h-5 rounded-md bg-slate-200 text-slate-700 text-[0.78rem] font-black flex items-center justify-center shrink-0">2</span>
+                        <span class="truncate">現場簽名</span>
+                        <span id="tabSignedBadge" class="inline-flex items-center justify-center min-w-[1.25rem] h-5 px-1.5 rounded-full text-[0.72rem] font-black bg-amber-400 text-slate-950 tabular-nums">0</span>
+                    </button>
+                    <button type="button" id="tabBtn-3" onclick="switchTab(3)" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:bg-slate-100">
+                        <span class="step-num w-5 h-5 rounded-md bg-slate-200 text-slate-700 text-[0.78rem] font-black flex items-center justify-center shrink-0">3</span>
+                        <span class="truncate">報表歸檔</span>
+                    </button>
+                    <button type="button" id="tabBtn-4" onclick="switchTab(4)" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:bg-slate-100">
+                        <span class="step-num w-5 h-5 rounded-md bg-slate-200 text-slate-700 text-[0.78rem] font-black flex items-center justify-center shrink-0">4</span>
+                        <span class="truncate">專案紀錄</span>
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <div hidden id="saveFailure" role="alert">本機儲存失敗，請先匯出報表備份，暫勿關閉此頁。</div>
+    <!-- ==================== ACCOUNT POPOVER MENU ==================== -->
+    <div id="accountPopover" class="fixed top-16 right-3 z-[110] hidden w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 text-slate-800 space-y-3 animate-fadeIn">
+        <div class="flex items-center gap-3 pb-3 border-b border-slate-100">
+            <img id="popAvatar" src="" alt="" class="w-10 h-10 rounded-full object-cover border border-slate-200 hidden">
+            <div id="popInitial" class="w-10 h-10 rounded-full bg-slate-900 text-amber-400 font-black flex items-center justify-center text-base shrink-0">G</div>
+            <div class="min-w-0 flex-1">
+                <div id="popName" class="text-sm font-bold text-slate-900 truncate">個人帳號</div>
+                <div id="popEmail" class="text-[0.78rem] text-slate-500 truncate"></div>
+                <div class="text-[0.72rem] font-semibold text-emerald-600 mt-0.5"><i class="fa-solid fa-circle-check mr-1"></i>個人 Google 雲端已連線</div>
+            </div>
+        </div>
+        <div class="space-y-1 text-xs">
+            <a id="popDriveFolderLink" href="#" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 transition">
+                <i class="fa-brands fa-google-drive text-emerald-600 w-4 text-center"></i>
+                <span>開啟個人雲端歸檔資料夾</span>
+            </a>
+            <button type="button" onclick="closeAccountPopover(); openCloudProjectsModal();" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 text-left transition">
+                <i class="fa-solid fa-folder-tree text-slate-600 w-4 text-center"></i>
+                <span>跨裝置雲端專案庫</span>
+            </button>
+            <button type="button" onclick="closeAccountPopover(); pullFromCloudNow(false);" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 text-left transition">
+                <i class="fa-solid fa-rotate text-slate-600 w-4 text-center"></i>
+                <span>立即同步雲端紀錄</span>
+            </button>
+            <button type="button" onclick="closeAccountPopover(); signInWithGoogleAccount(true);" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 text-left transition">
+                <i class="fa-solid fa-repeat text-slate-500 w-4 text-center"></i>
+                <span>切換 Google 帳號</span>
+            </button>
+        </div>
+        <div class="pt-2 border-t border-slate-100">
+            <button type="button" onclick="signOutGoogleAccount()" class="w-full py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs transition">
+                <i class="fa-solid fa-right-from-bracket mr-1.5"></i>登出帳號
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== MAIN WORKSPACE CONTAINER ==================== -->
+    <main id="mainWorkspace" class="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 pt-5 space-y-5 transition-all">
+        <div id="workspaceGrid" class="grid grid-cols-1 gap-5 items-start">
+
+            <!-- PRIMARY COLUMN -->
+            <div id="primaryColumn" class="space-y-5 min-w-0">
+
+                <!-- ======================== TAB 1: 危害告知 ======================== -->
+                <section id="tabPanel-1" class="space-y-5 animate-fadeIn">
+
+                    <div class="meeting-overview">
+                        <svg class="site-linework" viewBox="0 0 335 110" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
+                            <path d="M0 102h335M14 102V77h40v25M19 84h30m-30 7h30M61 102V59h65v43m-62-35h62m-62 8h62m-62 8h62m-62 8h62M68 59v-6h22v6m-7 0v43m23-43v43M144 102V75h48v27m-42-27V63h31v12m-25-12v-3m18 3v-3M151 81h35m-35 6h35m-35 6h35m15 9V52h60v50m-60-42h60m-60 8h60m-60 8h60m-60 8h60m-60 8h60m-60-44h60m-52 4v50m15-50v50m15-50v50m15-50v50m20 0V82h40v20m-20-20v-9h12v9"/>
+                            <path d="M132 102V32h9v70m-9-69 9 9-9 9 9 9-9 9 9 9-9 9 9 9M78 32V26h200l12 6zM92 26l45-21 97 21m-102 0 5-21 4 21m-59 0v15h21v-9m48 0V21h11l6 11m20 0v14l4 4-4 4-3-2"/>
+                            <path stroke-dasharray="3 3" d="M41 50h255M138 0v110M273 20v90"/>
+                        </svg>
+                        <div class="overview-copy">
+                            <div class="overline"><span class="hazard-stripes"></span> 工具箱會議 <span id="docNoBadge"></span></div>
+                            <h2 id="meetingHeadline">今日作業危害告知</h2>
+                            <div id="meetingSteps" class="meeting-steps"></div>
+                        </div>
+                    </div>
+                    <div class="case-tools">
+                        <select id="quickHistorySelect" aria-label="切換本機會議" onchange="handleQuickHistoryChange(this.value)" class="tbm-field"></select>
+                        <div>
+                            <button type="button" onclick="openCloudProjectsModal()"><i class="fa-solid fa-cloud-arrow-down"></i> 雲端專案</button>
+                            <button type="button" onclick="cloneMeetingAsToday()" title="複製內容，重新檢點及簽到"><i class="fa-solid fa-copy"></i> 複製今日單</button>
+                            <button type="button" class="new-case" onclick="confirmCreateNewMeeting()"><i class="fa-solid fa-plus"></i> 開新單</button>
+                        </div>
+                    </div>
+                    <div id="recordLock" class="record-lock" hidden>
+                        <span>已有人簽名，告知內容已鎖定。變更作業請另開新單，重新告知並簽名。</span>
+                        <button type="button" onclick="cloneMeetingAsToday()">複製開新單</button>
+                    </div>
+                    <fieldset id="meetingFields" aria-label="編輯本次會議" class="space-y-5">
+                    <!-- Card 1: Meeting Basic Info -->
+                    <div class="saas-card overflow-hidden">
+                        <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-6 h-6 rounded-lg bg-slate-900 text-amber-400 flex items-center justify-center text-xs font-black">1</span>
+                                <h2 class="text-sm font-bold text-slate-900">會議基本資料</h2>
+                            </div>
+                            <div class="flex items-center gap-2">
+
+                                <span id="formSave" role="status" class="text-[0.78rem] font-mono font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-1 rounded-md tabular-nums">本機草稿</span>
+                                <button type="button" onclick="syncNowDateTime()" class="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 px-2.5 py-1 rounded-md transition">
+                                    <i class="fa-regular fa-clock mr-1"></i>同步現在時間
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="p-5 meeting-grid">
+                            <div class="min-w-0 sm:col-span-2">
+                                <label for="inputProjectName" class="block text-xs font-semibold text-slate-600 mb-1.5">工程 / 作業名稱 <span class="text-rose-600">*</span></label>
+                                <input id="inputProjectName" maxlength="180" type="text" placeholder="例如：A 棟三樓空調冰水主機吊裝工程" oninput="onFormFieldInput()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center justify-between mb-1.5 gap-1">
+                                    <label for="inputLocation" class="text-xs font-semibold text-slate-600">作業地點 / 區域 <span class="text-rose-600">*</span></label>
+                                    <button type="button" id="liveLocBtn" title="同意定位後將座標傳給 OpenStreetMap 查詢地點" onclick="fetchLiveLocationAddress()" class="text-[0.78rem] font-semibold text-amber-600 hover:text-amber-700 inline-flex items-center gap-1 transition shrink-0">
+                                        <i class="fa-solid fa-location-dot text-[0.72rem]"></i>
+                                        <span id="liveLocBtnText">定位帶入</span>
+                                    </button>
+                                </div>
+                                <input id="inputLocation" type="text" placeholder="例如：三樓屋頂平台區" oninput="onFormFieldInput()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label for="inputDate" class="text-xs font-semibold text-slate-600">會議日期 <span class="text-rose-600">*</span></label>
+                                    <button type="button" onclick="setTodayDate()" class="text-[0.78rem] font-semibold text-amber-600 hover:text-amber-700">設為今日</button>
+                                </div>
+                                <input id="inputDate" type="date" onchange="onDateInputChanged()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label for="inputTime" class="text-xs font-semibold text-slate-600">會議時間 <span class="text-rose-600">*</span></label>
+                                    <button type="button" onclick="setNowTime()" class="text-[0.78rem] font-semibold text-amber-600 hover:text-amber-700">現在時間</button>
+                                </div>
+                                <input id="inputTime" type="time" onchange="onFormFieldInput()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                            </div>
+                            <div class="min-w-0">
+                                <div class="flex items-center justify-between mb-1.5 gap-1">
+                                    <label for="inputWeather" class="text-xs font-semibold text-slate-600">天氣狀況 <span class="text-rose-600">*</span></label>
+                                    <button type="button" id="liveWeatherBtn" title="同意定位後將座標傳給 Open-Meteo 查詢天氣" onclick="fetchLiveLocationWeather()" class="text-[0.78rem] font-semibold text-amber-600 hover:text-amber-700 inline-flex items-center gap-1 transition shrink-0">
+                                        <i class="fa-solid fa-location-crosshairs text-[0.72rem]"></i>
+                                        <span id="liveWeatherBtnText">定位即時天氣</span>
+                                    </button>
+                                </div>
+                                <select id="inputWeather" onchange="onFormFieldInput()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                                    <option value="">請確認天氣</option>
+                                    <option value="室內">室內作業</option>
+                                    <option value="晴天">☀️ 晴天</option>
+                                    <option value="多雲">⛅ 多雲</option>
+                                    <option value="陰天">☁️ 陰天</option>
+                                    <option value="雨天">🌧️ 雨天（防滑防感電）</option>
+                                    <option value="強風">💨 強風（注意吊掛與高處）</option>
+                                    <option value="高溫炎熱">🌡️ 高溫炎熱（防熱傷害）</option>
+                                </select>
+                                <div id="liveWeatherMeta" class="hidden mt-1.5 flex items-center justify-between gap-2 text-[0.72rem] text-slate-500 bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1">
+                                    <span id="liveWeatherMetaText" class="truncate tabular-nums"></span>
+                                    <button type="button" onclick="clearLiveWeatherMeta()" class="text-slate-400 hover:text-slate-700 shrink-0" title="清除定位溫度標記">✕</button>
+                                </div>
+                            </div>
+                            <div class="min-w-0">
+                                <label for="inputContractor" class="block text-xs font-semibold text-slate-600 mb-1.5">承攬廠商 <span class="text-rose-600">*</span></label>
+                                <input id="inputContractor" type="text" placeholder="請輸入承攬公司全銜" oninput="onFormFieldInput()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                            </div>
+                            <div class="min-w-0">
+                                <label for="inputHost" class="block text-xs font-semibold text-slate-600 mb-1.5">會議主持人 / 工安負責 <span class="text-rose-600">*</span></label>
+                                <input id="inputHost" maxlength="100" type="text" placeholder="請輸入主持人姓名" oninput="onFormFieldInput()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                            </div>
+                            <div class="sm:col-span-2 lg:col-span-3">
+                                <label for="inputWorkSummary" class="block text-xs font-semibold text-slate-600 mb-1.5">今日作業內容摘要 <span class="text-rose-600">*</span></label>
+                                <textarea id="inputWorkSummary" rows="2" placeholder="勾選下方高風險作業題庫會自動帶入，也可手動補充" oninput="autoResizeTextarea(this); onFormFieldInput();" class="auto-grow-textarea w-full bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 py-2.5 text-slate-900 font-medium focus:outline-none focus:ring-2 focus:ring-slate-900/10"></textarea>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Card 2: Multi-Select Hazard Library -->
+                    <div class="saas-card overflow-hidden">
+                        <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-6 h-6 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center text-xs font-black">2</span>
+                                <div>
+                                    <h2 class="text-sm font-bold text-slate-900">選擇作業項目</h2>
+                                    <p class="text-[0.78rem] text-slate-500">可複選。範本僅供提示，請依現場狀況核對危害、對策與防護具。</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <button type="button" onclick="openVoiceBriefingModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition">
+                                    <i class="fa-solid fa-volume-high text-amber-400"></i>
+                                    <span>語音宣讀早會</span>
+                                </button>
+                                <button type="button" onclick="clearAllHazardPresets()" class="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-semibold text-xs transition">
+                                    移除題庫
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="p-5 space-y-5">
+                            <!-- Trade Preset Cards -->
+                            <div id="hazardPresetsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5"></div>
+
+                            <!-- Clean 2-Column Hazards & Measures -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <!-- Hazards -->
+                                <div class="bg-slate-50/70 border border-slate-200 border-l-4 border-l-rose-500 rounded-xl p-4 space-y-3">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                                            <i class="fa-solid fa-triangle-exclamation text-rose-500"></i>
+                                            <span>潛在危害因素</span>
+                                        </span>
+                                        <span id="hazardCountBadge" class="text-[0.78rem] font-bold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full tabular-nums">0</span>
+                                    </div>
+                                    <ul id="hazardsListContainer" class="space-y-1.5 text-xs text-slate-700"></ul>
+                                    <div class="flex gap-1.5 pt-1">
+                                        <input id="customHazardInput" type="text" placeholder="補充現場特殊危害..." class="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-rose-400">
+                                        <button type="button" onclick="addCustomHazard()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs shrink-0 transition">新增</button>
+                                    </div>
+                                </div>
+
+                                <!-- Countermeasures -->
+                                <div class="bg-slate-50/70 border border-slate-200 border-l-4 border-l-emerald-500 rounded-xl p-4 space-y-3">
+                                    <div class="flex items-center justify-between">
+                                        <span class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                                            <i class="fa-solid fa-shield-halved text-emerald-600"></i>
+                                            <span>危害防範與安全對策</span>
+                                        </span>
+                                        <span id="measureCountBadge" class="text-[0.78rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full tabular-nums">0</span>
+                                    </div>
+                                    <ul id="measuresListContainer" class="space-y-1.5 text-xs text-slate-700"></ul>
+                                    <div class="flex gap-1.5 pt-1">
+                                        <input id="customMeasureInput" type="text" placeholder="補充安全防範對策..." class="flex-1 min-w-0 bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-emerald-500">
+                                        <button type="button" onclick="addCustomMeasure()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs shrink-0 transition">新增</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Card 3: PPE, Pre-work Checks & Site Photos -->
+                    <div class="saas-card overflow-hidden">
+                        <div class="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2.5">
+                            <span class="w-6 h-6 rounded-lg bg-slate-200 text-slate-800 flex items-center justify-center text-xs font-black">3</span>
+                            <h2 class="text-sm font-bold text-slate-900">防護具與勤前檢點</h2>
+                        </div>
+                        <div class="p-5 space-y-5">
+                            <!-- PPE -->
+                            <div class="space-y-2.5">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <span class="text-xs font-bold text-slate-800"><i class="fa-solid fa-vest text-amber-500 mr-1.5"></i>應穿戴個人防護具 (PPE)</span>
+                                    <div class="flex gap-1.5">
+                                        <input id="customPpeInput" type="text" placeholder="新增其他防護具..." class="w-40 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1 text-xs text-slate-900 focus:outline-none focus:border-slate-900">
+                                        <button type="button" onclick="addCustomPpe()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1 rounded-lg text-xs">加入</button>
+                                    </div>
+                                </div>
+                                <div id="ppeListContainer" class="flex flex-wrap gap-2"></div>
+                            </div>
+
+                            <!-- Pre-checks & Notes -->
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-100">
+                                <div class="space-y-2">
+                                    <div class="text-xs font-bold text-slate-800"><i class="fa-solid fa-list-check text-slate-500 mr-1.5"></i>勤前教育檢點</div>
+                                    <div id="preChecksContainer" class="check-list"></div>
+                                </div>
+                                <div class="space-y-2">
+                                    <label class="block text-xs font-bold text-slate-800"><i class="fa-solid fa-bullhorn text-amber-500 mr-1.5"></i>現場特殊叮嚀 / 備註</label>
+                                    <textarea aria-label="現場特殊叮嚀與備註" id="inputNotes" rows="2" oninput="autoResizeTextarea(this); onFormFieldInput();" placeholder="補充交叉作業、管制範圍、緊急聯絡人或集合地點" class="auto-grow-textarea w-full bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 py-2.5 text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"></textarea>
+                                </div>
+                            </div>
+
+                        </div>
+                    </div>
+                    </fieldset>
+                    <div class="saas-card p-5">
+                            <!-- Photos -->
+                            <div class="space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <div class="text-xs font-bold text-slate-800"><i class="fa-solid fa-camera text-slate-500 mr-1.5"></i>現場拍照佐證（選填，最多 2 張）</div>
+                                        <p class="text-[0.78rem] text-slate-500">照片會標註加入時間，並附於報表。</p>
+                                    </div>
+                                    <label class="cursor-pointer inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold px-3.5 py-2 rounded-lg text-xs transition shrink-0">
+                                        <i class="fa-solid fa-plus text-amber-500"></i>
+                                        <span>拍照 / 選取照片</span>
+                                        <input id="sitePhotoInput" type="file" accept="image/*" class="hidden" onchange="handlePhotoUpload(event)">
+                                    </label>
+                                </div>
+                                <div id="sitePhotosPreview" class="grid grid-cols-2 gap-3"></div>
+                            </div>
+                    </div>
+                    <div id="briefingPrompt" class="briefing-prompt"></div>
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+                        <button type="button" onclick="saveCurrentProjectToDrive()" class="inline-flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold px-4 py-3 rounded-xl text-xs sm:text-sm transition">
+                            <i class="fa-brands fa-google-drive text-emerald-600"></i>
+                            <span>儲存為跨裝置雲端專案</span>
+                        </button>
+                        <button type="button" onclick="switchTab(2)" class="inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-bold px-6 py-3 rounded-xl shadow-sm transition text-xs sm:text-sm">
+                            <span>下一步：前往現場人員簽名</span>
+                            <i class="fa-solid fa-arrow-right text-amber-400"></i>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- ======================== TAB 2: 現場簽名 ======================== -->
+                <section id="tabPanel-2" class="hidden space-y-5 animate-fadeIn">
+
+                    <div class="saas-card sign-intro">
+                        <div class="sign-intro-head"><div><p class="overline">現場簽到</p><h2 id="signMeetingTitle"></h2></div>
+                        <button class="action-gold" type="button" onclick="openSoloFullscreenSignature()"><i class="fa-solid fa-signature"></i> 全螢幕簽名</button></div>
+                        <div id="signMeetingSummary"></div>
+                        <details id="signReadback"><summary>查看本次危害、防範對策與現場叮嚀</summary><div id="readbackBody"></div></details>
+                        <button type="button" onclick="openVoiceBriefingModal()" class="text-sm font-bold text-left text-teal-800"><i class="fa-solid fa-volume-high"></i> 語音宣讀本次作業</button>
+                        <div id="signWarning"></div>
+                    </div>
+                    <div class="saas-card sign-tools">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button type="button" onclick="openGuestQrModal()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs shadow-sm transition">
+                                <i class="fa-solid fa-qrcode text-amber-400"></i>
+                                <span>工班掃碼簽名 QR</span>
+                            </button>
+                            <button type="button" onclick="openPassAroundModal()" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-3 py-2 rounded-lg text-xs transition">
+                                <i class="fa-solid fa-earth-asia text-slate-500"></i>
+                                <span>多語聲明</span>
+                            </button>
+                            <button type="button" onclick="openRosterModal()" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-3 py-2 rounded-lg text-xs transition">
+                                <i class="fa-solid fa-address-book text-slate-500"></i>
+                                <span>管理名冊</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Quick Worker Roster -->
+                    <div class="saas-card p-4 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-bold text-slate-700">常用人員快速點名</span>
+                                <button type="button" id="rosterGroupModeBtn" onclick="toggleRosterGroupMode()" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.72rem] font-bold bg-amber-100 text-amber-900 border border-amber-300/80 hover:bg-amber-200 transition" title="切換依廠商分類或全部平鋪顯示">
+                                    <i class="fa-solid fa-layer-group text-[0.68rem]"></i>
+                                    <span id="rosterGroupModeLabel">廠商分類模式</span>
+                                </button>
+                            </div>
+                            <label class="inline-flex items-center gap-1.5 text-[0.78rem] font-medium text-slate-500 cursor-pointer select-none">
+                                <input id="autoSaveWorkerToRoster" type="checkbox" checked class="rounded border-slate-300 text-slate-900 w-3.5 h-3.5">
+                                <span>新人員自動存入名冊</span>
+                            </label>
+                        </div>
+                        <div id="hostRosterSearchWrap" class="hidden relative">
+                            <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input id="hostRosterSearchInput" type="text" placeholder="搜尋姓名、廠商或工種..." oninput="renderRosterChips()" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl pl-8 pr-8 text-xs text-slate-900 font-medium focus:outline-none" style="height:2.25rem;">
+                            <button type="button" onclick="clearHostRosterSearch()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs">✕</button>
+                        </div>
+                        <div id="workerRosterChips" class="space-y-2.5"></div>
+                    </div>
+
+                    <!-- Signing Pad & Signed List -->
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                        <!-- Left: Signer Form & Pad -->
+                        <div class="lg:col-span-7 saas-card p-5 space-y-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">人員姓名 <span class="text-rose-500">*</span></label>
+                                    <input aria-label="人員姓名" id="signerNameInput" type="text" placeholder="輸入或點選名冊" oninput="saveDraftUiState()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3 text-slate-900 font-bold focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">所屬廠商</label>
+                                    <input aria-label="所屬廠商" id="signerContractorInput" type="text" placeholder="預設同承攬廠商" oninput="saveDraftUiState()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3 text-slate-900 font-semibold focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-600 mb-1">工種 / 職稱</label>
+                                    <input aria-label="工種或職稱" id="signerRoleInput" type="text" value="施工人員" oninput="saveDraftUiState()" class="tbm-field bg-slate-50/70 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3 text-slate-900 font-semibold focus:outline-none">
+                                </div>
+                            </div>
+
+                            <div class="space-y-2.5">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <label class="text-xs font-bold text-slate-800">手寫電子簽名板</label>
+                                    <div class="flex items-center gap-2.5">
+                                        <label class="inline-flex items-center gap-1.5 text-[0.78rem] font-medium text-slate-500 cursor-pointer">
+                                            <input id="tapToFullscreenToggle" type="checkbox" checked class="rounded border-slate-300 text-slate-900">
+                                            <span>點一下開全螢幕</span>
+                                        </label>
+                                        <button type="button" onclick="openSoloFullscreenSignature()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs transition">
+                                            <i class="fa-solid fa-expand mr-1"></i>全螢幕簽名
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div id="inlineSigContainer" class="relative w-full h-44 sm:h-48 rounded-xl border-2 border-dashed border-slate-300 hover:border-amber-400 transition overflow-hidden bg-white">
+                                    <canvas id="inlineSigCanvas" class="sig-canvas-grid w-full h-full block cursor-crosshair"></canvas>
+                                    <div id="inlineSigPlaceholder" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-400 select-none">
+                                        <i class="fa-solid fa-signature text-2xl mb-1 opacity-50"></i>
+                                        <span class="text-xs font-semibold">點一下展開 全螢幕簽名板</span>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center justify-between gap-2 pt-1">
+                                    <button type="button" onclick="clearInlineCanvas()" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold px-4 py-2.5 rounded-xl text-xs transition">
+                                        <i class="fa-solid fa-eraser mr-1"></i>清除重簽
+                                    </button>
+                                    <button type="button" onclick="submitInlineSignature()" class="flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-6 py-2.5 rounded-xl text-xs sm:text-sm shadow-sm transition">
+                                        <i class="fa-solid fa-check mr-1.5"></i>確認簽名建檔
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right: Signed Workers List -->
+                        <div class="lg:col-span-5 saas-card overflow-hidden">
+                            <div class="px-4 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-2">
+                                <h3 class="text-xs sm:text-sm font-bold flex items-center gap-1.5">
+                                    <i class="fa-solid fa-clipboard-check text-amber-400"></i>
+                                    <span>已完成簽名名單</span>
+                                </h3>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" id="btnTab2SyncRemoteSigs" onclick="pullGuestSigsFromRemote(false)" class="bg-white/10 hover:bg-white/20 text-slate-200 font-semibold px-2.5 py-1 rounded-lg text-[0.78rem] transition" title="同步工班手機上傳的簽名">
+                                        <i class="fa-solid fa-rotate mr-1"></i>同步
+                                    </button>
+                                    <span id="signedCountPill" class="bg-amber-400 text-slate-950 font-black px-2.5 py-0.5 rounded-full text-xs tabular-nums">0 人</span>
+                                </div>
+                            </div>
+                            <div id="signedWorkersList" class="p-3 space-y-2 max-h-[420px] overflow-y-auto"></div>
+                        </div>
+                    </div>
+
+                    <!-- Step Footer CTA -->
+                    <div class="flex justify-between gap-3 pt-1">
+                        <button type="button" onclick="switchTab(1)" class="bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-semibold px-4 py-3 rounded-xl text-xs sm:text-sm transition">
+                            <i class="fa-solid fa-arrow-left mr-1.5"></i>返回危害告知
+                        </button>
+                        <button type="button" onclick="switchTab(3)" class="flex-1 sm:flex-none bg-slate-900 hover:bg-slate-800 text-white font-bold px-6 py-3 rounded-xl shadow-sm transition text-xs sm:text-sm">
+                            <span>下一步：預覽 A4 與歸檔</span>
+                            <i class="fa-solid fa-arrow-right text-amber-400 ml-1.5"></i>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- ======================== TAB 3: 報表歸檔 ======================== -->
+                <section id="tabPanel-3" class="hidden space-y-5 animate-fadeIn">
+
+                    <!-- Pre-Export Audit Readiness Checklist -->
+                    <div id="auditChecklistCard" class="saas-card p-4 sm:p-5 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <i class="fa-solid fa-shield-halved text-slate-700 text-sm"></i>
+                                <h3 class="text-xs sm:text-sm font-bold text-slate-900">報表歸檔前完整度檢查</h3>
+                            </div>
+                            <span id="auditOverallBadge" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.78rem] font-bold bg-slate-100 text-slate-600">檢查中...</span>
+                        </div>
+                        <div id="auditChecklistItems" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"></div>
+                    </div>
+
+                    <!-- Export Action Panel -->
+                    <div class="saas-card p-5 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-slate-100">
+                            <div>
+                                <h2 class="text-sm sm:text-base font-bold text-slate-900">匯出會議紀錄</h2>
+                                <p id="exportCloudStatusDesc" class="text-xs text-slate-500 mt-0.5">登入 Google 帳號後，一鍵將正式 A4 PDF 存入您的個人雲端硬碟</p>
+                            </div>
+                            <button type="button" id="exportQuickLoginBtn" onclick="signInWithGoogleAccount(false)" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold px-3.5 py-2 rounded-lg text-xs shadow-sm">
+                                <svg class="w-4 h-4" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"></path><path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"></path><path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"></path><path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"></path></svg>
+                                <span>登入 Google 雲端</span>
+                            </button>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                            <button type="button" id="btnUploadDrivePdf" onclick="exportAndUploadPdfToDrive()" class="bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 px-4 rounded-xl text-xs shadow-sm transition flex items-center justify-center gap-2">
+                                <i class="fa-brands fa-google-drive text-amber-400 text-sm"></i>
+                                <span>歸檔 PDF 至雲端硬碟</span>
+                            </button>
+                            <button type="button" onclick="downloadSinglePagePdf()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-file-pdf text-rose-600 text-sm"></i>
+                                <span>下載 A4 PDF</span>
+                            </button>
+                            <button type="button" onclick="downloadReportPng()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-image text-emerald-600 text-sm"></i>
+                                <span>下載 PNG（逐頁）</span>
+                            </button>
+                            <button type="button" onclick="window.print()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-print text-slate-500 text-sm"></i>
+                                <span>直接列印 A4</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Single-Page A4 Preview Stage -->
+                    <div class="bg-slate-200/70 rounded-2xl border border-slate-300/80 p-3 sm:p-6">
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                            <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-file-lines mr-1.5 text-slate-500"></i>A4 預覽</span>
+                            <button type="button" onclick="openBrandSettingsModal()" class="text-[0.78rem] font-semibold text-slate-600 hover:text-slate-900 underline">
+                                自訂公司標誌與抬頭
+                            </button>
+                        </div>
+                        <div id="a4ReportScaleWrapper">
+                            <div id="a4ReportSheet" class="a4-pages-stack"></div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ======================== TAB 4: 專案紀錄庫 ======================== -->
+                <section id="tabPanel-4" class="hidden space-y-5 animate-fadeIn">
+
+                    <!-- Manager Overview KPI Strip -->
+                    <div id="hostKpiStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                        <button type="button" onclick="switchTab(3)" class="saas-card p-3 sm:p-3.5 text-left hover:border-slate-300 transition group">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[0.78rem] font-semibold text-slate-500">會議單號狀態</span>
+                                <span id="kpiStatusPill" class="px-2 py-0.5 rounded-full text-[0.72rem] font-bold bg-slate-100 text-slate-600">填寫中</span>
+                            </div>
+                            <div id="kpiDocNoText" class="text-xs sm:text-sm font-black font-mono text-slate-900 mt-1.5 truncate">TBM-</div>
+                            <div class="text-[0.72rem] text-slate-400 mt-0.5 group-hover:text-slate-600 transition">檢視歸檔完整度 →</div>
+                        </button>
+
+                        <button type="button" onclick="switchTab(1)" class="saas-card p-3 sm:p-3.5 text-left hover:border-slate-300 transition group">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[0.78rem] font-semibold text-slate-500">已選風險管控</span>
+                                <i class="fa-solid fa-shield-halved text-amber-500 text-xs"></i>
+                            </div>
+                            <div id="kpiRiskCountText" class="text-xs sm:text-sm font-black text-slate-900 mt-1.5 tabular-nums">危害 0・對策 0</div>
+                            <div id="kpiPpeCountText" class="text-[0.72rem] text-slate-400 mt-0.5 tabular-nums">必戴防護具 0 項</div>
+                        </button>
+
+                        <button type="button" onclick="switchTab(2)" class="saas-card p-3 sm:p-3.5 text-left hover:border-slate-300 transition group">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[0.78rem] font-semibold text-slate-500">今日現場簽到</span>
+                                <i class="fa-solid fa-pen-nib text-emerald-600 text-xs"></i>
+                            </div>
+                            <div id="kpiSignedCountText" class="text-sm sm:text-base font-black text-slate-900 mt-1 tabular-nums">0 人</div>
+                            <div class="text-[0.72rem] text-slate-400 mt-0.5 group-hover:text-slate-600 transition">前往手寫或掃碼簽名 →</div>
+                        </button>
+
+                        <div class="saas-card p-3 sm:p-3.5 text-left">
+                            <div class="flex items-center justify-between gap-1">
+                                <span class="text-[0.78rem] font-semibold text-slate-500">累積專案與歸檔</span>
+                                <i class="fa-solid fa-folder-open text-slate-500 text-xs"></i>
+                            </div>
+                            <div id="kpiArchiveCountText" class="text-xs sm:text-sm font-black text-slate-900 mt-1.5 tabular-nums">本機 0 筆</div>
+                            <div id="kpiCloudCountText" class="text-[0.72rem] text-slate-400 mt-0.5 tabular-nums">雲端 PDF 0 份</div>
+                        </div>
+                    </div>
+
+                    <!-- Unified Archive Search & Filter Bar -->
+                    <div class="saas-card p-3.5 sm:p-4 flex flex-wrap items-center gap-2.5">
+                        <div class="relative flex-1 min-w-[200px]">
+                            <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                            <input id="cabinetSearchInput" type="search" placeholder="搜尋工程名稱、單號、日期或檔名..." oninput="onCabinetSearchInput(this.value)" class="w-full h-10 bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl pl-9 pr-9 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10 transition">
+                            <button type="button" id="cabinetSearchClearBtn" onclick="clearCabinetSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-600 text-[0.72rem] items-center justify-center transition" title="清除搜尋">✕</button>
+                        </div>
+                        <span id="cabinetFilterSummary" class="text-[0.78rem] font-semibold text-slate-500 tabular-nums px-1">預設顯示各區最近 10 筆</span>
+                    </div>
+
+                    <!-- Google Drive Cabinet -->
+                    <div class="saas-card overflow-hidden">
+                        <div class="px-5 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 class="text-sm font-bold flex items-center gap-2">
+                                    <i class="fa-brands fa-google-drive text-amber-400"></i>
+                                    <span>個人 Google 雲端硬碟檔案櫃</span>
+                                </h2>
+                                <p id="cabinetDriveSubtitle" class="text-[0.78rem] text-slate-400 mt-0.5">登入 Google 帳號後即可跨裝置同步專案與歷史 PDF 簽到表</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <a id="cabinetOpenDriveFolderBtn" href="#" target="_blank" rel="noopener noreferrer" class="hidden bg-white/10 hover:bg-white/20 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition">
+                                    <i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>開啟資料夾
+                                </a>
+                                <button type="button" onclick="pullFromCloudNow(false)" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-3.5 py-1.5 rounded-lg text-xs transition">
+                                    <i class="fa-solid fa-rotate mr-1"></i>同步雲端
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Cloud Projects -->
+                        <div class="p-5 border-b border-slate-100 space-y-3 bg-slate-50/50">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                    <i class="fa-solid fa-folder-tree text-slate-500"></i>
+                                    <span>跨裝置雲端專案（電腦備案 → 現場平板讀出簽名）</span>
+                                </h3>
+                                <button type="button" onclick="saveCurrentProjectToDrive()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition">
+                                    <i class="fa-solid fa-cloud-arrow-up text-amber-400 mr-1"></i>存入目前專案
+                                </button>
+                            </div>
+                            <div id="driveProjectFilesContainer"></div>
+                        </div>
+
+                        <!-- Archived PDFs -->
+                        <div class="p-5 space-y-3">
+                            <h3 class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                <i class="fa-solid fa-file-pdf text-rose-600"></i>
+                                <span>已歸檔A4 PDF 簽到表</span>
+                            </h3>
+                            <div id="drivePdfFilesContainer"></div>
+                        </div>
+                    </div>
+
+                    <!-- Local History -->
+                    <div class="saas-card overflow-hidden">
+                        <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="text-sm font-bold text-slate-900">
+                                <i class="fa-solid fa-clock-rotate-left text-amber-500 mr-1.5"></i>本機自動保留紀錄
+                            </h3>
+                            <button type="button" onclick="confirmCreateNewMeeting()" class="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs">
+                                <i class="fa-solid fa-plus text-amber-400 mr-1"></i>建立新會議
+                            </button>
+                        </div>
+                        <div id="savedRecordsList" class="p-5 space-y-2.5"></div>
+                    </div>
+                </section>
+
+            </div>
+
+            <!-- PC SPLIT-SCREEN LIVE A4 PREVIEW -->
+            <aside id="pcSplitPreviewColumn" class="hidden sticky top-32 bg-slate-200/80 rounded-2xl border border-slate-300 p-3.5 overflow-hidden">
+                <div class="flex items-center justify-between mb-2.5 px-1">
+                    <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-file-lines mr-1"></i>即時 A4 預覽</span>
+                    <button type="button" onclick="exportAndUploadPdfToDrive()" class="bg-slate-900 hover:bg-slate-800 text-white text-[0.78rem] font-bold px-3 py-1 rounded-lg">歸檔雲端</button>
+                </div>
+                <div id="pcSplitScaleWrapper" class="w-full overflow-hidden flex justify-center">
+                    <div id="pcSplitPreviewMount" class="a4-pages-stack"></div>
+                </div>
+            </aside>
+
+        </div>
+    </main>
+
+    <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
+    <nav id="hostMobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]" style="padding-bottom: var(--safe-bottom);">
+        <div class="grid grid-cols-5 items-center min-h-[4rem] py-1 px-1">
+            <button type="button" onclick="switchTab(1)" id="mobNav-1" class="flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold">
+                <i class="fa-solid fa-clipboard-list text-base"></i>
+                <span class="text-[0.72rem]">危害告知</span>
+            </button>
+            <button type="button" onclick="switchTab(2)" id="mobNav-2" class="relative flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium">
+                <span class="relative inline-flex items-center justify-center">
+                    <i class="fa-solid fa-pen-nib text-base"></i>
+                    <span id="mobNavSignedBadge" class="hidden absolute -top-1.5 -right-3 min-w-[1.1rem] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[0.65rem] font-black leading-4 text-center tabular-nums shadow-sm">0</span>
+                </span>
+                <span class="text-[0.72rem]">現場簽名</span>
+            </button>
+            <div class="flex justify-center -mt-5">
+                <button type="button" onclick="openSoloFullscreenSignature()" class="w-14 h-14 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-4 border-white flex flex-col items-center justify-center transition active:scale-95">
+                    <i class="fa-solid fa-signature text-lg"></i>
+                    <span class="text-[0.65rem] font-black leading-none mt-0.5">全螢幕簽</span>
+                </button>
+            </div>
+            <button type="button" onclick="switchTab(3)" id="mobNav-3" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium">
+                <i class="fa-solid fa-file-pdf text-base"></i>
+                <span class="text-[0.72rem]">報表歸檔</span>
+            </button>
+            <button type="button" onclick="switchTab(4)" id="mobNav-4" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium">
+                <i class="fa-solid fa-folder-open text-base"></i>
+                <span class="text-[0.72rem]">專案紀錄</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Company and device preferences -->
+    <div id="brandSettingsModal" class="fixed inset-0 z-[115] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3">
+        <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col animate-fadeIn">
+            <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="text-sm font-bold flex items-center gap-2">
+                        <i class="fa-solid fa-building text-amber-400"></i>
+                        <span>公司品牌與系統偏好設定</span>
+                    </h3>
+                    <p class="text-[0.78rem] text-slate-400 mt-0.5">自訂公司名稱與 Logo，套用於本機介面與 A4 會議報表</p>
+                </div>
+                <button type="button" onclick="closeBrandSettingsModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm shrink-0">✕</button>
+            </div>
+
+            <div class="p-5 space-y-4 overflow-y-auto flex-1">
+                <!-- Company Logo Upload -->
+                <div class="flex items-center gap-4 p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
+                    <div id="brandLogoPreviewBox" class="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+                        <i id="brandLogoPreviewIcon" class="fa-solid fa-helmet-safety text-2xl text-amber-500"></i>
+                        <img id="brandLogoPreviewImg" src="" alt="Logo 預覽" class="hidden w-full h-full object-contain p-1">
+                    </div>
+                    <div class="flex-1 min-w-0 space-y-1.5">
+                        <div class="text-xs font-bold text-slate-900">公司識別標誌 (Logo)</div>
+                        <p class="text-[0.78rem] text-slate-500">支援 PNG / JPG，建議去背橫式或方形圖檔</p>
+                        <div class="flex flex-wrap gap-2">
+                            <label class="cursor-pointer bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition">
+                                上傳 Logo
+                                <input id="brandLogoFileInput" type="file" accept="image/*" class="hidden" onchange="handleBrandLogoUpload(event)">
+                            </label>
+                            <button type="button" onclick="clearBrandLogo()" class="bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 font-semibold px-3 py-1.5 rounded-lg text-xs transition">恢復預設</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Brand Fields -->
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">系統 / 公司抬頭名稱</label>
+                        <input id="brandNameInput" maxlength="64" type="text" placeholder="例如：SafeSite TBM 或 〇〇工程有限公司" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-semibold focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">報表副標題 / 工安標語</label>
+                        <input id="brandSubtitleInput" maxlength="110" type="text" placeholder="例如：職業安全衛生管理紀錄 ・ 勤前教育暨危害因素告知單" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-medium focus:outline-none">
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">預設承攬廠商</label>
+                            <input id="brandDefaultContractorInput" type="text" placeholder="開新單號時自動帶入" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-medium focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">預設會議主持人</label>
+                            <input id="brandDefaultHostInput" type="text" placeholder="開新單號時自動帶入" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3.5 text-slate-900 font-medium focus:outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Font Size Preference -->
+                <div class="pt-2 border-t border-slate-100 space-y-2">
+                    <label class="block text-xs font-bold text-slate-800">現場閱讀字體大小（手機大螢幕最佳化）</label>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button type="button" onclick="selectFontScaleFromModal('auto')" id="fontOpt-auto" class="py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">標準</button>
+                        <button type="button" onclick="selectFontScaleFromModal('lg')" id="fontOpt-lg" class="py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">加大 120%</button>
+                        <button type="button" onclick="selectFontScaleFromModal('xl')" id="fontOpt-xl" class="py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">特大 135%</button>
+                        <button type="button" onclick="selectFontScaleFromModal('xxl')" id="fontOpt-xxl" class="py-2 rounded-xl text-xs font-bold border border-slate-200 bg-slate-50 text-slate-700">超大 150%</button>
+                    </div>
+                </div>
+
+
+                <!-- Automatic Per-User Cloud Brand Sync Notice -->
+                <div id="brandCloudSyncNotice" class="pt-2 border-t border-slate-100">
+                    <div class="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-[0.78rem] text-slate-600">
+                        <i class="fa-brands fa-google-drive text-amber-600 mt-0.5 shrink-0"></i>
+                        <div class="min-w-0 flex-1">
+                            <span id="brandCloudSyncText">登入個人 Google 帳號後，您的公司抬頭、識別標誌與預設人員將自動存成 JSON 備份於您各自的雲端硬碟，換手機登入即自動同步。</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeBrandSettingsModal()" class="bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 font-semibold px-4 py-2.5 rounded-xl text-xs transition">
+                        取消
+                    </button>
+                    <button type="button" onclick="saveBrandSettings()" class="bg-slate-900 hover:bg-slate-800 text-white font-bold px-5 py-2.5 rounded-xl text-xs shadow-sm transition">
+                        儲存並套用品牌設定
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 100% STANDALONE FULLSCREEN SIGNATURE MODAL ==================== -->
+    <div id="soloFullscreenModal" role="dialog" aria-modal="true" aria-label="全螢幕簽名" class="fixed inset-0 z-[100] hidden flex-col bg-slate-900 text-white">
+        <div class="fs-context"><span id="fsContext"></span><span>簽名表示已了解本次危害與防範對策</span></div>
+        <div class="fs-toolbar">
+            <div class="flex items-center gap-2 flex-1 min-w-[200px]">
+                <input id="fsSignerName" aria-label="簽名人姓名" type="text" placeholder="姓名或點選名冊" class="w-36 sm:w-44 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-bold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <input id="fsSignerContractor" aria-label="簽名人廠商" type="text" placeholder="所屬廠商" class="hidden sm:block w-40 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-slate-200 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <span id="fsSignedCountLabel" class="text-xs font-bold text-amber-400 shrink-0 tabular-nums">已簽 0 人</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="setFullscreenInkColor('#0f172a')" id="inkBtnBlack" class="w-7 h-7 rounded-full bg-slate-950 border-2 border-amber-400" title="黑筆"></button>
+                <button type="button" onclick="setFullscreenInkColor('#1d4ed8')" id="inkBtnBlue" class="w-7 h-7 rounded-full bg-blue-700 border-2 border-slate-600" title="藍筆"></button>
+                <button type="button" aria-label="切換瀏覽器全螢幕" onclick="toggleBrowserFullscreen()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold">
+                    <i class="fa-solid fa-maximize"></i>
+                </button>
+                <button type="button" onclick="closeSoloFullscreenSignature()" class="bg-slate-800 hover:bg-rose-600 text-white px-3 py-1.5 rounded-xl text-xs font-bold">
+                    ✕ 關閉
+                </button>
+            </div>
+        </div>
+
+        <div id="fsRosterStrip" class="px-3 py-2 bg-slate-900/90 border-b border-slate-800 flex items-center gap-1.5 overflow-x-auto shrink-0"></div>
+
+        <div class="relative flex-1 bg-white overflow-hidden">
+            <canvas id="fullscreenSigCanvas" class="sig-canvas-grid w-full h-full block cursor-crosshair"></canvas>
+            <div id="fsCanvasHint" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-300 select-none">
+                <span class="text-lg sm:text-2xl font-black">請在此處大字親筆簽名</span>
+                <span class="text-xs font-semibold mt-1">完成後會自動裁切筆跡，放入 A4 簽到表</span>
+            </div>
+        </div>
+
+        <div class="px-3 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0" style="padding-bottom: max(12px, var(--safe-bottom));">
+            <button type="button" onclick="clearFullscreenCanvas()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-4 py-3 rounded-xl text-xs sm:text-sm">
+                <i class="fa-solid fa-eraser mr-1"></i>重簽
+            </button>
+            <div class="flex items-center gap-2 flex-1 justify-end">
+                <button type="button" onclick="submitFullscreenSignature(true)" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black px-4 sm:px-5 py-3 rounded-xl text-xs sm:text-sm shadow">
+                    <i class="fa-solid fa-forward-step mr-1"></i>簽完換下一位
+                </button>
+                <button type="button" onclick="submitFullscreenSignature(false)" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-4 sm:px-5 py-3 rounded-xl text-xs sm:text-sm shadow">
+                    <i class="fa-solid fa-check mr-1"></i>完成簽名
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MULTI-LANGUAGE PASS-AROUND MODAL ==================== -->
+    <div id="passAroundModal" class="fixed inset-0 z-[95] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3">
+        <div class="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col animate-fadeIn">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                <h3 class="text-sm font-bold"><i class="fa-solid fa-earth-asia text-amber-400 mr-1.5"></i>外籍移工多語系危害告知聲明</h3>
+                <button type="button" onclick="closePassAroundModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm">✕</button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto">
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button type="button" onclick="setPassAroundLang('zh')" id="langBtn-zh" class="lang-btn py-2 rounded-xl text-xs font-bold bg-slate-900 text-white">繁體中文</button>
+                    <button type="button" onclick="setPassAroundLang('vi')" id="langBtn-vi" class="lang-btn py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">Tiếng Việt</button>
+                    <button type="button" onclick="setPassAroundLang('id')" id="langBtn-id" class="lang-btn py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">Indonesia</button>
+                    <button type="button" onclick="setPassAroundLang('en')" id="langBtn-en" class="lang-btn py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">English</button>
+                </div>
+                <div id="passAroundTextCard" class="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 space-y-2 text-sm text-slate-800 leading-relaxed"></div>
+                <div class="flex gap-2">
+                    <button type="button" onclick="speakPassAroundDeclaration()" class="flex-1 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold py-3 rounded-xl text-xs">
+                        <i class="fa-solid fa-volume-high text-amber-500 mr-1.5"></i>語音朗讀聲明
+                    </button>
+                    <button type="button" onclick="closePassAroundModal(); openSoloFullscreenSignature();" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-xl text-xs">
+                        <i class="fa-solid fa-signature text-amber-400 mr-1.5"></i>閱讀完畢，進入簽名
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== VOICE BRIEFING MODAL ==================== -->
+    <div id="voiceBriefingModal" class="fixed inset-0 z-[95] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3">
+        <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden animate-fadeIn">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                <h3 class="text-sm font-bold"><i class="fa-solid fa-microphone-lines text-amber-400 mr-1.5"></i>工地早會語音宣讀</h3>
+                <button type="button" onclick="closeVoiceBriefingModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm">✕</button>
+            </div>
+            <div class="p-5 space-y-4">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">播報語言</label>
+                        <select id="voiceLangSelect" onchange="onVoiceLangChanged()" class="tbm-field bg-slate-50 border border-slate-200 rounded-xl px-3 text-slate-900 font-semibold">
+                            <option value="zh-TW">🇹🇼 台灣國語（早會口語）</option>
+                            <option value="vi-VN">🇻🇳 Tiếng Việt（越語口語）</option>
+                            <option value="id-ID">🇮🇩 Bahasa Indonesia（印尼語口語）</option>
+                            <option value="en-US">🇺🇸 English（英語口語）</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">播報語速</label>
+                        <select id="voiceRateSelect" class="tbm-field bg-slate-50 border border-slate-200 rounded-xl px-3 text-slate-900 font-semibold">
+                            <option value="0.9">慢速清晰 (0.9x)</option>
+                            <option value="1.0" selected>自然口語 (1.0x)</option>
+                            <option value="1.15">明快節奏 (1.15x)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="text-xs font-semibold text-slate-600">播報聲線（支援 Siri 台灣男女聲／微軟自然語音）</label>
+                        <button type="button" onclick="populateVoiceActorOptions(true)" class="text-[0.78rem] font-semibold text-amber-600 hover:text-amber-700 shrink-0">重新偵測</button>
+                    </div>
+                    <div class="flex gap-2">
+                        <select id="voiceActorSelect" onchange="saveSelectedVoicePref()" class="tbm-field flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 text-xs text-slate-900 font-semibold"></select>
+                        <button type="button" onclick="previewSelectedVoice()" class="px-3.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 font-bold text-xs shrink-0 transition">
+                            <i class="fa-solid fa-volume-high text-amber-600 mr-1"></i>試聽
+                        </button>
+                    </div>
+                    <p id="voiceDeviceTip" class="text-[0.72rem] text-slate-500 leading-relaxed">
+                        💡 iPhone／iPad／Mac 啟用 Siri 台灣男女聲：請至系統「設定 → 輔助使用 → 朗讀內容 → 聲音 → 中文（台灣）」下載 Siri 聲音後點「重新偵測」。
+                    </p>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">早會宣讀講稿（可直接編輯）</label>
+                    <p class="text-xs text-slate-600">中文依本單內容宣讀。其他語言僅提供工種摘要，請由現場人員補充翻譯並確認理解。</p>
+                    <textarea id="voiceScriptPreview" rows="6" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-800 leading-relaxed focus:outline-none focus:border-slate-900"></textarea>
+                </div>
+                <div class="flex gap-2">
+                    <button type="button" onclick="startSpeechBriefing()" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold py-3 rounded-xl text-xs shadow-sm">
+                        <i class="fa-solid fa-play text-amber-400 mr-1.5"></i>開始語音宣讀
+                    </button>
+                    <button type="button" onclick="stopSpeechBriefing()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold px-5 py-3 rounded-xl text-xs">
+                        <i class="fa-solid fa-stop mr-1"></i>停止
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== WORKER ROSTER MODAL ==================== -->
+    <div id="rosterModal" class="fixed inset-0 z-[95] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3">
+        <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden max-h-[88dvh] flex flex-col animate-fadeIn">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                <h3 class="text-sm font-bold"><i class="fa-solid fa-address-book text-amber-400 mr-1.5"></i>常用施工人員名冊</h3>
+                <button type="button" onclick="closeRosterModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm">✕</button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto">
+                <div id="rosterFormBox" class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5 transition">
+                    <div class="flex items-center justify-between gap-2">
+                        <div id="rosterFormTitle" class="text-xs font-bold text-slate-700">新增常用人員</div>
+                        <button type="button" id="cancelEditRosterBtn" onclick="cancelEditRosterWorker()" class="hidden text-[0.72rem] font-semibold text-slate-500 hover:text-slate-900 underline">取消編輯</button>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input id="newRosterName" type="text" placeholder="姓名 *" class="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900">
+                        <input id="newRosterContractor" type="text" list="rosterContractorSuggestions" placeholder="所屬廠商（用於分類）" class="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900">
+                        <input id="newRosterRole" type="text" placeholder="工種/職稱" value="施工人員" class="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900">
+                    </div>
+                    <datalist id="rosterContractorSuggestions"></datalist>
+                    <button type="button" id="rosterSubmitBtn" onclick="addWorkerToRosterFromModal()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-xs transition">
+                        <i class="fa-solid fa-user-plus text-amber-400 mr-1"></i>加入常用名冊
+                    </button>
+                </div>
+                <div id="rosterModalList" class="space-y-3"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== COMMERCIAL GOOGLE LOGIN WELCOME MODAL ==================== -->
+    <div id="commercialWelcomeModal" class="fixed inset-0 z-[120] hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-fadeIn">
+            <div class="bg-slate-900 p-6 text-center text-white relative">
+                <button type="button" onclick="closeCommercialWelcomeModal(true)" class="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center text-sm">✕</button>
+                <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-400 text-2xl">
+                    <i class="fa-solid fa-helmet-safety"></i>
+                </div>
+                <h2 id="welcomeBrandHeading" class="text-lg font-extrabold">SafeSite TBM 職安通</h2>
+                <p class="text-xs text-slate-300 mt-1">登入 Google 帳號，立即啟用個人雲端硬碟自動歸檔</p>
+            </div>
+            <div class="p-6 space-y-4">
+                <div class="space-y-2.5 text-xs text-slate-700">
+                    <div class="flex items-start gap-2.5">
+                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">✓</span>
+                        <span><strong>個人獨立雲端歸檔</strong>：自動於您的 Google Drive 建立專屬資料夾，各公司資料獨立保存。</span>
+                    </div>
+                    <div class="flex items-start gap-2.5">
+                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">✓</span>
+                        <span><strong>跨裝置接力作業</strong>：辦公室電腦建檔，工地現場平板讀出直接給工班簽名。</span>
+                    </div>
+                    <div class="flex items-start gap-2.5">
+                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">✓</span>
+                        <span><strong>A4 會議報表</strong>：簽完立即輸出標準 A4 PDF 歸檔或轉傳業主與勞檢備查。</span>
+                    </div>
+                </div>
+                <button type="button" onclick="signInWithGoogleAccount(false)" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 px-4 rounded-xl shadow-sm transition flex items-center justify-center gap-2.5 text-sm">
+                    <svg class="w-4 h-4 bg-white rounded-full p-0.5" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"></path><path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"></path><path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"></path><path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"></path></svg>
+                    <span id="welcomeLoginCtaText">使用 Google 帳號登入</span>
+                </button>
+                <div class="flex items-center justify-between pt-1">
+                    <button type="button" onclick="signInWithGoogleAccount(true)" class="text-xs font-semibold text-slate-600 hover:text-slate-900">選擇其他帳號</button>
+                    <button type="button" onclick="closeCommercialWelcomeModal(true)" class="text-xs font-semibold text-slate-500 hover:text-slate-800">先單機體驗 →</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ==================== GOOGLE DRIVE CLOUD PROJECTS MODAL ==================== -->
+    <div id="cloudProjectsModal" class="fixed inset-0 z-[112] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3">
+        <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col animate-fadeIn">
+            <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="text-sm font-bold flex items-center gap-2">
+                        <i class="fa-brands fa-google-drive text-amber-400"></i>
+                        <span>跨裝置雲端專案庫</span>
+                    </h3>
+                    <p class="text-[0.78rem] text-slate-400 mt-0.5">在辦公室電腦預先建檔，到工地用手機或平板讀出即可簽名</p>
+                </div>
+                <button type="button" onclick="closeCloudProjectsModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm shrink-0">✕</button>
+            </div>
+            <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <button type="button" onclick="saveCurrentProjectToDrive()" class="bg-slate-900 hover:bg-slate-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs transition">
+                    <i class="fa-solid fa-cloud-arrow-up text-amber-400 mr-1"></i>將目前表單存為雲端專案
+                </button>
+                <button type="button" onclick="refreshCloudProjectsList(false)" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold px-3 py-2 rounded-lg text-xs transition">
+                    <i class="fa-solid fa-rotate mr-1"></i>重新整理
+                </button>
+            </div>
+            <div id="cloudProjectsModalList" class="p-5 space-y-2.5 overflow-y-auto flex-1"></div>
+        </div>
+    </div>
+
+    <!-- ==================== CLEAN COMMERCIAL GUEST QR CODE MODAL ==================== -->
+    <div id="guestQrModal" role="dialog" aria-modal="true" aria-label="工班掃碼簽名" class="fixed inset-0 z-[113] hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3">
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl overflow-hidden max-h-[92dvh] flex flex-col animate-fadeIn">
+            <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="text-sm font-bold flex items-center gap-2">
+                        <i class="fa-solid fa-qrcode text-amber-400"></i>
+                        <span>工班掃碼簽名</span>
+                    </h3>
+                    <p class="text-[0.78rem] text-slate-400 mt-0.5">施工人員免下載 App、免登入，掃碼詳閱後即可簽名回傳</p>
+                </div>
+                <button type="button" onclick="closeGuestQrModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm shrink-0">✕</button>
+            </div>
+
+            <div class="p-5 space-y-4 overflow-y-auto flex-1">
+                <!-- Clean Status Pill -->
+                <div id="qrRelayStatusBanner" class="rounded-xl border px-3.5 py-2.5 text-xs flex items-center justify-between gap-2 bg-emerald-50 border-emerald-200 text-emerald-900">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="qrRelayDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                        <span id="qrRelayStatusText" role="status" class="font-semibold">正在發佈本次會議…</span>
+                    </div>
+                    <button type="button" id="btnQrSyncRemoteNow" onclick="relayReady ? pullGuestSigsFromRemote(false) : publishBrief()" class="bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold px-2.5 py-1 rounded-lg text-[0.78rem] shrink-0 transition">
+                        <i class="fa-solid fa-rotate mr-1"></i>同步
+                    </button>
+                </div>
+
+                <!-- QR Showcase Card -->
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-5 flex flex-col items-center text-center space-y-3">
+                    <div>
+                        <div id="qrProjectTitle" class="text-sm font-extrabold text-slate-900"></div>
+                        <div id="qrDocNoTag" class="inline-block mt-1 font-mono text-[0.78rem] bg-white border border-slate-200 text-slate-600 px-2.5 py-0.5 rounded-md tabular-nums"></div>
+                    </div>
+                    <div id="guestQrCodeBox" class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm min-h-[210px] min-w-[210px] flex items-center justify-center"></div>
+                    <p id="qrModalHintText" class="text-[0.78rem] text-slate-500 font-medium leading-snug">本連結限與會人員使用。關閉此視窗只會停止自動收件，連結仍可使用。</p>
+                    <div class="w-full space-y-2 pt-1">
+                        <button type="button" onclick="copyGuestLineNotice()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs shadow-sm transition inline-flex items-center justify-center gap-1.5">
+                            <i class="fa-brands fa-line text-sm"></i>
+                            <span>一鍵複製 LINE 危害告知通知＋簽名連結</span>
+                        </button>
+                        <div class="flex flex-wrap items-center justify-center gap-2 w-full">
+                            <button type="button" onclick="copyGuestSignLink()" class="flex-1 bg-slate-900 hover:bg-slate-800 text-white font-bold px-3.5 py-2.5 rounded-xl text-xs transition">
+                                <i class="fa-solid fa-link text-amber-400 mr-1.5"></i>複製簽名連結
+                            </button>
+                            <button type="button" onclick="previewGuestModeInModal()" class="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-3.5 py-2.5 rounded-xl text-xs transition">
+                                <i class="fa-solid fa-mobile-screen mr-1"></i>預覽掃碼畫面
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Allow Guest Roster Pick Toggle -->
+                <label class="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 cursor-pointer select-none">
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-slate-800">開放掃碼頁依廠商快速點名</div>
+                        <div class="text-[0.72rem] text-slate-500">開啟後，持有本次連結的人可看見常用名冊的姓名、廠商與工種。</div>
+                    </div>
+                    <input id="allowGuestRosterPickToggle" type="checkbox" onchange="onToggleAllowGuestRosterPick()" class="w-4 h-4 rounded border-slate-300 text-slate-900 shrink-0">
+                </label>
+
+                <!-- Live Received Signatures -->
+                <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-800">即時簽收名單</span>
+                        <span id="qrModalSignedCount" class="text-xs font-black bg-amber-400 text-slate-950 px-2.5 py-0.5 rounded-full tabular-nums">0 人</span>
+                    </div>
+                    <div id="qrModalSignedChips" class="flex flex-wrap gap-1.5 text-xs"></div>
+                </div>
+
+                <!-- Discreet Offline Fallback -->
+                <details class="text-xs text-slate-500">
+                    <summary class="cursor-pointer font-semibold hover:text-slate-800">備援收件 · 貼上本次會議簽名回傳碼</summary>
+                    <div class="pt-2 flex gap-2">
+                        <input id="offlineGuestCodeInput" type="text" placeholder="貼上 TBM_SIG:... 回傳碼" class="tbm-field flex-1 bg-slate-50 border border-slate-200 rounded-lg px-3 font-mono text-xs text-slate-900" style="height:2.25rem;">
+                        <button type="button" onclick="importOfflineGuestCode()" class="bg-slate-900 text-white font-bold px-3.5 rounded-lg text-xs shrink-0">匯入</button>
+                    </div>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== BRANDED GUEST MOBILE SIGNING PAGE ==================== -->
+    <div id="guestSigningPage" class="hidden min-h-screen bg-slate-50 flex-col">
+        <header class="app-top-header sticky top-0 z-40 bg-slate-900 text-white shadow-sm">
+            <div class="max-w-xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 overflow-hidden">
+                        <svg id="guestBrandDefaultIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v2z"/><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M4 15v-3a6 6 0 0 1 6-6h0"/><path d="M14 6h0a6 6 0 0 1 6 6v3"/></svg>
+                        <img id="guestBrandLogoImg" src="" alt="" class="hidden w-full h-full object-contain bg-white p-0.5">
+                    </div>
+                    <div class="min-w-0">
+                        <div id="guestBrandHeaderTitle" class="text-sm font-extrabold truncate">SafeSite TBM｜工安危害告知</div>
+                        <div id="guestHeaderDocNo" class="text-[0.78rem] text-amber-300 font-mono truncate tabular-nums">單號：-</div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" id="btnExitGuestPreview" onclick="exitGuestPreviewMode()" class="hidden px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold">返回主辦端</button>
+                    <a href="#guestSignFormCard" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-black">前往簽名 ↓</a>
+                </div>
+            </div>
+        </header>
+
+        <main class="flex-1 w-full max-w-xl mx-auto px-4 py-4 space-y-4 pb-12">
+            <!-- Connection Status -->
+            <div id="guestConnBanner" class="rounded-xl border px-3.5 py-2.5 text-xs font-semibold flex items-center gap-2 bg-emerald-50 border-emerald-200 text-emerald-900">
+                <span id="guestConnDot" class="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                <span id="guestConnText" role="status">正在核對本次危害告知內容…</span>
+            </div>
+            <button id="guestRetry" class="action-gold" hidden type="button" onclick="location.reload()">重新讀取會議</button>
+            <div id="guestContent" class="space-y-4" hidden>
+            <!-- Read-Only Project Info -->
+            <div class="saas-card overflow-hidden">
+                <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between">
+                    <h2 class="text-xs font-bold">今日危害告知基本資訊</h2>
+                    <span class="text-[0.72rem] font-semibold bg-white/15 px-2 py-0.5 rounded-full">唯讀確認</span>
+                </div>
+                <div class="p-4 space-y-2.5 text-xs text-slate-700">
+                    <div>
+                        <div class="text-[0.78rem] font-semibold text-slate-400">工程 / 作業名稱</div>
+                        <div id="guestProjectName" class="text-base font-extrabold text-slate-950 leading-snug mt-0.5">載入中...</div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                        <div>
+                            <div class="text-[0.78rem] font-semibold text-slate-400">作業地點</div>
+                            <div id="guestLocation" class="font-bold text-slate-800 mt-0.5">-</div>
+                        </div>
+                        <div>
+                            <div class="text-[0.78rem] font-semibold text-slate-400">會議時間</div>
+                            <div id="guestMeetingDate" class="font-mono font-bold text-slate-800 mt-0.5 tabular-nums">-</div>
+                        </div>
+                        <div>
+                            <div class="text-[0.78rem] font-semibold text-slate-400">承攬廠商</div>
+                            <div id="guestDefaultContractor" class="font-bold text-slate-800 mt-0.5">-</div>
+                        </div>
+                        <div>
+                            <div class="text-[0.78rem] font-semibold text-slate-400">主持人 / 天氣</div>
+                            <div id="guestHostWeather" class="font-bold text-slate-800 mt-0.5">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="saas-card p-4 text-sm"><strong>本次作業內容</strong><div id="guestSummary" class="mt-1"></div></div>
+            <details open class="saas-card overflow-hidden group">
+                <summary class="px-4 py-3.5 bg-white cursor-pointer flex items-center justify-between text-xs font-bold text-slate-900 select-none">
+                    <span><i class="fa-solid fa-triangle-exclamation text-rose-500 mr-1.5"></i>潛在危害因素與安全防範對策（<span id="guestHazardCount">0</span> 項）</span>
+                    <i class="fa-solid fa-chevron-down text-slate-400 transition group-open:rotate-180"></i>
+                </summary>
+                <div class="px-4 pb-4 space-y-3 border-t border-slate-100 pt-3">
+                    <div class="bg-slate-50 border-l-4 border-l-rose-500 rounded-xl p-3 space-y-1.5">
+                        <div class="text-xs font-bold text-rose-800">潛在危害因素</div>
+                        <ul id="guestHazardsList" class="space-y-1 text-xs text-slate-700"></ul>
+                    </div>
+                    <div class="bg-slate-50 border-l-4 border-l-emerald-500 rounded-xl p-3 space-y-1.5">
+                        <div class="text-xs font-bold text-emerald-800">安全防範對策（<span id="guestMeasureCount">0</span> 項）</div>
+                        <ul id="guestMeasuresList" class="space-y-1 text-xs text-slate-700"></ul>
+                    </div>
+                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                        <div class="text-xs font-bold text-slate-800">應穿戴個人防護具 (PPE)</div>
+                        <div id="guestPpeList" class="flex flex-wrap gap-1.5"></div>
+                        <div id="guestNotesBox" class="pt-2 border-t border-slate-200 text-xs text-slate-600"></div>
+                    </div>
+                </div>
+            </details>
+
+            <!-- Multi-language Declaration -->
+            <div class="bg-amber-50/80 border border-amber-200 rounded-2xl p-4 space-y-2.5">
+                <div class="text-xs font-bold text-amber-950"><i class="fa-solid fa-earth-asia mr-1"></i>危害告知確認聲明</div>
+                <div class="grid grid-cols-4 gap-1">
+                    <button type="button" onclick="setGuestDeclLang('zh')" id="gLang-zh" class="py-1.5 rounded-lg text-[0.78rem] font-bold bg-slate-900 text-white">繁體中文</button>
+                    <button type="button" onclick="setGuestDeclLang('vi')" id="gLang-vi" class="py-1.5 rounded-lg text-[0.78rem] font-semibold bg-white text-slate-700 border border-amber-200">Tiếng Việt</button>
+                    <button type="button" onclick="setGuestDeclLang('id')" id="gLang-id" class="py-1.5 rounded-lg text-[0.78rem] font-semibold bg-white text-slate-700 border border-amber-200">Indonesia</button>
+                    <button type="button" onclick="setGuestDeclLang('en')" id="gLang-en" class="py-1.5 rounded-lg text-[0.78rem] font-semibold bg-white text-slate-700 border border-amber-200">English</button>
+                </div>
+                <p id="guestDeclBody" class="text-xs text-slate-800 leading-relaxed"></p>
+            </div>
+
+            <!-- Guest Signer Form -->
+            <div id="guestSignFormCard" class="saas-card border-2 border-slate-900 p-4 space-y-3.5">
+                <h3 class="text-sm font-bold text-slate-900 pb-2 border-b border-slate-100">填寫資料並親筆簽名</h3>
+                <label class="guest-read"><input id="guestRead" type="checkbox"><span id="acknowledgement">我已了解本次作業的危害與防範對策</span></label>
+
+                <!-- Layer 1: Host Roster Quick-Pick (Grouped by Contractor) -->
+                <div id="guestRosterPickerBox" class="hidden bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-1.5">
+                        <span class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                            <i class="fa-solid fa-users text-amber-500"></i>
+                            <span>從工地名單快速點選自己</span>
+                        </span>
+                        <span class="text-[0.72rem] text-slate-500">點選後免打字直接簽名</span>
+                    </div>
+                    <div class="relative">
+                        <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input id="guestRosterSearchInput" type="text" placeholder="搜尋姓名、廠商或工種..." oninput="renderGuestRosterPicker()" class="tbm-field bg-white border border-slate-200 focus:border-slate-900 rounded-xl pl-8 pr-8 text-xs text-slate-900 font-medium focus:outline-none" style="height:2.25rem;">
+                        <button type="button" onclick="clearGuestRosterSearch()" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs">✕</button>
+                    </div>
+                    <div id="guestRosterContractorTabs" class="flex flex-wrap gap-1.5"></div>
+                    <div id="guestRosterChipsContainer" class="space-y-2 max-h-52 overflow-y-auto pr-0.5"></div>
+                </div>
+
+                <!-- Layer 2: Worker Phone Local Memory -->
+                <div id="guestSelfProfilesBox" class="hidden bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                            <i class="fa-solid fa-mobile-screen-button text-amber-600"></i>
+                            <span>本機曾簽到紀錄（免重打）</span>
+                        </span>
+                        <span class="text-[0.7rem] text-amber-700 font-medium">僅存於此手機</span>
+                    </div>
+                    <div id="guestSelfProfilesChips" class="flex flex-wrap gap-1.5"></div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">您的姓名 <span class="text-rose-500">*</span></label>
+                        <input aria-label="工班姓名" id="guestInputName" type="text" placeholder="請輸入真實姓名" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 rounded-xl px-3 text-slate-900 font-bold focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">所屬廠商</label>
+                        <input aria-label="所屬廠商" id="guestInputContractor" type="text" placeholder="公司名稱" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 rounded-xl px-3 text-slate-900 font-semibold focus:outline-none">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">工種 / 職稱</label>
+                        <input aria-label="工種或職稱" id="guestInputRole" type="text" value="施工人員" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 rounded-xl px-3 text-slate-900 font-semibold focus:outline-none">
+                    </div>
+                </div>
+                <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer select-none">
+                    <input id="guestRememberMeToggle" type="checkbox" class="w-4 h-4 rounded border-slate-300 text-slate-900">
+                    <span>記住我的資料於此手機（下次掃碼免重打字）</span>
+                </label>
+
+                <div class="space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label class="text-xs font-bold text-slate-800">親筆簽名區 <span class="text-rose-500">*</span></label>
+                        <div class="flex items-center gap-2">
+                            <label class="inline-flex items-center gap-1 text-[0.78rem] font-medium text-slate-500 cursor-pointer">
+                                <input id="guestTapToFullscreenToggle" type="checkbox" checked class="rounded border-slate-300 text-slate-900">
+                                <span>點一下全螢幕</span>
+                            </label>
+                            <button type="button" onclick="openGuestFullscreenSignature()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs">
+                                <i class="fa-solid fa-expand mr-1"></i>全螢幕簽名
+                            </button>
+                            <button type="button" onclick="clearGuestCanvas()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-2.5 py-1.5 rounded-lg text-xs">清除</button>
+                        </div>
+                    </div>
+                    <div class="relative w-full h-44 rounded-xl border-2 border-dashed border-slate-300 overflow-hidden bg-white">
+                        <canvas id="guestSigCanvas" class="sig-canvas-grid w-full h-full block cursor-crosshair"></canvas>
+                        <div id="guestSigPlaceholder" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-400 select-none">
+                            <i class="fa-solid fa-signature text-3xl mb-1 opacity-50"></i>
+                            <span class="text-xs font-semibold">點一下展開 全螢幕簽名板</span>
+                        </div>
+                    </div>
+                </div>
+
+                <button type="button" id="btnGuestSubmitSig" onclick="submitGuestSignature()" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3.5 px-5 rounded-xl text-sm shadow-sm transition flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-paper-plane"></i>
+                    <span>我已詳閱危害告知，確認簽名上傳</span>
+                </button>
+            </div>
+
+                <div id="guestOfflineCodeBox" class="hidden space-y-2 pt-2">
+                    <p class="text-sm font-bold text-amber-900">尚未確認送達。可重新送出，或將下方回傳碼私下交給主持人匯入，請勿公開轉傳。</p>
+                    <textarea aria-label="簽名回傳碼" id="guestOfflineCodeText"  rows="3" readonly class="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 font-mono text-xs text-slate-800"></textarea>
+                    <button type="button" onclick="copyGuestOfflineCode()" class="w-full bg-slate-900 text-white font-bold py-2.5 rounded-xl text-xs">複製簽名回傳碼</button>
+                </div>
+            <!-- Guest receipt -->
+            <div id="guestSuccessCard" class="hidden saas-card border-2 border-emerald-500 p-6 text-center space-y-4 animate-fadeIn">
+                <div class="w-16 h-16 mx-auto rounded-2xl bg-emerald-500 text-white flex items-center justify-center text-3xl shadow-md">
+                    <i class="fa-solid fa-shield-halved"></i>
+                </div>
+                <div>
+                    <div class="text-[0.78rem] font-bold uppercase tracking-wider text-emerald-600">Digital TBM Check-In Receipt</div>
+                    <h3 id="guestSuccessTitle" class="text-lg font-extrabold text-slate-900 mt-1">簽名已成功上傳！</h3>
+                    <p id="guestSuccessDesc" class="text-xs text-slate-600 leading-relaxed mt-1"></p>
+                </div>
+                <div id="guestReceiptMeta" class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-left text-xs space-y-1 text-slate-700"></div>
+                <button type="button" onclick="resetGuestForNextWorker()" class="w-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold py-2.5 rounded-xl text-xs transition">
+                    換下一位同仁使用此手機簽名
+                </button>
+            </div>
+
+            </div>
+            <div class="text-center pt-2 text-[0.78rem] text-slate-400 font-medium">
+                Powered by <span id="guestPoweredByBrand" class="font-bold text-slate-600">SafeSite TBM 職安通</span> ・ 數位工安管理系統
+            </div>
+        </main>
+    </div>
+
+    <!-- ==================== GUEST FULLSCREEN SIGNATURE MODAL ==================== -->
+    <div id="guestFullscreenModal" role="dialog" aria-modal="true" aria-label="工班全螢幕簽名" class="fixed inset-0 z-[130] hidden flex-col bg-slate-900 text-white">
+        <div class="px-3 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0" style="padding-top: max(10px, var(--safe-top));">
+            <div class="flex items-center gap-2 flex-1 min-w-[180px]">
+                <input id="guestFsSignerName" aria-label="姓名" type="text" placeholder="請輸入您的姓名 *" class="w-40 sm:w-48 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-bold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-400">
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="setGuestFsInkColor('#0f172a')" id="guestInkBtnBlack" class="w-7 h-7 rounded-full bg-slate-950 border-2 border-amber-400" title="黑筆"></button>
+                <button type="button" onclick="setGuestFsInkColor('#1d4ed8')" id="guestInkBtnBlue" class="w-7 h-7 rounded-full bg-blue-700 border-2 border-slate-600" title="藍筆"></button>
+                <button type="button" onclick="closeGuestFullscreenSignature()" class="bg-slate-800 hover:bg-rose-600 text-white px-3 py-1.5 rounded-xl text-xs font-bold">✕ 關閉</button>
+            </div>
+        </div>
+        <div class="relative flex-1 bg-white overflow-hidden">
+            <canvas id="guestFullscreenSigCanvas" class="sig-canvas-grid w-full h-full block cursor-crosshair"></canvas>
+            <div id="guestFsCanvasHint" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-300 select-none">
+                <span class="text-lg sm:text-2xl font-black">請在此處大字親筆簽名</span>
+                <span class="text-xs font-semibold mt-1">簽完可先預覽，或直接上傳</span>
+            </div>
+        </div>
+        <div class="px-3 py-3 bg-slate-900 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0" style="padding-bottom: max(12px, var(--safe-bottom));">
+            <button type="button" onclick="clearGuestFullscreenCanvas()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold px-4 py-3 rounded-xl text-xs sm:text-sm">重簽</button>
+            <div class="flex items-center gap-2 flex-1 justify-end">
+                <button type="button" onclick="confirmGuestFullscreenToPreview()" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-black px-4 py-3 rounded-xl text-xs sm:text-sm">套用簽名</button>
+                <button type="button" id="btnGuestFsSubmitDirect" onclick="submitGuestFromFullscreen()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-5 py-3 rounded-xl text-xs sm:text-sm">直接上傳</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== EDIT SIGNED WORKER MODAL ==================== -->
+    <div id="editSignedWorkerModal" class="fixed inset-0 z-[135] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+        <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden animate-fadeIn">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                <h3 class="text-sm font-bold flex items-center gap-2">
+                    <i class="fa-solid fa-pen text-amber-400"></i>
+                    <span>修正已簽人員的工種</span>
+                </h3>
+                <button type="button" onclick="closeEditSignedWorkerModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm">✕</button>
+            </div>
+            <div class="p-5 space-y-3">
+                <p class="text-[0.75rem] text-slate-500">姓名與廠商已鎖定。若需更換，請移除該筆紀錄並由本人重簽。</p>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">人員姓名 <span class="text-rose-500">*</span></label>
+                    <input id="editSignedNameInput" readonly type="text" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3 text-slate-900 font-bold focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">所屬廠商</label>
+                    <input id="editSignedContractorInput" readonly type="text" list="rosterContractorSuggestions" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3 text-slate-900 font-semibold focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">工種 / 職稱</label>
+                    <input id="editSignedRoleInput" type="text" class="tbm-field bg-slate-50 focus:bg-white border border-slate-200 focus:border-slate-900 rounded-xl px-3 text-slate-900 font-semibold focus:outline-none">
+                </div>
+                <div class="flex items-center justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeEditSignedWorkerModal()" class="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">取消</button>
+                    <button type="button" onclick="saveEditedSignedWorker()" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">儲存修改</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== IN-PAGE CONFIRMATION MODAL ==================== -->
+    <div id="confirmDialogModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmDialogTitle" class="fixed inset-0 z-[140] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+        <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-5 space-y-4 animate-fadeIn">
+            <h3 id="confirmDialogTitle" class="text-base font-bold text-slate-900">確認操作</h3>
+            <p id="confirmDialogMessage" class="text-xs text-slate-600 leading-relaxed"></p>
+            <div class="flex justify-end gap-2">
+                <button type="button" onclick="resolveConfirmDialog(false)" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs">取消</button>
+                <button type="button" onclick="resolveConfirmDialog(true)" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs">確定執行</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- APP -->
+</body>
