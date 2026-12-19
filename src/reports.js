@@ -133,7 +133,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {})
           <th>天氣狀況</th><td style="text-align:center;">${escapeHtml(m.weather || '晴天')}${m.weatherTemp !== undefined && m.weatherTemp !== null && m.weatherTemp !== '' ? ` (${escapeHtml(m.weatherTemp)}°C)` : ''}</td>
         </tr>
         <tr>
-          <th>作業摘要</th><td colspan="3" style="font-size:10px;">${escapeHtml(m.workSummary || '-')}</td>
+          <th>作業摘要</th><td colspan="3" style="font-size:10px; white-space:pre-line;">${escapeHtml(m.workSummary || '-')}</td>
           <th>主持人</th><td style="text-align:center; font-weight:700;">${escapeHtml(m.host || '-')}</td>
         </tr>
       </table>
@@ -162,7 +162,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {})
         <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
         <tr><th>應穿戴防護具</th><td style="font-weight:700;">${ppeHtml}</td></tr>
         <tr><th>勤前教育檢點</th><td style="font-weight:700;">${preCheckHtml}</td></tr>
-        <tr><th>現場特殊叮嚀</th><td>${escapeHtml(m.notes || '請全員確實遵守工地安全規定，注意自身與他人安全。')}</td></tr>
+        <tr><th>現場特殊叮嚀</th><td style="white-space:pre-line;">${escapeHtml(m.notes || '請全員確實遵守工地安全規定，注意自身與他人安全。')}</td></tr>
       </table>
 
       <table class="a4-table report-signatures" style="font-size:10px;">
