@@ -1,0 +1,507 @@
+function getRosterGroupName(w) {
+  return w && w.contractor && w.contractor.trim() ? w.contractor.trim() : '未分類廠商';
+}
+
+function getGroupedWorkerRoster() {
+  const groups = new Map();
+  (window.workerRoster || []).forEach((w, idx) => {
+    const gName = getRosterGroupName(w);
+    if (!groups.has(gName)) groups.set(gName, []);
+    groups.get(gName).push({ w, idx });
+  });
+  return groups;
+}
+
+window.rosterGroupMode = window.rosterGroupMode || 'grouped';
+
+function toggleRosterGroupMode() {
+  window.rosterGroupMode = window.rosterGroupMode === 'grouped' ? 'flat' : 'grouped';
+  updateRosterGroupModeButton();
+  renderRosterChips();
+}
+
+function updateRosterGroupModeButton() {
+  const btn = document.getElementById('rosterGroupModeBtn');
+  const lbl = document.getElementById('rosterGroupModeLabel');
+  if (!btn || !lbl) return;
+  if (window.rosterGroupMode === 'grouped') {
+    lbl.textContent = '廠商分類模式';
+    btn.className =
+      'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.72rem] font-bold bg-amber-100 text-amber-900 border border-amber-300/80 hover:bg-amber-200 transition';
+  } else {
+    lbl.textContent = '全部平鋪模式';
+    btn.className =
+      'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[0.72rem] font-semibold bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200 transition';
+  }
+}
+
+window.hostRosterForceExpandAll = false;
+
+function clearHostRosterSearch() {
+  const inp = document.getElementById('hostRosterSearchInput');
+  if (inp) inp.value = '';
+  renderRosterChips();
+}
+
+function setRosterContractorFilter(groupName) {
+  window.activeRosterContractorFilter = groupName || '__ALL__';
+  if (groupName !== '__ALL__') window.hostRosterForceExpandAll = false;
+  renderRosterChips();
+}
+
+function toggleHostRosterExpandAll() {
+  window.hostRosterForceExpandAll = !window.hostRosterForceExpandAll;
+  renderRosterChips();
+}
+
+function updateRosterContractorSuggestions() {
+  const dl = document.getElementById('rosterContractorSuggestions');
+  if (!dl) return;
+  const set = new Set();
+  if (window.currentMeeting?.contractor) set.add(window.currentMeeting.contractor.trim());
+  if (window.brandProfile?.defaultContractor) set.add(window.brandProfile.defaultContractor.trim());
+  (window.workerRoster || []).forEach((w) => {
+    if (w && w.contractor && w.contractor.trim()) set.add(w.contractor.trim());
+  });
+  dl.innerHTML = Array.from(set)
+    .filter(Boolean)
+    .map((c) => `<option value="${escapeHtml(c)}"></option>`)
+    .join('');
+}
+
+function renderRosterChips() {
+  const container = document.getElementById('workerRosterChips');
+  const searchWrap = document.getElementById('hostRosterSearchWrap');
+  if (!container) return;
+  const signedNames = new Set(window.currentMeeting.signatures.map(workerKey));
+  if (window.workerRoster.length === 0) {
+    if (searchWrap) searchWrap.classList.add('hidden');
+    container.innerHTML =
+      '<span class="text-xs text-slate-400">尚無常用人員，點擊「管理名冊」新增，或簽名時自動存入。</span>';
+    return;
+  }
+  if (searchWrap) searchWrap.classList.toggle('hidden', window.workerRoster.length < 6);
+  const kw = (document.getElementById('hostRosterSearchInput')?.value || '').trim().toLowerCase();
+  const groups = getGroupedWorkerRoster();
+  const groupNames = Array.from(groups.keys());
+  if (window.activeRosterContractorFilter !== '__ALL__' && !groups.has(window.activeRosterContractorFilter)) {
+    window.activeRosterContractorFilter = '__ALL__';
+  }
+
+  const filterBarHtml =
+    groupNames.length > 1
+      ? `
+        <div class="w-full flex flex-wrap items-center gap-1.5 pb-2 mb-1 border-b border-slate-100">
+            <button type="button" onclick="setRosterContractorFilter('__ALL__')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-bold transition ${
+              window.activeRosterContractorFilter === '__ALL__'
+                ? 'bg-slate-900 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+            }">全部廠商 (${window.workerRoster.length})</button>
+            ${groupNames
+              .map((g) => {
+                const active = window.activeRosterContractorFilter === g;
+                const safeG = eventArg(g);
+                return `<button type="button" onclick="setRosterContractorFilter('${safeG}')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-semibold transition ${
+                  active
+                    ? 'bg-amber-400 text-slate-950 font-bold shadow-sm'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }">${escapeHtml(g)} (${groups.get(g).length})</button>`;
+              })
+              .join('')}
+        </div>
+    `
+      : '';
+
+  const renderChip = ({ w, idx }) => {
+    const done = signedNames.has(workerKey(w));
+    return `
+            <div class="inline-flex items-center rounded-lg border text-xs overflow-hidden transition ${
+              done
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-white border-slate-200 text-slate-800 hover:border-slate-400'
+            }">
+                <button type="button" onclick="selectWorkerForSigning(${idx}, false)" class="px-2.5 py-1.5 font-semibold flex items-center gap-1">
+                    ${done ? '<i class="fa-solid fa-check text-emerald-600 text-[0.72rem]"></i>' : ''}
+                    <span>${escapeHtml(w.name)}</span>
+                    <span class="text-[0.72rem] text-slate-400">(${escapeHtml(w.role || '人員')})</span>
+                </button>
+                <button type="button" onclick="openEditRosterWorker(${idx})" class="px-2 py-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700 border-l border-slate-200/80" title="編輯此人員">
+                    <i class="fa-solid fa-pen text-[0.68rem]"></i>
+                </button>
+                <button type="button" onclick="deleteWorkerFromRoster(${idx})" class="px-2 py-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 border-l border-slate-200/80" title="刪除">✕</button>
+            </div>
+        `;
+  };
+
+  updateRosterGroupModeButton();
+
+  const matchesKw = ({ w }) => {
+    if (!kw) return true;
+    return (
+      (w.name || '').toLowerCase().includes(kw) ||
+      (w.contractor || '').toLowerCase().includes(kw) ||
+      (w.role || '').toLowerCase().includes(kw)
+    );
+  };
+
+  if (window.rosterGroupMode === 'flat') {
+    const allItems = (window.workerRoster || []).map((w, idx) => ({ w, idx })).filter(matchesKw);
+    container.innerHTML =
+      allItems.length > 0
+        ? `<div class="flex flex-wrap gap-1.5 max-h-60 overflow-y-auto pr-0.5">${allItems.map(renderChip).join('')}</div>`
+        : '<div class="text-xs text-slate-400 py-2">找不到符合搜尋關鍵字的人員</div>';
+    return;
+  }
+
+  if (
+    !kw &&
+    window.activeRosterContractorFilter === '__ALL__' &&
+    groupNames.length > 1 &&
+    window.workerRoster.length > 24 &&
+    !window.hostRosterForceExpandAll
+  ) {
+    container.innerHTML = `
+            <div class="w-full space-y-2.5">
+                ${filterBarHtml}
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2 text-xs text-slate-600">
+                    <span>名冊共 <strong>${window.workerRoster.length}</strong> 人（${groupNames.length} 家廠商），請點上方廠商展開或輸入關鍵字搜尋。</span>
+                    <button type="button" onclick="toggleHostRosterExpandAll()" class="text-slate-900 font-bold hover:underline shrink-0">全部展開</button>
+                </div>
+            </div>
+        `;
+    return;
+  }
+
+  const visibleGroups = kw
+    ? groupNames
+    : window.activeRosterContractorFilter === '__ALL__'
+      ? groupNames
+      : [window.activeRosterContractorFilter];
+
+  const groupedBodyHtml = visibleGroups
+    .map((g) => {
+      const items = (groups.get(g) || []).filter(matchesKw);
+      if (items.length === 0) return '';
+      return `
+            <div class="w-full space-y-1.5">
+                <div class="flex items-center gap-1.5 text-[0.72rem] font-bold text-slate-500">
+                    <i class="fa-solid fa-building text-amber-500 text-[0.68rem]"></i>
+                    <span>${escapeHtml(g)}</span>
+                    <span class="text-slate-400 font-medium">(${items.length} 人)</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                    ${items.map(renderChip).join('')}
+                </div>
+            </div>
+        `;
+    })
+    .filter(Boolean)
+    .join('');
+
+  const collapseHint =
+    !kw &&
+    window.hostRosterForceExpandAll &&
+    window.workerRoster.length > 24 &&
+    window.activeRosterContractorFilter === '__ALL__'
+      ? '<div class="text-right"><button type="button" onclick="toggleHostRosterExpandAll()" class="text-[0.72rem] font-bold text-slate-500 hover:text-slate-900">收合名單</button></div>'
+      : '';
+
+  container.innerHTML = `<div class="w-full space-y-2.5">${filterBarHtml}${groupedBodyHtml || '<div class="text-xs text-slate-400 py-2">找不到符合搜尋關鍵字的人員</div>'}${collapseHint}</div>`;
+}
+
+function renderFullscreenRosterStrip() {
+  const strip = document.getElementById('fsRosterStrip');
+  if (!strip) return;
+  strip.hidden = !window.workerRoster.length;
+  const signedNames = new Set(window.currentMeeting.signatures.map(workerKey));
+  const groups = getGroupedWorkerRoster();
+  const showGroupTag = groups.size > 1;
+  const ordered = [];
+  groups.forEach((items, gName) => items.forEach((it) => ordered.push({ ...it, gName })));
+  strip.innerHTML =
+    '<span class="text-[0.78rem] font-semibold text-slate-400 shrink-0 mr-1">點名：</span>' +
+    ordered
+      .map(({ w, idx, gName }) => {
+        const done = signedNames.has(workerKey(w));
+        return `
+                <button type="button" onclick="selectWorkerForSigning(${idx}, true)" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  done
+                    ? 'bg-emerald-900/50 border-emerald-500/50 text-emerald-300'
+                    : 'bg-slate-800 hover:bg-amber-400 hover:text-slate-950 border-slate-700 text-white'
+                }">${done ? '✓ ' : ''}${escapeHtml(w.name)}${showGroupTag ? ` <span class="opacity-65 text-[0.68rem]">[${escapeHtml(gName.slice(0, 4))}]</span>` : ''}</button>
+            `;
+      })
+      .join('');
+}
+
+function deleteWorkerFromRoster(idx) {
+  const w = window.workerRoster[idx];
+  if (!w) return;
+  if (window.editingRosterIdx === idx) cancelEditRosterWorker();
+  else if (window.editingRosterIdx > idx) window.editingRosterIdx--;
+  window.workerRoster.splice(idx, 1);
+  renderRosterChips();
+  renderRosterModalList();
+  persistAllStateImmediately(true);
+  showToast(`已移除常用人員：${w.name}`, 'info');
+}
+
+function openEditRosterWorker(idx) {
+  const w = window.workerRoster[idx];
+  if (!w) return;
+  window.editingRosterIdx = idx;
+  const modal = document.getElementById('rosterModal');
+  if (modal.classList.contains('hidden')) {
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+  updateRosterContractorSuggestions();
+  document.getElementById('newRosterName').value = w.name || '';
+  document.getElementById('newRosterContractor').value = w.contractor || '';
+  document.getElementById('newRosterRole').value = w.role || '施工人員';
+  const titleEl = document.getElementById('rosterFormTitle');
+  const btnEl = document.getElementById('rosterSubmitBtn');
+  const cancelBtn = document.getElementById('cancelEditRosterBtn');
+  const boxEl = document.getElementById('rosterFormBox');
+  if (titleEl) titleEl.textContent = `編輯常用人員：${w.name}`;
+  if (btnEl) {
+    btnEl.innerHTML = '<i class="fa-solid fa-check text-slate-950 mr-1"></i>儲存變更';
+    btnEl.className =
+      'w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-2.5 rounded-xl text-xs transition';
+  }
+  if (cancelBtn) cancelBtn.classList.remove('hidden');
+  if (boxEl) boxEl.className = 'bg-amber-50/70 border border-amber-300 rounded-2xl p-3.5 space-y-2.5 transition';
+  renderRosterModalList();
+  setTimeout(() => document.getElementById('newRosterName')?.focus(), 60);
+}
+
+function cancelEditRosterWorker() {
+  window.editingRosterIdx = -1;
+  const nameEl = document.getElementById('newRosterName');
+  const conEl = document.getElementById('newRosterContractor');
+  const roleEl = document.getElementById('newRosterRole');
+  const titleEl = document.getElementById('rosterFormTitle');
+  const btnEl = document.getElementById('rosterSubmitBtn');
+  const cancelBtn = document.getElementById('cancelEditRosterBtn');
+  const boxEl = document.getElementById('rosterFormBox');
+  if (nameEl) nameEl.value = '';
+  if (conEl) conEl.value = window.currentMeeting?.contractor || '';
+  if (roleEl) roleEl.value = '施工人員';
+  if (titleEl) titleEl.textContent = '新增常用人員';
+  if (btnEl) {
+    btnEl.innerHTML = '<i class="fa-solid fa-user-plus text-amber-400 mr-1"></i>加入常用名冊';
+    btnEl.className =
+      'w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-xl text-xs transition';
+  }
+  if (cancelBtn) cancelBtn.classList.add('hidden');
+  if (boxEl) boxEl.className = 'bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2.5 transition';
+  renderRosterModalList();
+}
+
+function openRosterModal() {
+  cancelEditRosterWorker();
+  updateRosterContractorSuggestions();
+  renderRosterModalList();
+  const m = document.getElementById('rosterModal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+}
+function closeRosterModal() {
+  cancelEditRosterWorker();
+  const m = document.getElementById('rosterModal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+}
+function addWorkerToRosterFromModal() {
+  const name = document.getElementById('newRosterName').value.trim();
+  const contractor = document.getElementById('newRosterContractor').value.trim();
+  const role = document.getElementById('newRosterRole').value.trim() || '施工人員';
+  if (!name) {
+    showToast('請輸入人員姓名', 'error');
+    return;
+  }
+  if (
+    window.workerRoster.some(
+      (worker, i) => i !== window.editingRosterIdx && workerKey(worker) === workerKey({ name, contractor })
+    )
+  )
+    return showToast('同一廠商已有此姓名。', 'error');
+  if (window.editingRosterIdx >= 0 && window.workerRoster[window.editingRosterIdx]) {
+    window.workerRoster[window.editingRosterIdx] = { name, contractor, role };
+    cancelEditRosterWorker();
+    updateRosterContractorSuggestions();
+    renderRosterChips();
+    renderRosterModalList();
+    persistAllStateImmediately(true);
+    showToast(`已更新人員資料：${name}`, 'success');
+  } else {
+    window.workerRoster.push({ name, contractor, role });
+    document.getElementById('newRosterName').value = '';
+    updateRosterContractorSuggestions();
+    renderRosterChips();
+    renderRosterModalList();
+    persistAllStateImmediately(true);
+    showToast(`已新增 ${name} 至常用名冊`, 'success');
+  }
+}
+function renderRosterModalList() {
+  const el = document.getElementById('rosterModalList');
+  if (!el) return;
+  if (window.workerRoster.length === 0) {
+    el.innerHTML = '<div class="text-center py-4 text-xs text-slate-400">目前名冊是空的</div>';
+    return;
+  }
+  const groups = getGroupedWorkerRoster();
+  el.innerHTML = Array.from(groups.entries())
+    .map(
+      ([gName, items]) => `
+        <div class="space-y-1.5">
+            <div class="flex items-center justify-between px-1">
+                <span class="text-[0.75rem] font-bold text-slate-700 flex items-center gap-1.5">
+                    <i class="fa-solid fa-building text-amber-500 text-[0.7rem]"></i>
+                    <span>${escapeHtml(gName)}</span>
+                </span>
+                <span class="text-[0.72rem] text-slate-400 tabular-nums">${items.length} 人</span>
+            </div>
+            <div class="space-y-1.5">
+                ${items
+                  .map(({ w, idx }) => {
+                    const isEditing = window.editingRosterIdx === idx;
+                    return `
+                        <div class="flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs border transition ${
+                          isEditing ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'
+                        }">
+                            <div class="min-w-0 flex-1">
+                                <span class="font-bold text-slate-900">${escapeHtml(w.name)}</span>
+                                <span class="text-slate-500 ml-1.5">${escapeHtml(w.role || '施工人員')}</span>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button type="button" onclick="openEditRosterWorker(${idx})" class="text-slate-700 hover:bg-amber-100 hover:text-amber-900 font-semibold px-2.5 py-1 rounded-lg transition">編輯</button>
+                                <button type="button" onclick="deleteWorkerFromRoster(${idx})" class="text-rose-600 hover:bg-rose-50 font-semibold px-2.5 py-1 rounded-lg transition">刪除</button>
+                            </div>
+                        </div>
+                    `;
+                  })
+                  .join('')}
+            </div>
+        </div>
+    `
+    )
+    .join('');
+}
+
+function renderSignedWorkersList() {
+  const sigs = window.currentMeeting.signatures || [];
+  document.getElementById('tabSignedBadge').textContent = sigs.length;
+  updateKpiDashboardStrip();
+  const mobBadge = document.getElementById('mobNavSignedBadge');
+  if (mobBadge) {
+    mobBadge.textContent = sigs.length;
+    mobBadge.classList.toggle('hidden', sigs.length === 0);
+  }
+  document.getElementById('signedCountPill').textContent = `${sigs.length} 人`;
+  const container = document.getElementById('signedWorkersList');
+  if (sigs.length === 0) {
+    container.innerHTML =
+      '<div class="text-center py-10 text-xs text-slate-400">尚無人員簽名。<br>可使用左側簽名板、全螢幕簽名或工班掃碼 QR。</div>';
+    return;
+  }
+  container.innerHTML = sigs
+    .map(
+      (s, idx) => `
+        <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-6 h-6 rounded-md bg-slate-900 text-amber-400 font-black text-xs flex items-center justify-center shrink-0 tabular-nums">${idx + 1}</span>
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(s.name)} <span class="font-normal text-slate-400 tabular-nums">${escapeHtml(s.time || '')}</span></div>
+                    <div class="text-[0.78rem] text-slate-500 truncate">${escapeHtml(s.contractor || '')} · ${escapeHtml(s.role || '')}</div>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+                <img src="${imageSource(s.signatureDataUrl)}" alt="簽名" class="h-9 max-w-[84px] object-contain bg-white border border-slate-200 rounded-lg px-1">
+                <button type="button" onclick="openEditSignedWorkerModal(${idx})" class="w-7 h-7 rounded-lg bg-white hover:bg-amber-50 text-slate-400 hover:text-amber-700 border border-slate-200 text-xs font-bold" title="修正工種">
+                    <i class="fa-solid fa-pen text-[0.68rem]"></i>
+                </button>
+                <button type="button" onclick="deleteSignatureRecord(${idx})" class="w-7 h-7 rounded-lg bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 text-xs font-bold" title="刪除">✕</button>
+            </div>
+        </div>
+    `
+    )
+    .join('');
+}
+
+function deleteSignatureRecord(idx) {
+  const sig = window.currentMeeting.signatures[idx];
+  if (!sig) return;
+  openConfirmDialog('刪除簽名紀錄', `確定要刪除「${sig.name}」的簽名嗎？（將同步從遠端後台移除）`, async () => {
+    const deletedId = sig.id || '';
+    const docNo = window.currentMeeting.docNo || '';
+    if (deletedId) {
+      if (!Array.isArray(window.currentMeeting.deletedSignatureIds)) window.currentMeeting.deletedSignatureIds = [];
+      if (!window.currentMeeting.deletedSignatureIds.includes(deletedId))
+        window.currentMeeting.deletedSignatureIds.push(deletedId);
+    }
+    window.currentMeeting.signatures.splice(idx, 1);
+    renderSignedWorkersList();
+    renderRosterChips();
+    if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
+    if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
+    persistAllStateImmediately(true);
+    if (deletedId && deletedId.startsWith('gsig_') && !(await deleteGuestSigFromRemote(docNo, deletedId))) {
+      showToast('本機已移除，遠端刪除失敗。請確認連線及資料庫權限。', 'error');
+      return;
+    }
+    showToast(`已刪除 ${sig.name} 的簽名`, 'info');
+  });
+}
+
+let editingSignedWorkerIdx = -1;
+
+function openEditSignedWorkerModal(idx) {
+  const sig = window.currentMeeting?.signatures?.[idx];
+  if (!sig) return;
+  editingSignedWorkerIdx = idx;
+  updateRosterContractorSuggestions();
+  document.getElementById('editSignedNameInput').value = sig.name || '';
+  document.getElementById('editSignedContractorInput').value =
+    sig.contractor && sig.contractor !== '-' ? sig.contractor : '';
+  document.getElementById('editSignedRoleInput').value = sig.role || '施工人員';
+  const modal = document.getElementById('editSignedWorkerModal');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  setTimeout(() => document.getElementById('editSignedRoleInput')?.focus(), 60);
+}
+
+function closeEditSignedWorkerModal() {
+  editingSignedWorkerIdx = -1;
+  const modal = document.getElementById('editSignedWorkerModal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+  }
+}
+
+function saveEditedSignedWorker() {
+  const sig = window.currentMeeting?.signatures?.[editingSignedWorkerIdx];
+  if (!sig) {
+    closeEditSignedWorkerModal();
+    return;
+  }
+  const name = document.getElementById('editSignedNameInput').value.trim();
+  const contractor = document.getElementById('editSignedContractorInput').value.trim() || '-';
+  const role = document.getElementById('editSignedRoleInput').value.trim() || '施工人員';
+  if (!name) {
+    showToast('請輸入人員姓名', 'error');
+    return;
+  }
+  if (name !== sig.name || contractor !== (sig.contractor || '-'))
+    return showToast('更換姓名或廠商請先刪除紀錄，再由本人重簽。', 'error');
+  sig.role = role;
+  closeEditSignedWorkerModal();
+  renderSignedWorkersList();
+  renderRosterChips();
+  if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
+  if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
+  persistAllStateImmediately(true);
+  showToast(`已更新「${name}」簽到資料（保留原簽名）`, 'success');
+}

@@ -1,0 +1,759 @@
+// =========================================================================
+// GOOGLE OAUTH 2.0 + PERSONAL GOOGLE DRIVE API v3
+// =========================================================================
+function isGasNativeMode() {
+  return !!(window.google && window.google.script && window.google.script.run);
+}
+function getConfiguredOAuthClientId() {
+  try {
+    const s = localStorage.getItem(STORAGE_KEYS.OAUTH_CLIENT_ID);
+    if (s && s.trim()) return s.trim();
+  } catch (e) {}
+  return EMBEDDED_OAUTH_CLIENT_ID.trim();
+}
+function isPersonalDriveConnected() {
+  return !!(window.googleAuthState.accessToken && Date.now() < window.googleAuthState.expiresAt - 15000);
+}
+function getRememberedGoogleProfile() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.GOOGLE_PROFILE);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+function saveGoogleAuthPersistence() {
+  try {
+    sessionStorage.setItem(STORAGE_KEYS.GOOGLE_AUTH, JSON.stringify(window.googleAuthState));
+    if (window.googleAuthState.user?.email) {
+      localStorage.setItem(
+        STORAGE_KEYS.GOOGLE_PROFILE,
+        JSON.stringify({
+          email: window.googleAuthState.user.email,
+          name: window.googleAuthState.user.name || '',
+          picture: window.googleAuthState.user.picture || '',
+          folderId: window.googleAuthState.folderId || null,
+          folderUrl: window.googleAuthState.folderUrl || null,
+          dbFileId: window.googleAuthState.dbFileId || null,
+        })
+      );
+    }
+  } catch (e) {}
+}
+function restoreGoogleAuthFromStorage() {
+  try {
+    localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
+    const raw = sessionStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.accessToken && Date.now() < parsed.expiresAt - 15000) {
+        window.googleAuthState = parsed;
+        scheduleSilentRefresh();
+        return true;
+      }
+    }
+  } catch (e) {}
+  const rem = getRememberedGoogleProfile();
+  if (rem?.email) {
+    window.googleAuthState.user = { email: rem.email, name: rem.name, picture: rem.picture };
+    window.googleAuthState.folderId = rem.folderId || null;
+    window.googleAuthState.folderUrl = rem.folderUrl || null;
+    window.googleAuthState.dbFileId = rem.dbFileId || null;
+  }
+  return false;
+}
+function scheduleSilentRefresh() {
+  if (silentRefreshTimer) clearTimeout(silentRefreshTimer);
+  if (!window.googleAuthState.expiresAt || isGasNativeMode()) return;
+  silentRefreshTimer = setTimeout(
+    () => trySilentGoogleReconnect(),
+    Math.max(30000, window.googleAuthState.expiresAt - Date.now() - 300000)
+  );
+}
+
+function createGoogleTokenClient(clientId, silentMode) {
+  const remembered = getRememberedGoogleProfile();
+  const cfg = {
+    client_id: clientId,
+    scope:
+      'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile',
+    callback: async (resp) => {
+      if (resp.error || !resp.access_token) {
+        if (!silentMode) showToast('Google 登入未完成授權', 'error');
+        return;
+      }
+      window.googleAuthState.accessToken = resp.access_token;
+      window.googleAuthState.expiresAt = Date.now() + (resp.expires_in || 3500) * 1000;
+      try {
+        const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+          headers: { Authorization: `Bearer ${resp.access_token}` },
+        });
+        if (!res.ok) throw new Error('無法確認帳號');
+        const user = await res.json();
+        if (!user.email) throw Error('無法辨識使用者');
+        if (user.email !== window.googleAuthState.user?.email) {
+          Object.assign(window.googleAuthState, { folderId: null, folderUrl: null, dbFileId: null });
+        }
+        window.googleAuthState.user = user;
+      } catch (e) {
+        signOutGoogleAccount();
+        showToast('無法確認 Google 帳號，請重新登入。', 'error');
+        return;
+      }
+      saveGoogleAuthPersistence();
+      scheduleSilentRefresh();
+      closeCommercialWelcomeModal(false);
+      updateGoogleAccountUi();
+      await pullFromCloudNow(silentMode);
+      if (!silentMode) showToast(`✅ 歡迎 ${window.googleAuthState.user?.name || ''}！已連結個人雲端硬碟`, 'success');
+      const pending = window._pendingCloudAction;
+      window._pendingCloudAction = null;
+      if (window._pendingCloudDoc && window._pendingCloudDoc !== window.currentMeeting.docNo) return;
+      window._pendingCloudDoc = null;
+      if (pending === 'uploadPdf') setTimeout(() => exportAndUploadPdfToDrive(), 250);
+      else if (pending === 'saveProject') setTimeout(() => saveCurrentProjectToDrive(), 250);
+    },
+  };
+  if (remembered?.email) cfg.hint = remembered.email;
+  return window.google.accounts.oauth2.initTokenClient(cfg);
+}
+
+function signInWithGoogleAccount(forceSelectAccount = false) {
+  if (isGasNativeMode()) {
+    pullFromCloudNow(false);
+    return;
+  }
+  if (window.location.protocol === 'file:') {
+    showToast('請在 https:// 網址下開啟以使用 Google 雲端登入', 'error');
+    return;
+  }
+  const clientId = getConfiguredOAuthClientId();
+  if (!clientId) {
+    showToast('尚未設定 Google 登入。', 'error');
+    return;
+  }
+  if (!window.google?.accounts?.oauth2) {
+    showToast('Google 登入元件載入中，請稍後再試（預覽環境限制時可於正式網域使用）', 'info');
+    return;
+  }
+  try {
+    const client = createGoogleTokenClient(clientId, false);
+    const rem = getRememberedGoogleProfile();
+    const opts = { prompt: forceSelectAccount ? 'select_account' : '' };
+    if (!forceSelectAccount && rem?.email) opts.hint = rem.email;
+    client.requestAccessToken(opts);
+  } catch (e) {
+    showToast('請於正式網址（如 GitHub Pages）進行 Google 登入', 'info');
+  }
+}
+
+function trySilentGoogleReconnect() {
+  if (isGasNativeMode()) return;
+  const clientId = getConfiguredOAuthClientId();
+  const rem = getRememberedGoogleProfile();
+  if (!clientId || !rem?.email) return;
+  let tries = 0;
+  const t = setInterval(() => {
+    tries++;
+    if (window.google?.accounts?.oauth2) {
+      clearInterval(t);
+      try {
+        createGoogleTokenClient(clientId, true).requestAccessToken({ prompt: 'none', hint: rem.email });
+      } catch (e) {}
+    } else if (tries > 10) clearInterval(t);
+  }, 350);
+}
+
+function signOutGoogleAccount() {
+  clearTimeout(cloudAutoSyncDebounce);
+  window._pendingCloudAction = window._pendingCloudDoc = null;
+  if (silentRefreshTimer) clearTimeout(silentRefreshTimer);
+  window.googleAuthState = {
+    accessToken: null,
+    expiresAt: 0,
+    user: null,
+    folderId: null,
+    folderUrl: null,
+    dbFileId: null,
+  };
+  window.cloudDrivePdfFiles = [];
+  window.cloudDriveProjectFiles = [];
+  try {
+    sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
+    localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
+    localStorage.removeItem(STORAGE_KEYS.GOOGLE_PROFILE);
+  } catch (e) {}
+  closeAccountPopover();
+  updateGoogleAccountUi();
+  renderDrivePdfFilesList();
+  renderDriveProjectFilesList();
+  showToast('已登出 Google 帳號', 'info');
+}
+
+function updateGoogleAccountUi() {
+  const isNative = isGasNativeMode() && window.gasNativeState.connected;
+  const connected = isNative || isPersonalDriveConnected();
+  const user = isNative
+    ? {
+        name: (window.gasNativeState.email || '個人帳號').split('@')[0],
+        email: window.gasNativeState.email,
+        picture: '',
+      }
+    : window.googleAuthState.user;
+  const folderUrl = isNative ? window.gasNativeState.folderUrl : window.googleAuthState.folderUrl;
+
+  const signInBtn = document.getElementById('googleSignInHeaderBtn');
+  const userPill = document.getElementById('googleUserHeaderPill');
+  const avatar = document.getElementById('googleUserAvatar');
+  const initial = document.getElementById('googleUserInitial');
+  const nameText = document.getElementById('googleUserNameText');
+  const exportDesc = document.getElementById('exportCloudStatusDesc');
+  const exportLoginBtn = document.getElementById('exportQuickLoginBtn');
+  const cabinetSub = document.getElementById('cabinetDriveSubtitle');
+  const cabinetFolderBtn = document.getElementById('cabinetOpenDriveFolderBtn');
+
+  if (connected && user) {
+    signInBtn.classList.add('hidden');
+    userPill.classList.remove('hidden');
+    userPill.classList.add('flex');
+    nameText.textContent = user.name || user.email;
+    if (user.picture) {
+      avatar.src = user.picture;
+      avatar.classList.remove('hidden');
+      initial.classList.add('hidden');
+    } else {
+      avatar.classList.add('hidden');
+      initial.classList.remove('hidden');
+      initial.textContent = (user.name || user.email || 'G').charAt(0).toUpperCase();
+    }
+    document.getElementById('popName').textContent = user.name || '個人帳號';
+    document.getElementById('popEmail').textContent = user.email || '';
+    if (folderUrl) {
+      document.getElementById('popDriveFolderLink').href = folderUrl;
+      cabinetFolderBtn.href = folderUrl;
+      cabinetFolderBtn.classList.remove('hidden');
+    }
+    exportDesc.textContent = `已連結「${user.name} (${user.email})」的個人雲端硬碟`;
+    exportLoginBtn.classList.add('hidden');
+    cabinetSub.textContent = `個人資料夾：${PERSONAL_DRIVE_FOLDER_NAME}（${user.email || user.name}）`;
+  } else {
+    cabinetSub.textContent = '登入 Google 帳號後即可跨裝置同步專案與歷史 PDF。';
+    signInBtn.classList.remove('hidden');
+    userPill.classList.add('hidden');
+    userPill.classList.remove('flex');
+    exportDesc.textContent = '登入 Google 帳號後，一鍵將正式 A4 PDF 歸檔至個人雲端硬碟';
+    exportLoginBtn.classList.remove('hidden');
+    cabinetFolderBtn.classList.add('hidden');
+  }
+}
+
+async function driveApiFetch(url, options = {}) {
+  const token = window.googleAuthState.accessToken;
+  if (!token) throw new Error('尚未登入 Google 帳號');
+  const res = await fetch(
+    url,
+    Object.assign({}, options, { headers: Object.assign({ Authorization: `Bearer ${token}` }, options.headers || {}) })
+  );
+  if (res.status === 401) {
+    window.googleAuthState.accessToken = null;
+    saveGoogleAuthPersistence();
+    updateGoogleAccountUi();
+    throw new Error('登入憑證已過期，請重新登入');
+  }
+  if (!res.ok && !(res.status === 404 && url.includes('uploadType=multipart')))
+    throw new Error('Google Drive HTTP ' + res.status);
+  return res;
+}
+
+async function ensurePersonalDriveFolder() {
+  if (window.googleAuthState.folderId) return window.googleAuthState.folderId;
+  const q = encodeURIComponent(
+    `mimeType='application/vnd.google-apps.folder' and name='${PERSONAL_DRIVE_FOLDER_NAME}' and trashed=false`
+  );
+  const sd = await (
+    await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)`)
+  ).json();
+  if (sd.files?.length > 0) {
+    window.googleAuthState.folderId = sd.files[0].id;
+    window.googleAuthState.folderUrl =
+      sd.files[0].webViewLink || `https://drive.google.com/drive/folders/${sd.files[0].id}`;
+    saveGoogleAuthPersistence();
+    updateGoogleAccountUi();
+    return window.googleAuthState.folderId;
+  }
+  const created = await (
+    await driveApiFetch('https://www.googleapis.com/drive/v3/files?fields=id,webViewLink', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: PERSONAL_DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
+    })
+  ).json();
+  window.googleAuthState.folderId = created.id;
+  window.googleAuthState.folderUrl = created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`;
+  saveGoogleAuthPersistence();
+  updateGoogleAccountUi();
+  return created.id;
+}
+
+function buildSafeDriveAppProperties(rawObj) {
+  const out = {};
+  const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  Object.keys(rawObj || {}).forEach((k) => {
+    let v = String(rawObj[k] ?? '').trim();
+    if (encoder) {
+      while (v.length > 0 && encoder.encode(k + v).length > 118) v = v.slice(0, -1);
+    } else v = v.slice(0, 30);
+    out[k] = v;
+  });
+  return out;
+}
+
+function buildMultipartRelatedBody(metadataObj, fileBlob, fileMimeType) {
+  const boundary = 'tbm_ky_boundary_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  const metaPart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadataObj)}\r\n--${boundary}\r\nContent-Type: ${fileMimeType}\r\n\r\n`;
+  return {
+    contentType: `multipart/related; boundary=${boundary}`,
+    body: new Blob([metaPart, fileBlob, `\r\n--${boundary}--`]),
+  };
+}
+
+async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false) {
+  const folderId = await ensurePersonalDriveFolder();
+  const mp = buildMultipartRelatedBody(
+    { name: filename, parents: [folderId], mimeType: 'application/pdf' },
+    pdfBlob,
+    'application/pdf'
+  );
+  const res = await driveApiFetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': mp.contentType },
+      body: mp.body,
+    }
+  );
+  if (res.status === 404 && !isRetry) {
+    window.googleAuthState.folderId = null;
+    window.googleAuthState.folderUrl = null;
+    saveGoogleAuthPersistence();
+    return await uploadPdfToPersonalDriveOAuth(pdfBlob, filename, true);
+  }
+  if (!res.ok) throw new Error(`上傳 PDF 失敗 (HTTP ${res.status})`);
+  return await res.json();
+}
+
+async function syncDatabaseToCloud(silent = true) {
+  const payload = {
+    savedMeetings: window.savedMeetings,
+    workerRoster: window.workerRoster,
+    brandProfile: window.brandProfile || DEFAULT_BRAND_PROFILE,
+    updatedAt: Date.now(),
+  };
+  try {
+    if (isPersonalDriveConnected()) {
+      const folderId = await ensurePersonalDriveFolder();
+      if (!window.googleAuthState.dbFileId) {
+        const q = encodeURIComponent(`name='${PERSONAL_DB_FILENAME}' and '${folderId}' in parents and trashed=false`);
+        const sd = await (
+          await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
+        ).json();
+        if (sd.files?.length > 0) window.googleAuthState.dbFileId = sd.files[0].id;
+      }
+      const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      if (window.googleAuthState.dbFileId) {
+        await driveApiFetch(
+          `https://www.googleapis.com/upload/drive/v3/files/${window.googleAuthState.dbFileId}?uploadType=media`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: jsonBlob,
+          }
+        );
+      } else {
+        const mp = buildMultipartRelatedBody(
+          { name: PERSONAL_DB_FILENAME, parents: [folderId], mimeType: 'application/json' },
+          jsonBlob,
+          'application/json'
+        );
+        const cd = await (
+          await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+            method: 'POST',
+            headers: { 'Content-Type': mp.contentType },
+            body: mp.body,
+          })
+        ).json();
+        if (!cd.id) throw Error('雲端未回傳檔案 ID');
+        if (cd.id) {
+          window.googleAuthState.dbFileId = cd.id;
+          saveGoogleAuthPersistence();
+        }
+      }
+      if (!silent) showToast('☁️ 已同步至個人雲端硬碟', 'success');
+    }
+  } catch (e) {
+    showToast('雲端同步失敗，請確認本機存檔。' + e.message, 'error');
+  }
+}
+
+async function listPersonalDrivePdfFiles() {
+  if (!isPersonalDriveConnected()) return;
+  const folderId = await ensurePersonalDriveFolder();
+  const q = encodeURIComponent(`'${folderId}' in parents and mimeType='application/pdf' and trashed=false`);
+  const data = await (
+    await driveApiFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=30&fields=files(id,name,modifiedTime,webViewLink,size)`
+    )
+  ).json();
+  window.cloudDrivePdfFiles = data.files || [];
+  renderDrivePdfFilesList();
+}
+
+async function listPersonalDriveProjectFiles() {
+  if (!isPersonalDriveConnected()) return [];
+  const folderId = await ensurePersonalDriveFolder();
+  const q = encodeURIComponent(`'${folderId}' in parents and name contains '${PROJECT_FILE_PREFIX}' and trashed=false`);
+  const data = await (
+    await driveApiFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=50&fields=files(id,name,modifiedTime,webViewLink,appProperties)`
+    )
+  ).json();
+  window.cloudDriveProjectFiles = data.files || [];
+  renderDriveProjectFilesList();
+  return window.cloudDriveProjectFiles;
+}
+
+async function saveCurrentProjectToDrive() {
+  const m = window.currentMeeting;
+  if (!m) return;
+  m.isDefaultUnmodified = false;
+  m.updatedAt = Date.now();
+  persistAllStateImmediately(false);
+  if (!isPersonalDriveConnected() && !isGasNativeMode()) {
+    window._pendingCloudDoc = m.docNo;
+    window._pendingCloudAction = 'saveProject';
+    showToast('🔐 請先登入 Google 帳號，登入後將自動把專案存入雲端', 'info');
+    signInWithGoogleAccount(false);
+    return;
+  }
+  showToast('⏳ 正在儲存雲端專案...', 'info');
+  try {
+    const safeName =
+      (m.projectName || '未命名工程')
+        .replace(/[\\/:*?"<>|]/g, '')
+        .trim()
+        .slice(0, 24) || '未命名工程';
+    const filename = `${PROJECT_FILE_PREFIX}${m.docNo}_${safeName}.json`;
+    const payload = {
+      type: 'tbm_project_v5',
+      savedAt: Date.now(),
+      meeting: JSON.parse(JSON.stringify(m)),
+      workerRoster: window.workerRoster,
+    };
+    const folderId = await ensurePersonalDriveFolder();
+    let fileId = m.cloudProjectFileId || null;
+    const appProps = buildSafeDriveAppProperties({
+      docNo: m.docNo,
+      projectName: m.projectName || '未命名工程',
+      date: m.date,
+      location: m.location,
+      signedCount: String((m.signatures || []).length),
+    });
+    const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    let savedFile = null;
+    if (fileId) {
+      const mp = buildMultipartRelatedBody({ name: filename, appProperties: appProps }, jsonBlob, 'application/json');
+      const ur = await driveApiFetch(
+        `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,name`,
+        { method: 'PATCH', headers: { 'Content-Type': mp.contentType }, body: mp.body }
+      );
+      if (ur.ok) savedFile = await ur.json();
+    }
+    if (!savedFile) {
+      const mp = buildMultipartRelatedBody(
+        { name: filename, parents: [folderId], mimeType: 'application/json', appProperties: appProps },
+        jsonBlob,
+        'application/json'
+      );
+      const cr = await driveApiFetch(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',
+        { method: 'POST', headers: { 'Content-Type': mp.contentType }, body: mp.body }
+      );
+      if (!cr.ok) throw new Error(`建立雲端專案失敗 (HTTP ${cr.status})`);
+      savedFile = await cr.json();
+    }
+    m.cloudProjectFileId = savedFile.id;
+    persistAllStateImmediately(false);
+    await listPersonalDriveProjectFiles();
+    renderCloudProjectsModalList();
+    showToast(`☁️ 專案「${m.projectName || m.docNo}」已存入雲端！`, 'success');
+  } catch (e) {
+    showToast('儲存專案失敗：' + (e.message || e), 'error');
+  }
+}
+
+async function loadCloudProjectByFileId(fileId, goToSignTab = false) {
+  showToast('⏳ 正在載入雲端專案...', 'info');
+  try {
+    const res = await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
+    const data = await res.json();
+    const meeting = data?.meeting || (data?.docNo ? data : null);
+    if (!validMeeting(meeting)) throw new Error('此檔案缺少必要欄位或格式無法辨識');
+    upsertCurrentIntoSavedList();
+    meeting.cloudProjectFileId = fileId;
+    meeting.isDefaultUnmodified = false;
+    window.currentMeeting = meeting;
+    syncFormFromCurrentMeeting();
+    persistAllStateImmediately(false);
+    closeCloudProjectsModal();
+    switchTab(goToSignTab ? 2 : 1);
+    showToast(`✅ 已載入專案：${meeting.projectName || meeting.docNo}`, 'success');
+  } catch (e) {
+    showToast('讀取失敗：' + e.message, 'error');
+  }
+}
+
+function confirmDeleteCloudProject(fileId, displayName) {
+  openConfirmDialog('刪除雲端專案', `確定要從雲端硬碟刪除「${displayName}」嗎？`, async () => {
+    try {
+      await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, { method: 'DELETE' });
+      window.cloudDriveProjectFiles = window.cloudDriveProjectFiles.filter((f) => f.id !== fileId);
+      renderDriveProjectFilesList();
+      renderCloudProjectsModalList();
+      showToast(`已刪除：${displayName}`, 'info');
+    } catch (e) {
+      showToast('刪除失敗：' + e.message, 'error');
+    }
+  });
+}
+
+function openCloudProjectsModal() {
+  const m = document.getElementById('cloudProjectsModal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+  renderCloudProjectsModalList();
+  if (isPersonalDriveConnected()) refreshCloudProjectsList(true);
+}
+function closeCloudProjectsModal() {
+  const m = document.getElementById('cloudProjectsModal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+}
+async function refreshCloudProjectsList(silent = false) {
+  if (!isPersonalDriveConnected()) {
+    if (!silent) signInWithGoogleAccount(false);
+    return;
+  }
+  await listPersonalDriveProjectFiles();
+  renderCloudProjectsModalList();
+  if (!silent) showToast('✅ 雲端專案清單已更新', 'success');
+}
+
+function buildCloudProjectCardsHtml(files, opts = {}) {
+  if (!isPersonalDriveConnected()) {
+    return `<div class="text-center py-6 space-y-3 bg-white rounded-xl border border-dashed border-slate-200">
+            <p class="text-xs text-slate-500 px-3">登入 Google 帳號後，即可跨裝置同步專案與現場簽名資料。</p>
+            <button type="button" onclick="signInWithGoogleAccount(false)" class="inline-flex items-center gap-2 bg-slate-900 text-white font-bold px-4 py-2 rounded-lg text-xs">立即登入 Google 帳號</button>
+        </div>`;
+  }
+  if (!files || files.length === 0) {
+    return '<div class="text-center py-6 text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">尚無已儲存的雲端專案。</div>';
+  }
+  const q = opts.applyFilter ? (window.cabinetViewState?.query || '').toLowerCase() : '';
+  const filtered = q
+    ? files.filter((f) => {
+        const props = f.appProperties || {};
+        const mod = f.modifiedTime ? new Date(f.modifiedTime).toLocaleString('zh-TW', { hour12: false }) : '';
+        const hay = [props.projectName, props.docNo, f.name, mod].filter(Boolean).join(' ').toLowerCase();
+        return hay.includes(q);
+      })
+    : files;
+  if (filtered.length === 0) {
+    return '<div class="text-center py-6 text-xs text-slate-400 bg-white rounded-xl border border-dashed border-slate-200">查無符合條件的雲端專案。</div>';
+  }
+  const limit = opts.applyFilter ? window.cabinetViewState?.limits?.cloudProjects || 10 : filtered.length;
+  const visible = filtered.slice(0, limit);
+  return (
+    '<div class="space-y-2">' +
+    visible
+      .map((f) => {
+        const props = f.appProperties || {};
+        const title = props.projectName || f.name.replace(PROJECT_FILE_PREFIX, '').replace(/\.json$/i, '');
+        const mod = f.modifiedTime ? new Date(f.modifiedTime).toLocaleString('zh-TW', { hour12: false }) : '';
+        return `
+            <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white border border-slate-200">
+                <div class="min-w-0 flex-1">
+                    <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(title)}</div>
+                    <div class="text-[0.78rem] text-slate-500 mt-0.5 tabular-nums">${escapeHtml(props.docNo || '')} ｜ 更新：${escapeHtml(mod)}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="loadCloudProjectByFileId('${eventArg(f.id)}', true)" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs">讀出簽名</button>
+                    <button type="button" onclick="loadCloudProjectByFileId('${eventArg(f.id)}', false)" class="bg-slate-900 text-white font-semibold px-2.5 py-1.5 rounded-lg text-xs">編輯</button>
+                    <button type="button" onclick="confirmDeleteCloudProject('${eventArg(f.id)}', '${eventArg(title)}')" class="text-slate-400 hover:text-rose-600 px-2 py-1.5 text-xs">✕</button>
+                </div>
+            </div>`;
+      })
+      .join('') +
+    '</div>' +
+    (opts.applyFilter ? buildCabinetPagerHtml('cloudProjects', visible.length, filtered.length) : '')
+  );
+}
+function renderDriveProjectFilesList() {
+  const el = document.getElementById('driveProjectFilesContainer');
+  if (el) el.innerHTML = buildCloudProjectCardsHtml(window.cloudDriveProjectFiles, { applyFilter: true });
+}
+function renderCloudProjectsModalList() {
+  const el = document.getElementById('cloudProjectsModalList');
+  if (el) el.innerHTML = buildCloudProjectCardsHtml(window.cloudDriveProjectFiles, { applyFilter: false });
+}
+
+async function pullFromCloudNow(silent = false) {
+  if (!isPersonalDriveConnected()) {
+    if (!silent) signInWithGoogleAccount(false);
+    return;
+  }
+  if (!silent) showToast('⏳ 正在同步 Google 雲端資料...', 'info');
+  try {
+    const folderId = await ensurePersonalDriveFolder();
+    const q = encodeURIComponent(`name='${PERSONAL_DB_FILENAME}' and '${folderId}' in parents and trashed=false`);
+    const sd = await (await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)).json();
+    if (sd.files?.length > 0) {
+      window.googleAuthState.dbFileId = sd.files[0].id;
+      saveGoogleAuthPersistence();
+      const cloudData = await (
+        await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${sd.files[0].id}?alt=media`)
+      ).json();
+      mergeCloudDatabaseIntoLocal(cloudData);
+    }
+    await listPersonalDriveProjectFiles();
+    await listPersonalDrivePdfFiles();
+    if (!silent) showToast('✅ 雲端同步完成！', 'success');
+  } catch (e) {
+    if (!silent) showToast('同步失敗：' + e.message, 'error');
+  }
+}
+
+function mergeCloudDatabaseIntoLocal(cloudData) {
+  if (!cloudData) return;
+  if (Array.isArray(cloudData.savedMeetings)) {
+    const map = new Map();
+    window.savedMeetings.forEach((m) => map.set(m.docNo, m));
+    cloudData.savedMeetings.filter(validMeeting).forEach((cm) => {
+      const ex = map.get(cm.docNo);
+      if (!ex || (cm.updatedAt || 0) > (ex.updatedAt || 0)) map.set(cm.docNo, cm);
+    });
+    const latest = map.get(window.currentMeeting.docNo);
+    if (latest && latest.updatedAt > window.currentMeeting.updatedAt) {
+      window.currentMeeting = structuredClone(latest);
+    }
+    window.savedMeetings = Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }
+  if (Array.isArray(cloudData.workerRoster)) {
+    const existing = new Set(window.workerRoster.map(workerKey));
+    cloudData.workerRoster.forEach((w) => {
+      if (w?.name && !existing.has(workerKey(w))) {
+        window.workerRoster.push(w);
+        existing.add(workerKey(w));
+      }
+    });
+  }
+  if (cloudData.brandProfile && typeof cloudData.brandProfile === 'object') {
+    const cloudTs = Number(cloudData.brandProfile.updatedAt || 0);
+    const localTs = Number(window.brandProfile?.updatedAt || 0);
+    const localIsDefault =
+      !window.brandProfile?.logoDataUrl && window.brandProfile?.name === DEFAULT_BRAND_PROFILE.name;
+    if (
+      cloudTs > localTs ||
+      (localIsDefault &&
+        (cloudData.brandProfile.logoDataUrl || cloudData.brandProfile.name !== DEFAULT_BRAND_PROFILE.name))
+    ) {
+      window.brandProfile = { ...DEFAULT_BRAND_PROFILE, ...cloudData.brandProfile };
+      try {
+        localStorage.setItem(STORAGE_KEYS.BRAND, JSON.stringify(window.brandProfile));
+      } catch (e) {}
+      applyBrandProfileToUi();
+    }
+  }
+  syncFormFromCurrentMeeting();
+  persistAllStateImmediately(false);
+}
+
+function renderDrivePdfFilesList() {
+  updateKpiDashboardStrip();
+  const el = document.getElementById('drivePdfFilesContainer');
+  if (!el) return;
+  if (!isPersonalDriveConnected()) {
+    el.innerHTML =
+      '<div class="text-center py-6 text-xs text-slate-400">登入 Google 帳號後，已歸檔的A4 PDF 將自動顯示於此。</div>';
+    return;
+  }
+  if (window.cloudDrivePdfFiles.length === 0) {
+    el.innerHTML =
+      '<div class="text-center py-6 text-xs text-slate-400">尚無已歸檔 PDF，請至「3. 報表歸檔」上傳。</div>';
+    return;
+  }
+  const q = (window.cabinetViewState?.query || '').toLowerCase();
+  const filtered = q
+    ? window.cloudDrivePdfFiles.filter((f) => {
+        const mod = f.modifiedTime ? new Date(f.modifiedTime).toLocaleString('zh-TW', { hour12: false }) : '';
+        return `${f.name || ''} ${mod}`.toLowerCase().includes(q);
+      })
+    : window.cloudDrivePdfFiles;
+  if (filtered.length === 0) {
+    el.innerHTML = '<div class="text-center py-6 text-xs text-slate-400">查無符合條件的已歸檔 PDF。</div>';
+    return;
+  }
+  const limit = window.cabinetViewState?.limits?.cloudPdfs || 10;
+  const visible = filtered.slice(0, limit);
+  el.innerHTML =
+    '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">' +
+    visible
+      .map(
+        (f) => `
+        <a href="${escapeHtml(f.webViewLink || '#')}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <i class="fa-solid fa-file-pdf text-rose-600 text-lg shrink-0"></i>
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(f.name)}</div>
+                    <div class="text-[0.72rem] text-slate-500 tabular-nums">${f.modifiedTime ? new Date(f.modifiedTime).toLocaleString('zh-TW', { hour12: false }) : ''}</div>
+                </div>
+            </div>
+            <i class="fa-solid fa-arrow-up-right-from-square text-xs text-slate-400 shrink-0"></i>
+        </a>
+    `
+      )
+      .join('') +
+    '</div>' +
+    buildCabinetPagerHtml('cloudPdfs', visible.length, filtered.length);
+}
+
+function callGasNativeServer(fnName, arg) {
+  return new Promise((resolve, reject) =>
+    window.google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fnName](arg)
+  );
+}
+
+// =========================================================================
+// ACCOUNT MENU
+// =========================================================================
+function toggleAccountPopover(e) {
+  if (e) e.stopPropagation();
+  document.getElementById('accountPopover').classList.toggle('hidden');
+}
+function closeAccountPopover() {
+  document.getElementById('accountPopover').classList.add('hidden');
+}
+function openCommercialWelcomeModal() {
+  const m = document.getElementById('commercialWelcomeModal');
+  m.classList.remove('hidden');
+  m.classList.add('flex');
+}
+function closeCommercialWelcomeModal(remember = true) {
+  const m = document.getElementById('commercialWelcomeModal');
+  m.classList.add('hidden');
+  m.classList.remove('flex');
+  if (remember) {
+    try {
+      sessionStorage.setItem(STORAGE_KEYS.WELCOME_DISMISSED, '1');
+    } catch (e) {}
+  }
+}
