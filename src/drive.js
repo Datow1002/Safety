@@ -96,32 +96,44 @@ function hasLocalWorkspaceUserData() {
 }
 
 async function resetLocalWorkspaceForAccountSwitch() {
-  clearTimeout(cloudAutoSyncDebounce);
-  window.savedMeetings = [];
-  if (Array.isArray(window.workerRoster)) window.workerRoster = [];
-  if (typeof createDefaultMeeting === 'function') {
-    window.currentMeeting = createDefaultMeeting(true);
+  if (typeof cloudAutoSyncDebounce !== 'undefined') clearTimeout(cloudAutoSyncDebounce);
+  if (typeof openTbmIndexedDb === 'function') {
+    try {
+      const db = await openTbmIndexedDb();
+      const idbOk = await new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').clear();
+        tx.oncomplete = () => {
+          try {
+            db.close();
+          } catch (e) {}
+          resolve(true);
+        };
+        tx.onerror = tx.onabort = () => {
+          try {
+            db.close();
+          } catch (e) {}
+          resolve(false);
+        };
+      });
+      if (!idbOk) return false;
+    } catch (e) {
+      return false;
+    }
   }
   try {
     [STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE].forEach((k) => {
       if (k) localStorage.removeItem(k);
     });
-  } catch (e) {}
-  try {
-    if (typeof openTbmIndexedDb === 'function') {
-      const db = await openTbmIndexedDb();
-      await new Promise((resolve) => {
-        const tx = db.transaction('kv', 'readwrite');
-        tx.objectStore('kv').clear();
-        tx.oncomplete = tx.onerror = tx.onabort = () => {
-          try {
-            db.close();
-          } catch (e) {}
-          resolve();
-        };
-      });
-    }
-  } catch (e) {}
+  } catch (e) {
+    return false;
+  }
+  window.savedMeetings = [];
+  if (Array.isArray(window.workerRoster)) window.workerRoster = [];
+  if (typeof createDefaultMeeting === 'function') {
+    window.currentMeeting = createDefaultMeeting(true);
+  }
+  return true;
 }
 
 async function finalizeGoogleAccountSignIn(user, accessToken, expiresAt, silentMode) {
@@ -180,7 +192,11 @@ function createGoogleTokenClient(clientId, silentMode) {
           '偵測到切換 Google 帳號',
           `這台裝置目前保留「${prevOwner}」的本機紀錄。為避免個資與雲端紀錄混用，是否先清空本機紀錄，再以「${user.email}」登入並載入其雲端資料？（按取消將中止本次登入）`,
           async () => {
-            await resetLocalWorkspaceForAccountSwitch();
+            const cleared = await resetLocalWorkspaceForAccountSwitch();
+            if (!cleared) {
+              showToast('無法清空原本機資料庫，已中止切換 Google 帳號，請關閉其他分頁或重整後再試。', 'error');
+              return;
+            }
             await finalizeGoogleAccountSignIn(user, pendingToken, pendingExpires, false);
           }
         );
