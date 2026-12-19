@@ -110,6 +110,8 @@ function persistAllStateImmediately(triggerCloud = true) {
     showToast('告知內容已變更，請重新發佈並使用新的掃碼連結。', 'info');
     delete m.relayRevision;
     delete m.relayBasis;
+    delete m.relayKey;
+    delete m.relayExpiresAt;
     m.shareRoster = false;
   }
   if (!m.isDefaultUnmodified) {
