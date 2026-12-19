@@ -8031,19 +8031,18 @@ async function pullFromCloudNow(silent = false) {
 
 function mergeCloudDatabaseIntoLocal(cloudData) {
   if (!cloudData) return;
-  if (Array.isArray(cloudData.savedMeetings)) {
-    const map = new Map();
-    window.savedMeetings.forEach((m) => map.set(m.docNo, m));
-    cloudData.savedMeetings.filter(validMeeting).forEach((cm) => {
-      const ex = map.get(cm.docNo);
-      if (!ex || (cm.updatedAt || 0) > (ex.updatedAt || 0)) map.set(cm.docNo, cm);
-    });
-    const latest = map.get(window.currentMeeting.docNo);
-    if (latest && latest.updatedAt > window.currentMeeting.updatedAt) {
+ if (Array.isArray(cloudData.savedMeetings)) {
+    const combined = [...(window.savedMeetings || []), ...cloudData.savedMeetings.filter(validMeeting)];
+    const deduped = typeof dedupeSavedMeetings === 'function' ? dedupeSavedMeetings(combined) : combined;
+    const curKey = typeof meetingDedupeKey === 'function' ? meetingDedupeKey(window.currentMeeting) : window.currentMeeting.docNo;
+    const latest = deduped.find(
+      (m) => m.docNo === window.currentMeeting.docNo || (typeof meetingDedupeKey === 'function' && meetingDedupeKey(m) === curKey)
+    );
+    if (latest && (latest.updatedAt || 0) > (window.currentMeeting.updatedAt || 0)) {
       window.currentMeeting = structuredClone(latest);
     }
-    window.savedMeetings = Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  }
+    window.savedMeetings = deduped;
+ }
   if (Array.isArray(cloudData.workerRoster)) {
     const existing = new Set(window.workerRoster.map(workerKey));
     cloudData.workerRoster.forEach((w) => {
