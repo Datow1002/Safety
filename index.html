@@ -9336,7 +9336,7 @@ function submitFullscreenSignature(more) {
   submitLocalSignature(true, more);
 }
 
-// ISO-45001 compact single-page A4 report layout with automatic density scaling and multi-page signature overflow.
+// ISO-45001 compact single-page A4 report layout with automatic density scaling, auto-enlarged single-page photos, and multi-page signature overflow.
 function buildSignatureTableRowsHtml(sliceSigs, startIdx, minRows, sigRowHeight) {
   const totalRowsNeeded = Math.max(minRows, Math.ceil(sliceSigs.length / 2));
   let rowsHtml = '';
@@ -9360,7 +9360,7 @@ function buildSignatureTableRowsHtml(sliceSigs, startIdx, minRows, sigRowHeight)
   return rowsHtml;
 }
 
-function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
+function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {}) {
   const m = window.currentMeeting;
   const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
   const audit = meetingAudit(m);
@@ -9368,9 +9368,29 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
   const measures = m.measures || [];
   const ppes = m.ppe || [];
   const photos = m.photos || [];
+  const validPhotos = photos.map((src) => imageSource(src)).filter(Boolean);
+
+  const compact = Boolean(photoOpts.compact);
+  const photoHeight = photoOpts.photoHeight || 120;
+  const tableGap = compact ? 4 : 6;
+  const reviewRowHeight = compact ? 36 : 44;
 
   const totalRowsNeeded = Math.max(4, Math.ceil(page1Sigs.length / 2));
-  const sigRowHeight = totalRowsNeeded <= 4 ? 46 : totalRowsNeeded <= 6 ? 38 : totalRowsNeeded <= 8 ? 32 : 27;
+  const sigRowHeight = compact
+    ? totalRowsNeeded <= 4
+      ? 35
+      : totalRowsNeeded <= 6
+        ? 30
+        : totalRowsNeeded <= 8
+          ? 26
+          : 24
+    : totalRowsNeeded <= 4
+      ? 46
+      : totalRowsNeeded <= 6
+        ? 38
+        : totalRowsNeeded <= 8
+          ? 32
+          : 27;
   const sigRowsHtml = buildSignatureTableRowsHtml(page1Sigs, 0, 4, sigRowHeight);
 
   const ppeHtml =
@@ -9385,13 +9405,19 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
     return `<span style="display:inline-block; margin-right:12px; white-space:nowrap;">${mark} ${escapeHtml(c)}${suffix}</span>`;
   }).join('');
 
-  const validPhotos = photos.map((src) => imageSource(src)).filter(Boolean);
   const photosHtml =
-    validPhotos.length > 0
-      ? `<div class="report-photos" style="display:flex; gap:8px; align-items:center; justify-content:flex-start;">${validPhotos
-          .map((src) => `<img src="${src}" alt="" style="height:66px; width:108px; object-fit:cover; border:1px solid #64748b; border-radius:3px;">`)
-          .join('')}</div>`
-      : '<div style="font-size:10px; color:#64748b;">現場勤前教育檢點確認完畢（無附照片）</div>';
+    validPhotos.length === 1
+      ? `<div class="report-photos" style="display:flex; justify-content:center; align-items:center; width:100%;">
+          <img src="${validPhotos[0]}" alt="" style="height:${photoHeight}px; width:auto; max-width:78%; object-fit:contain; background:#f8fafc; border:1px solid #64748b; border-radius:3px;">
+        </div>`
+      : validPhotos.length > 1
+        ? `<div class="report-photos" style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; width:100%; align-items:center;">${validPhotos
+            .map(
+              (src) =>
+                `<img src="${src}" alt="" style="width:100%; height:${photoHeight}px; object-fit:contain; background:#f8fafc; border:1px solid #64748b; border-radius:3px; display:block;">`
+            )
+            .join('')}</div>`
+        : '<div style="font-size:10px; color:#64748b;">現場勤前教育檢點確認完畢（無附照片）</div>';
 
   const logoSrc = imageSource(bp.logoDataUrl);
   const isoLogoCell = logoSrc
@@ -9411,7 +9437,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
       : `<span style="color:#fbbf24;">實到簽名人數：共 ${totalSigsCount} 人</span>`;
 
   return `
-    <div class="report-body" style="display:flex; flex-direction:column; gap:6px; flex:1;">
+    <div class="report-body" style="display:flex; flex-direction:column; gap:${tableGap}px; flex:1;">
       <table class="a4-table" style="border:1.5px solid #0f172a;">
         <colgroup><col style="width:19%;"><col style="width:53%;"><col style="width:28%;"></colgroup>
         <tr>
@@ -9457,14 +9483,14 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
           <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策】（共 ${measures.length} 項）</th>
         </tr>
         <tr>
-          <td style="vertical-align:top; padding:6px 8px 8px 8px;">
+          <td style="vertical-align:top; padding:${compact ? '4px 7px 6px 7px' : '6px 8px 8px 8px'};">
             <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
-              ${hazards.length > 0 ? hazards.map((h, i) => `<div style="margin-bottom:2px;"><strong>${i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+              ${hazards.length > 0 ? hazards.map((h, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
             </div>
           </td>
-          <td style="vertical-align:top; padding:6px 8px 8px 8px;">
+          <td style="vertical-align:top; padding:${compact ? '4px 7px 6px 7px' : '6px 8px 8px 8px'};">
             <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
-              ${measures.length > 0 ? measures.map((ms, i) => `<div style="margin-bottom:2px;"><strong>${i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+              ${measures.length > 0 ? measures.map((ms, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
             </div>
           </td>
         </tr>
@@ -9483,7 +9509,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
           <col style="width:4.5%;"><col style="width:14.5%;"><col style="width:10.5%;"><col style="width:14%;"><col style="width:6.5%;">
         </colgroup>
         <tr>
-          <th colspan="10" style="background-color:#0f172a; color:#ffffff; text-align:left; padding:5px 8px 7px 8px;">
+          <th colspan="10" style="background-color:#0f172a; color:#ffffff; text-align:left; padding:${compact ? '4px 8px 5px 8px' : '5px 8px 7px 8px'};">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <span>【三、受告知作業人員親筆簽名確認】本人已清楚了解上述危害與防範對策並承諾確實遵守</span>
               ${sigHeaderSuffix}
@@ -9501,17 +9527,17 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
     ${
       validPhotos.length > 0
         ? `
-    <table class="a4-table" style="font-size:9.5px; margin-top:6px;">
+    <table class="a4-table" style="font-size:9.5px; margin-top:${tableGap}px;">
       <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
       <tr>
         <th>現場佐證照片</th>
-        <td style="padding:4px 8px;">${photosHtml}</td>
+        <td style="padding:4px 6px;">${photosHtml}</td>
       </tr>
     </table>`
         : ''
     }
 
-    <table class="a4-table" style="font-size:10px; margin-top:6px; border:1.5px solid #0f172a;">
+    <table class="a4-table" style="font-size:10px; margin-top:${tableGap}px; border:1.5px solid #0f172a;">
       <colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup>
       <tr>
         <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">會議主持人 / 工安人員</th>
@@ -9519,14 +9545,14 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
         <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">監造 / 業主核備</th>
       </tr>
       <tr>
-        <td style="height:44px; vertical-align:bottom; padding:4px 8px; font-size:9.5px; color:#334155;">
+        <td style="height:${reviewRowHeight}px; vertical-align:bottom; padding:4px 8px; font-size:9.5px; color:#334155;">
           <div style="display:flex; justify-content:space-between; align-items:flex-end;">
             <span style="font-weight:700; color:#0f172a;">${escapeHtml(m.host || '')}</span>
             <span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span>
           </div>
         </td>
-        <td style="height:44px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
-        <td style="height:44px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+        <td style="height:${reviewRowHeight}px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+        <td style="height:${reviewRowHeight}px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
       </tr>
     </table>
   `;
@@ -9609,7 +9635,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
   `;
 }
 
-function measurePage1FitsSingleA4(page1Sigs, densityClass) {
+function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}) {
   const probeStage = document.createElement('div');
   probeStage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; visibility:hidden; pointer-events:none;';
   const sheet = document.createElement('div');
@@ -9617,12 +9643,27 @@ function measurePage1FitsSingleA4(page1Sigs, densityClass) {
   sheet.style.height = 'auto';
   sheet.style.maxHeight = 'none';
   sheet.style.minHeight = '0';
-  sheet.innerHTML = buildA4Page1Html(page1Sigs, page1Sigs.length, 1);
+  sheet.innerHTML = buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts);
   probeStage.appendChild(sheet);
   document.body.appendChild(probeStage);
   const fits = sheet.scrollHeight <= 1120;
   document.body.removeChild(probeStage);
   return fits;
+}
+
+function pickBestPhotoOptsForPage1(page1Sigs, densityClass) {
+  const photos = (window.currentMeeting?.photos || []).map((src) => imageSource(src)).filter(Boolean);
+  if (!photos.length) return { photoHeight: 0, compact: false };
+
+  for (const h of [180, 155, 135, 118]) {
+    const opts = { photoHeight: h, compact: false };
+    if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts)) return opts;
+  }
+  for (const h of [155, 135, 120, 108, 96, 84, 72, 62]) {
+    const opts = { photoHeight: h, compact: true };
+    if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts)) return opts;
+  }
+  return { photoHeight: 62, compact: true };
 }
 
 function buildA4PagesPlan() {
@@ -9632,16 +9673,18 @@ function buildA4PagesPlan() {
   const densityClass = maxItems >= 15 ? 'density-ultra' : maxItems >= 10 ? 'density-compact' : '';
 
   let page1Count = sigs.length;
-  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass)) {
+  const minPhotoOpts = { photoHeight: 72, compact: true };
+  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts)) {
     let candidate = Math.min(sigs.length - 2, 16);
     if (candidate % 2 !== 0) candidate -= 1;
-    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass)) {
+    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts)) {
       candidate -= 2;
     }
     page1Count = Math.max(4, candidate);
   }
 
   const page1Sigs = sigs.slice(0, page1Count);
+  const photoOpts = pickBestPhotoOptsForPage1(page1Sigs, densityClass);
   const overflowSigs = sigs.slice(page1Count);
   const chunks = [];
   const PER_CONT_PAGE = 32;
@@ -9649,7 +9692,7 @@ function buildA4PagesPlan() {
     chunks.push(overflowSigs.slice(i, i + PER_CONT_PAGE));
   }
   const totalPages = 1 + chunks.length;
-  const pagesHtml = [buildA4Page1Html(page1Sigs, sigs.length, totalPages)];
+  const pagesHtml = [buildA4Page1Html(page1Sigs, sigs.length, totalPages, photoOpts)];
   let runningStart = page1Count;
   chunks.forEach((chunk, idx) => {
     pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, idx + 2, totalPages, sigs.length));
