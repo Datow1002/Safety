@@ -997,6 +997,12 @@ input[type='checkbox'] {
 .report-head > div:last-child {
   text-align: right;
 }
+/* Reserve space before data images decode so the measured layout stays valid. */
+.report-logo {
+  display: flex;
+  align-items: center;
+  height: 42px;
+}
 .report-head img {
   max-height: 42px;
   max-width: 110px;
@@ -1096,11 +1102,13 @@ input[type='checkbox'] {
 }
 .report-photos {
   display: flex;
+  align-items: center;
+  height: 132px;
   gap: 10px;
   justify-content: center;
 }
 .report-photos img {
-  max-height: 132px;
+  max-height: 100%;
   max-width: 47%;
   object-fit: contain;
 }
@@ -1124,6 +1132,47 @@ input[type='checkbox'] {
   color: #546477;
   font-size: 10.5px;
   text-align: right;
+}
+/* Only used when a roomier layout would require a second sheet. */
+.report-fit {
+  --sign-height: 38px;
+  --photo-height: 108px;
+  --row-gap: 3px;
+}
+.report-fit.report-tight {
+  --sign-height: 31px;
+  --photo-height: 82px;
+  --row-gap: 2px;
+}
+.report-fit .report-body section {
+  padding-top: 5px;
+}
+.report-fit .report-body table:not(.report-risks) {
+  font-size: 11px;
+  line-height: 1.32;
+}
+.report-fit .report-body table:not(.report-risks) :is(th, td) {
+  padding-block: var(--row-gap);
+}
+.report-fit .report-photos {
+  height: var(--photo-height);
+}
+.report-fit .report-signatures :is(td, th) {
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+.report-fit .report-signatures small {
+  font-size: 10px;
+  line-height: 1.2;
+}
+.report-fit .report-signatures td {
+  height: var(--sign-height);
+}
+.report-fit .report-signatures img {
+  max-height: calc(var(--sign-height) - 2 * var(--row-gap) - 1px);
+}
+.report-fit .report-review td {
+  height: 44px;
 }
 #printPages {
   display: none;

@@ -259,6 +259,69 @@ test('A4 uses compact independent lists even when a measure wraps to several lin
   assert.equal(result.pages, 1);
 });
 
+test('A4 reserves space for photos and fits the review and signatures on a single sheet when possible', async (t) => {
+  const { host: p } = await fixture(t);
+  const results = await p.evaluate(async () => {
+    const m = currentMeeting;
+    Object.assign(m, {
+      projectName: '空調箱吊掛及搬運',
+      location: 'B1 機房',
+      contractor: '範例工程',
+      host: '測試主持',
+      weather: '晴天',
+      preChecks: DEFAULT_PRE_CHECKS.slice(),
+      isDefaultUnmodified: false,
+    });
+    toggleHazardPreset('lifting');
+    toggleHazardPreset('general');
+    const canvas = document.createElement('canvas');
+    const rows = [];
+    for (const n of [3, 20, 24]) {
+      canvas.width = 600 + n;
+      canvas.height = 440;
+      m.photos = [canvas.toDataURL(), canvas.toDataURL()];
+      canvas.height = 240;
+      const signatureDataUrl = canvas.toDataURL();
+      m.signatures = Array.from({ length: n }, (_, i) => ({
+        name: '樣本' + i,
+        contractor: m.contractor,
+        role: '施工人員',
+        time: '08:00',
+        signatureDataUrl,
+      }));
+      switchTab(3);
+      const root = document.querySelector('#a4ReportSheet');
+      const body = root.querySelector('.report-body');
+      const review = root.querySelector('.report-review');
+      const before = review.offsetTop;
+      await Promise.all([...root.querySelectorAll('img')].map((img) => img.decode()));
+      rows.push([
+        root.childElementCount,
+        root.querySelectorAll('.report-photos img').length,
+        root.querySelectorAll('.report-signatures img').length,
+        review.offsetTop - before,
+        body.scrollHeight <= body.clientHeight,
+        root.firstElementChild.classList.contains('report-fit'),
+      ]);
+    }
+    return rows;
+  });
+  assert.deepEqual(results, [
+    [1, 2, 3, 0, true, false],
+    [1, 2, 20, 0, true, true],
+    [1, 2, 24, 0, true, true],
+  ]);
+  assert.match(await p.innerText('#tabPanel-3 [data-report-pages]'), /共 1 頁/);
+  const pdf = await p.evaluate(
+    async () => (await (await generateSinglePagePdfBlob()).text()).match(/\/Type \/Page\b/g).length
+  );
+  assert.equal(pdf, 1);
+  if (browserName === 'chromium') {
+    const print = await p.pdf({ preferCSSPageSize: true, printBackground: true });
+    assert.equal(print.toString('latin1').match(/\/Type \/Page\b/g).length, 1);
+  }
+});
+
 test('A4 carries uneven lists across pages without repeating or dropping entries', async (t) => {
   const { host: p } = await fixture(t);
   const result = await p.evaluate(() => {

@@ -8,6 +8,9 @@ function renderA4PagesIntoMount(mountEl, plan) {
 
 function renderA4Report() {
   const plan = buildA4PagesPlan();
+  for (const label of document.querySelectorAll('[data-report-pages]')) {
+    label.textContent = ' · 共 ' + plan.pagesHtml.length + ' 頁';
+  }
   renderA4PagesIntoMount(document.getElementById('a4ReportSheet'), plan);
   if (window.isPcSplitMode) renderA4PagesIntoMount(document.getElementById('pcSplitPreviewMount'), plan);
   renderAuditChecklist();

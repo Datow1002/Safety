@@ -2,13 +2,24 @@
 function reportHeader(m, brand, ready) {
   const logo = imageSource(brand.logoDataUrl);
   return `<header class="report-head">
-        <div>${logo ? `<img src="${logo}" alt="">` : ''}<b>${escapeHtml(brand.name)}</b></div>
+        <div>${logo ? `<div class="report-logo"><img src="${logo}" alt=""></div>` : ''}<b>${escapeHtml(brand.name)}</b></div>
         <div><strong>危害告知與工具箱會議紀錄表</strong><small>${escapeHtml(brand.subtitle)}</small></div>
         <div>${ready ? '會議紀錄' : '<b class="draft-mark">草稿 · 資料未齊</b>'}<small>${escapeHtml(m.docNo)}</small></div>
     </header>`;
 }
 
 function buildA4PagesPlan() {
+  // Keep the roomiest layout that fits. Never scale, crop or drop report content.
+  const normal = layoutA4Pages('');
+  if (normal.pagesHtml.length !== 2) return normal;
+  for (const mode of ['report-fit', 'report-fit report-tight']) {
+    const plan = layoutA4Pages(mode);
+    if (plan.pagesHtml.length === 1) return plan;
+  }
+  return normal;
+}
+
+function layoutA4Pages(densityClass) {
   const m = window.currentMeeting;
   const audit = meetingAudit(m);
   const stage = document.createElement('div');
@@ -19,7 +30,7 @@ function buildA4PagesPlan() {
   const header = reportHeader(m, window.brandProfile, audit.ready);
   function page() {
     sheet = document.createElement('div');
-    sheet.className = 'a4-paper';
+    sheet.className = 'a4-paper ' + densityClass;
     sheet.innerHTML = header + '<div class="report-body"></div><footer><span></span><span></span></footer>';
     stage.appendChild(sheet);
     pages.push(sheet);
@@ -162,7 +173,7 @@ function buildA4PagesPlan() {
     pages.forEach(
       (p, i) => (p.querySelector('footer span:last-child').textContent = `第 ${i + 1} 頁，共 ${pages.length} 頁`)
     );
-    return { pagesHtml: pages.map((p) => p.innerHTML), densityClass: '' };
+    return { pagesHtml: pages.map((p) => p.innerHTML), densityClass };
   } finally {
     stage.remove();
   }
@@ -187,7 +198,7 @@ async function forEachReportPage(consume) {
   document.body.appendChild(stage);
   try {
     for (let i = 0; i < plan.pagesHtml.length; i++) {
-      stage.innerHTML = `<div class="a4-paper" style="box-shadow:none">${plan.pagesHtml[i]}</div>`;
+      stage.innerHTML = `<div class="a4-paper ${plan.densityClass}" style="box-shadow:none">${plan.pagesHtml[i]}</div>`;
       const sheet = stage.firstElementChild;
       await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode()));
       const canvas = await html2canvas(sheet, {

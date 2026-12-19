@@ -3467,6 +3467,12 @@ input[type='checkbox'] {
 .report-head > div:last-child {
   text-align: right;
 }
+/* Reserve space before data images decode so the measured layout stays valid. */
+.report-logo {
+  display: flex;
+  align-items: center;
+  height: 42px;
+}
 .report-head img {
   max-height: 42px;
   max-width: 110px;
@@ -3566,11 +3572,13 @@ input[type='checkbox'] {
 }
 .report-photos {
   display: flex;
+  align-items: center;
+  height: 132px;
   gap: 10px;
   justify-content: center;
 }
 .report-photos img {
-  max-height: 132px;
+  max-height: 100%;
   max-width: 47%;
   object-fit: contain;
 }
@@ -3594,6 +3602,47 @@ input[type='checkbox'] {
   color: #546477;
   font-size: 10.5px;
   text-align: right;
+}
+/* Only used when a roomier layout would require a second sheet. */
+.report-fit {
+  --sign-height: 38px;
+  --photo-height: 108px;
+  --row-gap: 3px;
+}
+.report-fit.report-tight {
+  --sign-height: 31px;
+  --photo-height: 82px;
+  --row-gap: 2px;
+}
+.report-fit .report-body section {
+  padding-top: 5px;
+}
+.report-fit .report-body table:not(.report-risks) {
+  font-size: 11px;
+  line-height: 1.32;
+}
+.report-fit .report-body table:not(.report-risks) :is(th, td) {
+  padding-block: var(--row-gap);
+}
+.report-fit .report-photos {
+  height: var(--photo-height);
+}
+.report-fit .report-signatures :is(td, th) {
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+.report-fit .report-signatures small {
+  font-size: 10px;
+  line-height: 1.2;
+}
+.report-fit .report-signatures td {
+  height: var(--sign-height);
+}
+.report-fit .report-signatures img {
+  max-height: calc(var(--sign-height) - 2 * var(--row-gap) - 1px);
+}
+.report-fit .report-review td {
+  height: 44px;
 }
 #printPages {
   display: none;
@@ -4387,7 +4436,7 @@ body > div > span + img[width='1'][height='1'] {
                     <!-- Single-Page A4 Preview Stage -->
                     <div class="bg-slate-200/70 rounded-2xl border border-slate-300/80 p-3 sm:p-6">
                         <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-                            <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-file-lines mr-1.5 text-slate-500"></i>A4 預覽</span>
+                            <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-file-lines mr-1.5 text-slate-500"></i>A4 預覽<span data-report-pages></span></span>
                             <button type="button" onclick="openBrandSettingsModal()" class="text-[0.78rem] font-semibold text-slate-600 hover:text-slate-900 underline">
                                 自訂公司標誌與抬頭
                             </button>
@@ -4513,7 +4562,7 @@ body > div > span + img[width='1'][height='1'] {
             <!-- PC SPLIT-SCREEN LIVE A4 PREVIEW -->
             <aside id="pcSplitPreviewColumn" class="hidden sticky top-32 bg-slate-200/80 rounded-2xl border border-slate-300 p-3.5 overflow-hidden">
                 <div class="flex items-center justify-between mb-2.5 px-1">
-                    <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-file-lines mr-1"></i>即時 A4 預覽</span>
+                    <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-file-lines mr-1"></i>即時 A4 預覽<span data-report-pages></span></span>
                     <button type="button" onclick="exportAndUploadPdfToDrive()" class="bg-slate-900 hover:bg-slate-800 text-white text-[0.78rem] font-bold px-3 py-1 rounded-lg">歸檔雲端</button>
                 </div>
                 <div id="pcSplitScaleWrapper" class="w-full overflow-hidden flex justify-center">
@@ -9299,13 +9348,24 @@ function submitFullscreenSignature(more) {
 function reportHeader(m, brand, ready) {
   const logo = imageSource(brand.logoDataUrl);
   return `<header class="report-head">
-        <div>${logo ? `<img src="${logo}" alt="">` : ''}<b>${escapeHtml(brand.name)}</b></div>
+        <div>${logo ? `<div class="report-logo"><img src="${logo}" alt=""></div>` : ''}<b>${escapeHtml(brand.name)}</b></div>
         <div><strong>危害告知與工具箱會議紀錄表</strong><small>${escapeHtml(brand.subtitle)}</small></div>
         <div>${ready ? '會議紀錄' : '<b class="draft-mark">草稿 · 資料未齊</b>'}<small>${escapeHtml(m.docNo)}</small></div>
     </header>`;
 }
 
 function buildA4PagesPlan() {
+  // Keep the roomiest layout that fits. Never scale, crop or drop report content.
+  const normal = layoutA4Pages('');
+  if (normal.pagesHtml.length !== 2) return normal;
+  for (const mode of ['report-fit', 'report-fit report-tight']) {
+    const plan = layoutA4Pages(mode);
+    if (plan.pagesHtml.length === 1) return plan;
+  }
+  return normal;
+}
+
+function layoutA4Pages(densityClass) {
   const m = window.currentMeeting;
   const audit = meetingAudit(m);
   const stage = document.createElement('div');
@@ -9316,7 +9376,7 @@ function buildA4PagesPlan() {
   const header = reportHeader(m, window.brandProfile, audit.ready);
   function page() {
     sheet = document.createElement('div');
-    sheet.className = 'a4-paper';
+    sheet.className = 'a4-paper ' + densityClass;
     sheet.innerHTML = header + '<div class="report-body"></div><footer><span></span><span></span></footer>';
     stage.appendChild(sheet);
     pages.push(sheet);
@@ -9459,7 +9519,7 @@ function buildA4PagesPlan() {
     pages.forEach(
       (p, i) => (p.querySelector('footer span:last-child').textContent = `第 ${i + 1} 頁，共 ${pages.length} 頁`)
     );
-    return { pagesHtml: pages.map((p) => p.innerHTML), densityClass: '' };
+    return { pagesHtml: pages.map((p) => p.innerHTML), densityClass };
   } finally {
     stage.remove();
   }
@@ -9484,7 +9544,7 @@ async function forEachReportPage(consume) {
   document.body.appendChild(stage);
   try {
     for (let i = 0; i < plan.pagesHtml.length; i++) {
-      stage.innerHTML = `<div class="a4-paper" style="box-shadow:none">${plan.pagesHtml[i]}</div>`;
+      stage.innerHTML = `<div class="a4-paper ${plan.densityClass}" style="box-shadow:none">${plan.pagesHtml[i]}</div>`;
       const sheet = stage.firstElementChild;
       await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode()));
       const canvas = await html2canvas(sheet, {
@@ -9557,6 +9617,9 @@ function renderA4PagesIntoMount(mountEl, plan) {
 
 function renderA4Report() {
   const plan = buildA4PagesPlan();
+  for (const label of document.querySelectorAll('[data-report-pages]')) {
+    label.textContent = ' · 共 ' + plan.pagesHtml.length + ' 頁';
+  }
   renderA4PagesIntoMount(document.getElementById('a4ReportSheet'), plan);
   if (window.isPcSplitMode) renderA4PagesIntoMount(document.getElementById('pcSplitPreviewMount'), plan);
   renderAuditChecklist();
