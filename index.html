@@ -7347,6 +7347,81 @@ function scheduleSilentRefresh() {
   );
 }
 
+const LOCAL_OWNER_EMAIL_KEY = 'tbm_local_owner_email_v5';
+
+function getLocalWorkspaceOwnerEmail() {
+  try {
+    return (localStorage.getItem(LOCAL_OWNER_EMAIL_KEY) || '').trim().toLowerCase();
+  } catch (e) {
+    return '';
+  }
+}
+
+function setLocalWorkspaceOwnerEmail(email) {
+  try {
+    if (email) localStorage.setItem(LOCAL_OWNER_EMAIL_KEY, String(email).trim().toLowerCase());
+    else localStorage.removeItem(LOCAL_OWNER_EMAIL_KEY);
+  } catch (e) {}
+}
+
+function hasLocalWorkspaceUserData() {
+  const hasSaved = Array.isArray(window.savedMeetings) && window.savedMeetings.length > 0;
+  const hasCurrent = Boolean(window.currentMeeting && !window.currentMeeting.isDefaultUnmodified);
+  const hasRoster = Array.isArray(window.workerRoster) && window.workerRoster.length > 0;
+  return hasSaved || hasCurrent || hasRoster;
+}
+
+async function resetLocalWorkspaceForAccountSwitch() {
+  clearTimeout(cloudAutoSyncDebounce);
+  window.savedMeetings = [];
+  if (Array.isArray(window.workerRoster)) window.workerRoster = [];
+  if (typeof createDefaultMeeting === 'function') {
+    window.currentMeeting = createDefaultMeeting(true);
+  }
+  try {
+    [STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE].forEach((k) => {
+      if (k) localStorage.removeItem(k);
+    });
+  } catch (e) {}
+  try {
+    if (typeof openTbmIndexedDb === 'function') {
+      const db = await openTbmIndexedDb();
+      await new Promise((resolve) => {
+        const tx = db.transaction('kv', 'readwrite');
+        tx.objectStore('kv').clear();
+        tx.oncomplete = tx.onerror = tx.onabort = () => {
+          try {
+            db.close();
+          } catch (e) {}
+          resolve();
+        };
+      });
+    }
+  } catch (e) {}
+}
+
+async function finalizeGoogleAccountSignIn(user, accessToken, expiresAt, silentMode) {
+  if (user.email !== window.googleAuthState.user?.email) {
+    Object.assign(window.googleAuthState, { folderId: null, folderUrl: null, dbFileId: null });
+  }
+  window.googleAuthState.accessToken = accessToken;
+  window.googleAuthState.expiresAt = expiresAt;
+  window.googleAuthState.user = user;
+  setLocalWorkspaceOwnerEmail(user.email);
+  saveGoogleAuthPersistence();
+  scheduleSilentRefresh();
+  closeCommercialWelcomeModal(false);
+  updateGoogleAccountUi();
+  await pullFromCloudNow(silentMode);
+  if (!silentMode) showToast(`✅ 歡迎 ${window.googleAuthState.user?.name || ''}！已連結個人雲端硬碟`, 'success');
+  const pending = window._pendingCloudAction;
+  window._pendingCloudAction = null;
+  if (window._pendingCloudDoc && window._pendingCloudDoc !== window.currentMeeting.docNo) return;
+  window._pendingCloudDoc = null;
+  if (pending === 'uploadPdf') setTimeout(() => exportAndUploadPdfToDrive(), 250);
+  else if (pending === 'saveProject') setTimeout(() => saveCurrentProjectToDrive(), 250);
+}
+
 function createGoogleTokenClient(clientId, silentMode) {
   const remembered = getRememberedGoogleProfile();
   const cfg = {
@@ -7358,36 +7433,36 @@ function createGoogleTokenClient(clientId, silentMode) {
         if (!silentMode) showToast('Google 登入未完成授權', 'error');
         return;
       }
-      window.googleAuthState.accessToken = resp.access_token;
-      window.googleAuthState.expiresAt = Date.now() + (resp.expires_in || 3500) * 1000;
+      const pendingToken = resp.access_token;
+      const pendingExpires = Date.now() + (resp.expires_in || 3500) * 1000;
+      let user = null;
       try {
         const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${resp.access_token}` },
+          headers: { Authorization: `Bearer ${pendingToken}` },
         });
         if (!res.ok) throw new Error('無法確認帳號');
-        const user = await res.json();
+        user = await res.json();
         if (!user.email) throw Error('無法辨識使用者');
-        if (user.email !== window.googleAuthState.user?.email) {
-          Object.assign(window.googleAuthState, { folderId: null, folderUrl: null, dbFileId: null });
-        }
-        window.googleAuthState.user = user;
       } catch (e) {
         signOutGoogleAccount();
         showToast('無法確認 Google 帳號，請重新登入。', 'error');
         return;
       }
-      saveGoogleAuthPersistence();
-      scheduleSilentRefresh();
-      closeCommercialWelcomeModal(false);
-      updateGoogleAccountUi();
-      await pullFromCloudNow(silentMode);
-      if (!silentMode) showToast(`✅ 歡迎 ${window.googleAuthState.user?.name || ''}！已連結個人雲端硬碟`, 'success');
-      const pending = window._pendingCloudAction;
-      window._pendingCloudAction = null;
-      if (window._pendingCloudDoc && window._pendingCloudDoc !== window.currentMeeting.docNo) return;
-      window._pendingCloudDoc = null;
-      if (pending === 'uploadPdf') setTimeout(() => exportAndUploadPdfToDrive(), 250);
-      else if (pending === 'saveProject') setTimeout(() => saveCurrentProjectToDrive(), 250);
+      const prevOwner = getLocalWorkspaceOwnerEmail();
+      const nextEmail = user.email.trim().toLowerCase();
+      if (prevOwner && prevOwner !== nextEmail && hasLocalWorkspaceUserData()) {
+        if (silentMode) return;
+        openConfirmDialog(
+          '偵測到切換 Google 帳號',
+          `這台裝置目前保留「${prevOwner}」的本機紀錄。為避免個資與雲端紀錄混用，是否先清空本機紀錄，再以「${user.email}」登入並載入其雲端資料？（按取消將中止本次登入）`,
+          async () => {
+            await resetLocalWorkspaceForAccountSwitch();
+            await finalizeGoogleAccountSignIn(user, pendingToken, pendingExpires, false);
+          }
+        );
+        return;
+      }
+      await finalizeGoogleAccountSignIn(user, pendingToken, pendingExpires, silentMode);
     },
   };
   if (remembered?.email) cfg.hint = remembered.email;
