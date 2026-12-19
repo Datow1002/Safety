@@ -3790,6 +3790,69 @@ body > div > span + img[width='1'][height='1'] {
   }
 }
 
+/* ISO-45001 single-page compact A4 report styles */
+.a4-paper {
+  justify-content: space-between;
+  padding: 24px 28px;
+  font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  font-size: 16px !important;
+  color: #0f172a;
+  text-align: left;
+  line-height: 1.42;
+}
+.a4-paper .report-body {
+  margin-bottom: 0;
+}
+.a4-paper .report-body table.a4-table,
+.a4-paper table.a4-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  border: 1.5px solid #1e293b;
+}
+.a4-paper .report-body table.a4-table th,
+.a4-paper .report-body table.a4-table td,
+.a4-paper table.a4-table th,
+.a4-paper table.a4-table td {
+  border: 1px solid #475569;
+  padding: 4px 6px 7px 6px;
+  line-height: 1.42;
+  vertical-align: middle;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  overflow: visible !important;
+  height: auto;
+}
+.a4-paper .report-body table.a4-table th,
+.a4-paper table.a4-table th {
+  background-color: #f1f5f9;
+  font-weight: 700;
+  color: #0f172a;
+  text-align: center;
+}
+.a4-paper .report-body table.a4-table.report-signatures td,
+.a4-paper .report-body table.a4-table.report-signatures th {
+  padding: 4px 6px 7px 6px;
+  height: auto;
+  font-size: 10px;
+}
+.a4-paper .report-body table.a4-table.report-signatures img {
+  max-height: none;
+  max-width: 96%;
+}
+.a4-paper.density-compact .a4-hazard-list {
+  font-size: 9.5px !important;
+  line-height: 1.32 !important;
+}
+.a4-paper.density-ultra .a4-hazard-list {
+  font-size: 8.8px !important;
+  line-height: 1.24 !important;
+}
+.draft-mark {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
 </style>
     <script>
         // Only the host uses Google login. Guests do not need its client library.
