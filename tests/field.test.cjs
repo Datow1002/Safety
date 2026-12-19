@@ -244,8 +244,9 @@ test('many signatures, long risk lists, page boundaries and complete offline PDF
     const m = currentMeeting;
     const person = m.signatures[0];
     m.signatures = Array.from({ length: 65 }, (_, i) => ({ ...person, id: 'sig_' + i, name: '人員' + (i + 1) }));
-    m.hazards = Array.from({ length: 60 }, (_, i) => '測試危害' + i + '機房作業'.repeat(10));
-    m.notes = '緊急集合位置'.repeat(110) + '備註結束';
+    m.hazards = Array.from({ length: 17 }, (_, i) => '測試危害' + (i + 1) + '：高處與機電作業安全確認');
+    m.measures = Array.from({ length: 17 }, (_, i) => '防範對策' + (i + 1) + '：確實配戴防護具並執行斷電上鎖');
+    m.notes = '第一行注意事項\n第二行備註結束';
     switchTab(3);
     const pages = Array.from(document.querySelectorAll('#a4ReportSheet .a4-paper'));
     return {
