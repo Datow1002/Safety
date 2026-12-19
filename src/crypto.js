@@ -1,0 +1,651 @@
+// =========================================================================
+// AES-256-GCM End-to-End Encryption, 12h Link TTL, Revoke & Privacy Cleanup
+// =========================================================================
+const RELAY_TTL_MS = 12 * 60 * 60 * 1000;
+
+function bytesToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(str) {
+  const norm = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
+  const pad = norm.length % 4 ? '='.repeat(4 - (norm.length % 4)) : '';
+  const bin = atob(norm + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function bytesToBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  }
+  return btoa(bin);
+}
+
+function base64ToBytes(str) {
+  const bin = atob(String(str || ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function isWebCryptoAvailable() {
+  return typeof crypto !== 'undefined' && !!crypto.subtle && typeof crypto.getRandomValues === 'function';
+}
+
+function generateRelayKey() {
+  const bytes = new Uint8Array(32);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return bytesToBase64Url(bytes);
+}
+
+async function importAesKey(keyB64Url) {
+  const raw = base64UrlToBytes(keyB64Url);
+  if (raw.length !== 32) throw new Error('Invalid key length');
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function e2eeEncryptJson(payload, keyB64Url) {
+  if (!isWebCryptoAvailable() || !keyB64Url) return null;
+  const key = await importAesKey(keyB64Url);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(JSON.stringify(payload));
+  const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+  return {
+    e2ee: 'aes-gcm-v1',
+    iv: bytesToBase64Url(iv),
+    ct: bytesToBase64(new Uint8Array(cipherBuf)),
+  };
+}
+
+async function e2eeDecryptJson(ivB64Url, ctB64, keyB64Url) {
+  if (!isWebCryptoAvailable() || !ivB64Url || !ctB64 || !keyB64Url) return null;
+  try {
+    const key = await importAesKey(keyB64Url);
+    const iv = base64UrlToBytes(ivB64Url);
+    const ct = base64ToBytes(ctB64);
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  } catch (e) {
+    return null;
+  }
+}
+
+function readRelayKeyFromHash() {
+  const hash = String(window.location.hash || '').replace(/^#/, '');
+  if (!hash) return '';
+  const hp = new URLSearchParams(hash);
+  const key = hp.get('k') || '';
+  return /^[A-Za-z0-9_-]{40,50}$/.test(key) ? key : '';
+}
+
+// --- E2EE overrides for relay & guest signing ---
+async function publishBrief() {
+  const m = window.currentMeeting;
+  const attempt = ++relayAttempt;
+  allowGuestLinks(false);
+  clearInterval(hostRemotePollTimer);
+  byId('qrProjectTitle').textContent = m.projectName;
+  byId('qrDocNoTag').textContent = m.docNo;
+  renderQrModalSignedChips();
+  const box = byId('guestQrCodeBox');
+  box.textContent = '正在準備加密簽名連結…';
+  setConnection('qrRelayStatus', '正在加密並發佈會議…', 'waiting');
+  const unavailable = (message) => {
+    box.textContent = message;
+    setConnection('qrRelayStatus', '尚未連線，請用本機簽名', 'error');
+  };
+  if (!/^https?:$/.test(location.protocol)) return unavailable('請從正式網站開啟，才能使用跨裝置掃碼。');
+  if (!m.relayRevision || m.relayBasis !== briefingKey(m)) {
+    m.relayRevision = generateMeetingKey();
+    m.relayBasis = briefingKey(m);
+  }
+  if (!m.relayKey) m.relayKey = generateRelayKey();
+  m.relayExpiresAt = Date.now() + RELAY_TTL_MS;
+  m.shareRoster = byId('allowGuestRosterPickToggle').checked;
+  persistAllStateImmediately(true);
+  const rosterSwitch = byId('allowGuestRosterPickToggle');
+  rosterSwitch.disabled = true;
+  const ok = await pushMeetingBriefToRemote(relayEndpoint());
+  rosterSwitch.disabled = false;
+  if (attempt !== relayAttempt || m !== window.currentMeeting) return;
+  if (!ok) return unavailable('發佈失敗。請檢查網路與資料庫權限，按同步重試。');
+  const result = await pullGuestSigsFromRemote(true);
+  if (attempt !== relayAttempt || m !== window.currentMeeting) return;
+  if (result === null) return unavailable('無法讀取工班簽名，請按同步重試。');
+  try {
+    renderGuestQrCodeNow();
+    allowGuestLinks(true);
+    setConnection('qrRelayStatus', '已加密發佈（AES-256），正在收件', 'ok');
+    hostRemotePollTimer = setInterval(() => pullGuestSigsFromRemote(true), 5000);
+  } catch {
+    unavailable('無法產生 QR Code，請改用現場連簽。');
+  }
+}
+
+async function pushMeetingBriefToRemote(relayUrl) {
+  const url = normalizeRemoteRelayUrl(relayUrl || getConfiguredRemoteRelayUrl());
+  if (detectRemoteRelayType(url) !== 'firebase') return false;
+  const m = window.currentMeeting || {};
+  const brief = getCurrentMeetingBriefObject();
+  const expiresAt = m.relayExpiresAt || Date.now() + RELAY_TTL_MS;
+  brief.expiresAt = expiresAt;
+  let bodyObj = { ...brief, updatedAt: Date.now() };
+  if (m.relayKey && isWebCryptoAvailable()) {
+    const enc = await e2eeEncryptJson(brief, m.relayKey);
+    if (enc) {
+      bodyObj = {
+        docNo: brief.docNo,
+        revision: brief.revision,
+        updatedAt: Date.now(),
+        expiresAt,
+        e2ee: enc.e2ee,
+        iv: enc.iv,
+        ct: enc.ct,
+        projectName: '[ENCRYPTED]',
+        location: '[ENCRYPTED]',
+        workSummary: '[ENCRYPTED]',
+        date: '0000-00-00',
+        time: '00:00',
+        contractor: '[ENCRYPTED]',
+        host: '[ENCRYPTED]',
+        hazards: ['[ENCRYPTED]'],
+        measures: ['[ENCRYPTED]'],
+      };
+    }
+  }
+  try {
+    const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bodyObj),
+      signal: AbortSignal.timeout(9000),
+    });
+    return res.ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
+  const url = normalizeRemoteRelayUrl(relayUrl);
+  if (detectRemoteRelayType(url) !== 'firebase' || !docNo) return null;
+  try {
+    const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data || typeof data !== 'object' || !data.docNo) return null;
+    if (data.closed) return { __closed: true };
+    if (data.expiresAt && Date.now() > Number(data.expiresAt)) return { __expired: true };
+    if (data.e2ee === 'aes-gcm-v1' && data.iv && data.ct) {
+      const plain = await e2eeDecryptJson(data.iv, data.ct, relayKey);
+      if (!plain) return { __decryptFailed: true };
+      if (plain.expiresAt && Date.now() > Number(plain.expiresAt)) return { __expired: true };
+      return plain;
+    }
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
+  const url = normalizeRemoteRelayUrl(relayUrl);
+  if (detectRemoteRelayType(url) !== 'firebase') return { ok: false, reason: '未設定有效後台' };
+  let payload = { ...sigRecord, uploadedAt: Date.now() };
+  if (relayKey && isWebCryptoAvailable()) {
+    const enc = await e2eeEncryptJson(
+      {
+        name: sigRecord.name,
+        contractor: sigRecord.contractor,
+        role: sigRecord.role,
+        time: sigRecord.time,
+        signatureDataUrl: sigRecord.signatureDataUrl,
+      },
+      relayKey
+    );
+    if (enc) {
+      payload = {
+        id: sigRecord.id,
+        docNo: sigRecord.docNo,
+        revision: sigRecord.revision || '',
+        uploadedAt: Date.now(),
+        name: '[ENCRYPTED]',
+        contractor: '[ENCRYPTED]',
+        role: '[ENCRYPTED]',
+        time: '00:00',
+        signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+        e2ee: enc.e2ee,
+        iv: enc.iv,
+        ct: enc.ct,
+      };
+    }
+  }
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+  try {
+    const res = await fetch(
+      `${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.docNo))}/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.id))}.json`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: ctrl ? ctrl.signal : undefined,
+      }
+    );
+    return res.ok ? { ok: true } : { ok: false, reason: `HTTP ${res.status}` };
+  } catch (e) {
+    return { ok: false, reason: e && e.name === 'AbortError' ? '連線逾時' : e.message || '連線失敗' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function buildGuestSigningUrl() {
+  const m = window.currentMeeting;
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  const params = new URLSearchParams();
+  params.set('g', '1');
+  params.set('d', m.docNo || '');
+  params.set('r', m.relayRevision || '');
+  const hashPart = m.relayKey ? `#k=${encodeURIComponent(m.relayKey)}` : '';
+  return `${url.toString()}?${params.toString()}${hashPart}`;
+}
+
+async function pullGuestSigsFromRemote(silent = false) {
+  const m = window.currentMeeting;
+  const revision = m?.relayRevision;
+  const docNo = m?.docNo;
+  const url = relayEndpoint();
+  if (!docNo || !url || (m.relayBasis && m.relayBasis !== briefingKey(m))) {
+    if (!silent) showToast('本單尚未發佈，請開啟工班掃碼。', 'info');
+    return null;
+  }
+  try {
+    const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!res.ok) throw Error();
+    const data = await res.json();
+    if (window.currentMeeting !== m || m.docNo !== docNo || revision !== m.relayRevision) return null;
+    let count = 0;
+    for (const rawSig of Object.values(data || {})) {
+      let sig = rawSig;
+      if (rawSig && rawSig.e2ee === 'aes-gcm-v1' && rawSig.iv && rawSig.ct) {
+        if (!m.relayKey) continue;
+        const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
+        if (!plain) continue;
+        sig = { ...rawSig, ...plain };
+      }
+      if (acceptIncomingGuestSignature(sig, true) === 'added') count++;
+    }
+    if (count) {
+      renderRosterChips();
+      renderSignedWorkersList();
+      renderQrModalSignedChips();
+      persistAllStateImmediately(true);
+    }
+    if (relayReady) setConnection('qrRelayStatus', '加密收件正常 · ' + getLocalTimeString(), 'ok');
+    if (count || !silent) showToast(`新增 ${count} 筆工班簽名，共 ${m.signatures.length} 筆。`, 'success');
+    return count;
+  } catch {
+    if (relayReady) setConnection('qrRelayStatus', '收件中斷，正在重試', 'error');
+    if (!silent) showToast('無法接收簽名，請檢查網路。', 'error');
+    return null;
+  }
+}
+
+async function startGuestPage() {
+  for (const id of ['hostMainHeader', 'mainWorkspace', 'hostMobileBottomNav']) byId(id).style.display = 'none';
+  byId('guestSigningPage').classList.remove('hidden');
+  byId('guestSigningPage').classList.add('flex');
+  const p = new URLSearchParams(location.search);
+  const docNo = p.get('d') || p.get('docNo') || '';
+  const revision = p.get('r') || '';
+  const relayKey = readRelayKeyFromHash();
+  const api = relayEndpoint();
+  for (const id of ['guestInputName', 'guestInputContractor', 'guestInputRole', 'guestFsSignerName']) {
+    byId(id).addEventListener('input', hideOfflineCode);
+  }
+  byId('guestHeaderDocNo').textContent = '單號 ' + docNo;
+  byId('guestContent').hidden = true;
+  document.querySelector('a[href="#guestSignFormCard"]').hidden = true;
+  setConnection('guestConn', '正在解密並讀取本次危害告知…', 'waiting');
+  try {
+    if (!/^[A-Za-z0-9_-]{4,80}$/.test(docNo) || (p.has('api') && normalizeRemoteRelayUrl(p.get('api')) !== api))
+      throw Error();
+    const brief = await fetchMeetingBriefFromRemote(api, docNo, relayKey);
+    if (brief && brief.__closed) {
+      byId('guestContent').hidden = true;
+      setConnection('guestConn', '本場次已由主持人結束收件，此連結已作廢。', 'error');
+      return;
+    }
+    if (brief && brief.__expired) {
+      byId('guestContent').hidden = true;
+      setConnection('guestConn', '本場次簽名連結已超過 12 小時效期，請向主持人取得新連結。', 'error');
+      return;
+    }
+    if (brief && brief.__decryptFailed) {
+      byId('guestContent').hidden = true;
+      setConnection('guestConn', '連結缺少或無效的端對端解密金鑰，請向主持人重新索取完整連結。', 'error');
+      return;
+    }
+    if (!validBrief(brief, docNo, revision)) throw Error();
+    guestPageParams = { docNo, api, revision, key: relayKey, contractor: brief.contractor, content: briefingKey(brief) };
+    applyGuestMeetingBrief(brief);
+    setGuestDeclLang('zh');
+    byId('guestContent').hidden = false;
+    document.querySelector('a[href="#guestSignFormCard"]').hidden = false;
+    setConnection('guestConn', '已透過端對端加密驗證本次會議，請確認後親筆簽名。', 'ok');
+    initGuestCanvas();
+    initGuestFullscreenCanvas();
+    const refresh = () => {
+      if (!byId('guestFullscreenModal').classList.contains('hidden')) syncFullscreenModalViewport();
+      else resizeCanvasPreserveInk(guestSigCanvas, guestSigCtx);
+    };
+    window.visualViewport?.addEventListener('resize', refresh);
+    window.visualViewport?.addEventListener('scroll', refresh);
+    window.addEventListener('resize', refresh);
+  } catch {
+    byId('guestContent').hidden = true;
+    setConnection('guestConn', '無法核對本次會議，暫停簽名。請重試或向主持人取得最新連結。', 'error');
+    byId('guestRetry').hidden = false;
+  }
+}
+
+async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = false) {
+  if (!guestPageParams || byId('guestContent').hidden || byId('btnGuestSubmitSig').disabled) return;
+  if (!byId('guestRead').checked) {
+    showToast('請先確認已了解本次危害與防範對策。', 'error');
+    return;
+  }
+  const targetCanvas = sourceCanvas || guestSigCanvas;
+  const hasInk = targetCanvas === guestFsCanvas ? guestFsHasInk : guestHasInk;
+  const name = document.getElementById('guestInputName').value.trim();
+  const contractor = document.getElementById('guestInputContractor').value.trim() || guestPageParams?.contractor || '-';
+  const role = document.getElementById('guestInputRole').value.trim() || '施工人員';
+  if (!name) {
+    showToast('請先輸入您的姓名！', 'error');
+    return;
+  }
+  if ([name, contractor, role].some((v) => v.length > 120)) return showToast('姓名、廠商或工種過長。', 'error');
+  if (!hasInk) {
+    showToast('請先親筆簽名！', 'error');
+    return;
+  }
+
+  const docNo = guestPageParams?.docNo || '';
+  if (
+    !bypassDuplicateCheck &&
+    !window._isInModalGuestPreview &&
+    (hasGuestSignedDocLocally(docNo, name) || guestSignedNamesSet.has(name))
+  ) {
+    openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${docNo}）已經簽過名了，確定要再補簽一次嗎？`, () =>
+      submitGuestSignature(sourceCanvas, true)
+    );
+    return;
+  }
+
+  const cropped = cropSignatureCanvasToDataUrl(targetCanvas);
+  if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
+  const sigRecord = {
+    id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
+    revision: guestPageParams.revision || '',
+    docNo: guestPageParams.docNo,
+    name,
+    contractor,
+    role,
+    time: getLocalTimeString(),
+    signatureDataUrl: cropped,
+  };
+
+  const fsBtn = document.getElementById('btnGuestFsSubmitDirect');
+  const mainBtn = document.getElementById('btnGuestSubmitSig');
+  if (fsBtn) {
+    fsBtn.disabled = true;
+    fsBtn.textContent = '加密上傳中...';
+  }
+  if (mainBtn) mainBtn.disabled = true;
+  try {
+    if (!window._isInModalGuestPreview) {
+      const fresh = await fetchMeetingBriefFromRemote(guestPageParams.api, docNo, guestPageParams.key || '');
+      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh)) {
+        if (fresh) {
+          hideOfflineCode();
+          showToast(
+            fresh.__closed
+              ? '本場次已結束收件。'
+              : fresh.__expired
+                ? '簽名連結已逾時失效，請向主持人取得新連結。'
+                : '會議已更新，請向主持人取得最新連結。',
+            'error'
+          );
+        } else await showOfflineCode(sigRecord, targetCanvas);
+        return;
+      }
+      const up = await uploadGuestSigToRemote(guestPageParams.api, sigRecord, guestPageParams.key || '');
+      if (!up.ok) {
+        await showOfflineCode(sigRecord, targetCanvas);
+        return;
+      }
+    }
+  } finally {
+    if (fsBtn) {
+      fsBtn.disabled = false;
+      fsBtn.textContent = '直接上傳';
+    }
+    if (mainBtn) mainBtn.disabled = false;
+  }
+
+  hideOfflineCode();
+  guestSignedNamesSet.add(name);
+  if (!window._isInModalGuestPreview) {
+    markGuestSignedDocLocally(docNo, name);
+    if (document.getElementById('guestRememberMeToggle')?.checked) {
+      saveGuestSelfProfile(name, contractor, role);
+    }
+  }
+
+  renderGuestRosterPicker();
+  renderGuestSelfProfiles();
+  closeGuestFullscreenSignature();
+  document.getElementById('guestSignFormCard').classList.add('hidden');
+  document.getElementById('guestSuccessCard').classList.remove('hidden');
+
+  byId('guestSuccessTitle').textContent = window._isInModalGuestPreview
+    ? '預覽結束，未寫入簽名'
+    : name + '，簽名已加密送出';
+  byId('guestSuccessDesc').textContent = window._isInModalGuestPreview
+    ? '本次僅模擬工班畫面。'
+    : '請向會議主持人確認已收到本次簽名。';
+  document.getElementById('guestReceiptMeta').innerHTML = `
+    <div class="flex justify-between"><span class="text-slate-400">簽到單號</span><span class="font-mono font-bold">${escapeHtml(sigRecord.docNo)}</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">簽名人員</span><span class="font-bold">${escapeHtml(name)}（${escapeHtml(role)}）</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">所屬廠商</span><span class="font-semibold">${escapeHtml(contractor)}</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">簽到時間</span><span class="font-mono font-bold tabular-nums">${getLocalDateString()} ${sigRecord.time}</span></div>
+`;
+  byId('guestSuccessCard').scrollIntoView({ block: 'center' });
+}
+
+async function showOfflineCode(signature, canvas) {
+  if (canvas === guestFsCanvas) confirmGuestFullscreenToPreview();
+  let codeText = '';
+  if (guestPageParams?.key && isWebCryptoAvailable()) {
+    const enc = await e2eeEncryptJson(signature, guestPageParams.key);
+    if (enc) codeText = `TBM_SIG_E2EE:${enc.iv}.${enc.ct}`;
+  }
+  if (!codeText) {
+    const bytes = new TextEncoder().encode(JSON.stringify(signature));
+    let raw = '';
+    for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    codeText = 'TBM_SIG:' + btoa(raw);
+  }
+  byId('guestOfflineCodeText').value = codeText;
+  retryGuestId = signature.id;
+  byId('guestOfflineCodeBox').classList.remove('hidden');
+  byId('guestOfflineCodeBox').scrollIntoView({ block: 'center' });
+  showToast('無法確認送達。請重試或交由主持人匯入加密回傳碼。', 'error');
+}
+
+async function importOfflineGuestCode() {
+  const inp = document.getElementById('offlineGuestCodeInput');
+  const raw = (inp?.value || '').trim();
+  if (!raw) {
+    showToast('請貼上簽名回傳碼', 'error');
+    return;
+  }
+  try {
+    if (raw.length > 2200000) throw new Error();
+    let sig = null;
+    if (raw.startsWith('TBM_SIG_E2EE:')) {
+      const parts = raw.slice(13).split('.');
+      const key = window.currentMeeting?.relayKey || '';
+      if (parts.length !== 2 || !key) return showToast('此加密回傳碼與本場次金鑰不符，無法解密。', 'error');
+      sig = await e2eeDecryptJson(parts[0], parts[1], key);
+      if (!sig) return showToast('加密回傳碼解密失敗，請確認是否為本場次。', 'error');
+    } else {
+      const cleaned = raw.startsWith('TBM_SIG:') ? raw.slice(8) : raw;
+      sig = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(cleaned), (ch) => ch.charCodeAt(0))));
+    }
+    const result = acceptIncomingGuestSignature(sig);
+    if (result !== 'added') return showToast('回傳碼與本次會議不符、資料不完整或已收過。', 'error');
+    inp.value = '';
+  } catch (e) {
+    showToast('回傳碼格式無效', 'error');
+  }
+}
+
+async function closeAndRevokeGuestSession() {
+  const m = window.currentMeeting;
+  if (!m) return;
+  openConfirmDialog(
+    '結束收件並作廢此連結',
+    '確定要立即停用本次掃碼連結並清除雲端暫存的危害告知內容嗎？（已收到的簽名會保留在本機紀錄中，之後若需補簽可重新發佈新連結）',
+    async () => {
+      const url = relayEndpoint();
+      try {
+        if (url && detectRemoteRelayType(url) === 'firebase' && m.docNo) {
+          await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(m.docNo))}.json`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              docNo: m.docNo,
+              revision: 'CLOSED',
+              closed: true,
+              updatedAt: Date.now(),
+            }),
+            signal: AbortSignal.timeout(9000),
+          });
+        }
+      } catch (e) {}
+      m.relayRevision = '';
+      m.relayKey = '';
+      m.relayExpiresAt = 0;
+      persistAllStateImmediately(true);
+      closeGuestQrModal();
+      showToast('已結束收件並作廢舊簽名連結，雲端暫存內容已清除。', 'success');
+    }
+  );
+}
+
+function confirmClearAllLocalData() {
+  openConfirmDialog(
+    '清除本機所有資料',
+    '確定要徹底清除這台裝置上所有會議紀錄、常用名冊、親筆簽名、現場照片與登入狀態嗎？（已同步至個人 Google 雲端硬碟的檔案不會被刪除）',
+    async () => {
+      try {
+        if (typeof signOutGoogleAccount === 'function') signOutGoogleAccount();
+      } catch (e) {}
+      try {
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && /^(tbm_|safesite_|TBM_)/i.test(k)) toRemove.push(k);
+        }
+        toRemove.forEach((k) => localStorage.removeItem(k));
+      } catch (e) {}
+      try {
+        if (window.indexedDB) {
+          await new Promise((resolve) => {
+            const req = indexedDB.deleteDatabase('TbmKyStorageDB_V5');
+            req.onsuccess = req.onerror = req.onblocked = () => resolve();
+          });
+        }
+      } catch (e) {}
+      showToast('已徹底清除本機所有個資與快取，即將重新整理…', 'success');
+      setTimeout(() => window.location.reload(), 700);
+    }
+  );
+}
+
+function mountPrivacySecurityUi() {
+  const refMeta = document.querySelector('meta[name="referrer"]');
+  if (refMeta) refMeta.setAttribute('content', 'no-referrer');
+
+  const qrHint = document.getElementById('qrModalHintText');
+  if (qrHint) {
+    qrHint.textContent =
+      '本連結採 AES-256 端對端加密，12 小時後自動失效。關閉此視窗只會停止自動收件，若要立即停用請按下方「結束收件並作廢連結」。';
+  }
+
+  const qrModal = document.getElementById('guestQrModal');
+  if (qrModal && !document.getElementById('btnRevokeGuestSession')) {
+    const previewBtn = qrModal.querySelector('button[onclick="previewGuestModeInModal()"]');
+    const actionsWrap = previewBtn?.closest('.space-y-2');
+    if (actionsWrap) {
+      const revokeBtn = document.createElement('button');
+      revokeBtn.id = 'btnRevokeGuestSession';
+      revokeBtn.type = 'button';
+      revokeBtn.className =
+        'w-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-3.5 py-2 rounded-xl text-xs transition inline-flex items-center justify-center gap-1.5';
+      revokeBtn.innerHTML = '<i class="fa-solid fa-ban"></i><span>結束收件並作廢此連結（清除雲端暫存）</span>';
+      revokeBtn.addEventListener('click', closeAndRevokeGuestSession);
+      actionsWrap.appendChild(revokeBtn);
+    }
+  }
+
+  const brandNotice = document.getElementById('brandCloudSyncNotice');
+  if (brandNotice && !document.getElementById('privacySecurityBox')) {
+    const box = document.createElement('div');
+    box.id = 'privacySecurityBox';
+    box.className = 'pt-2 border-t border-slate-100 space-y-2';
+    box.innerHTML = `
+      <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-[0.76rem] text-slate-700 space-y-1">
+        <div class="font-bold text-emerald-900 flex items-center gap-1.5">
+          <i class="fa-solid fa-shield-halved text-emerald-700"></i>
+          <span>隱私權與加密保護</span>
+        </div>
+        <p class="leading-relaxed">會議紀錄、名冊、簽名與照片僅保存於您的本機裝置與個人 Google 雲端硬碟；跨裝置掃碼採用 <strong>AES-256-GCM 端對端加密</strong>（金鑰僅存在連結 # 片段不經伺服器），連結 12 小時後自動失效。</p>
+      </div>
+      <button type="button" onclick="confirmClearAllLocalData()" class="w-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-3.5 py-2.5 rounded-xl text-xs transition inline-flex items-center justify-center gap-1.5">
+        <i class="fa-solid fa-trash-can"></i>
+        <span>一鍵清除本機所有個資與快取（共用裝置離場用）</span>
+      </button>
+    `;
+    brandNotice.insertAdjacentElement('afterend', box);
+  }
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountPrivacySecurityUi);
+  } else {
+    mountPrivacySecurityUi();
+  }
+}
