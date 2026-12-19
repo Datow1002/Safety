@@ -9336,151 +9336,326 @@ function submitFullscreenSignature(more) {
   submitLocalSignature(true, more);
 }
 
-// Use the same measured, unscaled pages in preview, print, PDF and PNG.
-function reportHeader(m, brand, ready) {
-  const logo = imageSource(brand.logoDataUrl);
-  return `<header class="report-head">
-        <div>${logo ? `<img src="${logo}" alt="">` : ''}<b>${escapeHtml(brand.name)}</b></div>
-        <div><strong>危害告知與工具箱會議紀錄表</strong><small>${escapeHtml(brand.subtitle)}</small></div>
-        <div>${ready ? '會議紀錄' : '<b class="draft-mark">草稿 · 資料未齊</b>'}<small>${escapeHtml(m.docNo)}</small></div>
-    </header>`;
+// ISO-45001 compact single-page A4 report layout with automatic density scaling and multi-page signature overflow.
+function buildSignatureTableRowsHtml(sliceSigs, startIdx, minRows, sigRowHeight) {
+  const totalRowsNeeded = Math.max(minRows, Math.ceil(sliceSigs.length / 2));
+  let rowsHtml = '';
+  for (let r = 0; r < totalRowsNeeded; r++) {
+    const left = sliceSigs[r * 2];
+    const right = sliceSigs[r * 2 + 1];
+    const renderHalf = (seqNo, item) => {
+      const sigImg = item ? imageSource(item.signatureDataUrl) : '';
+      return `
+        <td style="text-align:center; font-weight:700; font-size:10px; height:${sigRowHeight}px;">${seqNo}</td>
+        <td style="text-align:center; font-size:9.5px; line-height:1.35;">${item ? escapeHtml(item.contractor || '') : ''}</td>
+        <td style="text-align:center; font-weight:700; font-size:10.5px; line-height:1.35;">${item ? escapeHtml(item.name || '') : ''}</td>
+        <td style="text-align:center; padding:2px 4px;">
+          ${sigImg ? `<img src="${sigImg}" alt="" style="max-height:${sigRowHeight - 6}px; max-width:96%; object-fit:contain; display:inline-block; vertical-align:middle;">` : ''}
+        </td>
+        <td style="text-align:center; font-size:9.5px; font-family:monospace;">${item ? escapeHtml(item.time || '') : ''}</td>
+      `;
+    };
+    rowsHtml += `<tr>${renderHalf(startIdx + r * 2 + 1, left)}${renderHalf(startIdx + r * 2 + 2, right)}</tr>`;
+  }
+  return rowsHtml;
+}
+
+function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages) {
+  const m = window.currentMeeting;
+  const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+  const audit = meetingAudit(m);
+  const hazards = m.hazards || [];
+  const measures = m.measures || [];
+  const ppes = m.ppe || [];
+  const photos = m.photos || [];
+
+  const totalRowsNeeded = Math.max(4, Math.ceil(page1Sigs.length / 2));
+  const sigRowHeight = totalRowsNeeded <= 4 ? 46 : totalRowsNeeded <= 6 ? 38 : totalRowsNeeded <= 8 ? 32 : 27;
+  const sigRowsHtml = buildSignatureTableRowsHtml(page1Sigs, 0, 4, sigRowHeight);
+
+  const ppeHtml =
+    ppes.length > 0
+      ? ppes.map((p) => `<span style="display:inline-block; margin-right:10px; white-space:nowrap;">■ ${escapeHtml(p)}</span>`).join('')
+      : '<span style="color:#64748b;">無特別指定</span>';
+
+  const preCheckHtml = DEFAULT_PRE_CHECKS.map((c) => {
+    const state = checkValue(m, c);
+    const mark = state === 'ok' ? '■' : state === 'na' ? '－' : '□';
+    const suffix = state === 'na' ? '（不適用）' : '';
+    return `<span style="display:inline-block; margin-right:12px; white-space:nowrap;">${mark} ${escapeHtml(c)}${suffix}</span>`;
+  }).join('');
+
+  const validPhotos = photos.map((src) => imageSource(src)).filter(Boolean);
+  const photosHtml =
+    validPhotos.length > 0
+      ? `<div class="report-photos" style="display:flex; gap:8px; align-items:center; justify-content:flex-start;">${validPhotos
+          .map((src) => `<img src="${src}" alt="" style="height:66px; width:108px; object-fit:cover; border:1px solid #64748b; border-radius:3px;">`)
+          .join('')}</div>`
+      : '<div style="font-size:10px; color:#64748b;">現場勤前教育檢點確認完畢（無附照片）</div>';
+
+  const logoSrc = imageSource(bp.logoDataUrl);
+  const isoLogoCell = logoSrc
+    ? `<img src="${logoSrc}" alt="" style="max-height:46px; max-width:104px; object-fit:contain; display:block; margin:0 auto;">`
+    : `<div style="font-size:12px; font-weight:900; color:#0f172a; letter-spacing:0.5px; line-height:1.2;">${escapeHtml(bp.name || 'SafeSite TBM')}</div><div style="font-size:8.5px; color:#64748b; margin-top:2px; font-weight:700;">OSH MANAGEMENT</div>`;
+
+  const isoCompanyLine =
+    bp.name && bp.name !== DEFAULT_BRAND_PROFILE.name
+      ? `<div style="font-size:11px; font-weight:800; color:#334155; letter-spacing:0.5px;">${escapeHtml(bp.name)}</div>`
+      : '';
+
+  const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
+
+  const sigHeaderSuffix =
+    totalPages > 1
+      ? `<span style="color:#fbbf24;">實到總人數：共 ${totalSigsCount} 人（本頁 ${page1Sigs.length} 人，續下頁）</span>`
+      : `<span style="color:#fbbf24;">實到簽名人數：共 ${totalSigsCount} 人</span>`;
+
+  return `
+    <div class="report-body" style="display:flex; flex-direction:column; gap:6px; flex:1;">
+      <table class="a4-table" style="border:1.5px solid #0f172a;">
+        <colgroup><col style="width:19%;"><col style="width:53%;"><col style="width:28%;"></colgroup>
+        <tr>
+          <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 6px; background:#ffffff;">${isoLogoCell}</td>
+          <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 8px; background:#ffffff;">
+            ${isoCompanyLine}
+            <div style="font-size:17px; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
+          </td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
+        </tr>
+        <tr>
+          <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(m.docNo)}</span></td>
+        </tr>
+        <tr>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ 1 / ${totalPages}</span>${draftBadge}</td>
+        </tr>
+      </table>
+
+      <table class="a4-table" style="font-size:10.5px;">
+        <colgroup><col style="width:12%;"><col style="width:28%;"><col style="width:11%;"><col style="width:21%;"><col style="width:11%;"><col style="width:17%;"></colgroup>
+        <tr>
+          <th>工程名稱</th>
+          <td colspan="3" style="font-weight:700;">${escapeHtml(m.projectName || '（未填寫工程名稱）')}</td>
+          <th>會議時間</th>
+          <td style="text-align:center; font-family:monospace;">${escapeHtml(m.date)} ${escapeHtml(m.time)}</td>
+        </tr>
+        <tr>
+          <th>作業地點</th><td>${escapeHtml(m.location || '-')}</td>
+          <th>承攬廠商</th><td style="font-weight:700;">${escapeHtml(m.contractor || '-')}</td>
+          <th>天氣狀況</th><td style="text-align:center;">${escapeHtml(m.weather || '晴天')}${m.weatherTemp !== undefined && m.weatherTemp !== null && m.weatherTemp !== '' ? ` (${escapeHtml(m.weatherTemp)}°C)` : ''}</td>
+        </tr>
+        <tr>
+          <th>作業摘要</th><td colspan="3" style="font-size:10px;">${escapeHtml(m.workSummary || '-')}</td>
+          <th>主持人</th><td style="text-align:center; font-weight:700;">${escapeHtml(m.host || '-')}</td>
+        </tr>
+      </table>
+
+      <table class="a4-table" style="font-size:10px;">
+        <colgroup><col style="width:48%;"><col style="width:52%;"></colgroup>
+        <tr>
+          <th style="background-color:#fff1f2; color:#9f1239; text-align:left; padding-left:8px;">【一、潛在危害因素告知】（共 ${hazards.length} 項）</th>
+          <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策】（共 ${measures.length} 項）</th>
+        </tr>
+        <tr>
+          <td style="vertical-align:top; padding:6px 8px 8px 8px;">
+            <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
+              ${hazards.length > 0 ? hazards.map((h, i) => `<div style="margin-bottom:2px;"><strong>${i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+            </div>
+          </td>
+          <td style="vertical-align:top; padding:6px 8px 8px 8px;">
+            <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
+              ${measures.length > 0 ? measures.map((ms, i) => `<div style="margin-bottom:2px;"><strong>${i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+            </div>
+          </td>
+        </tr>
+      </table>
+
+      <table class="a4-table" style="font-size:10px;">
+        <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
+        <tr><th>應穿戴防護具</th><td style="font-weight:700;">${ppeHtml}</td></tr>
+        <tr><th>勤前教育檢點</th><td style="font-weight:700;">${preCheckHtml}</td></tr>
+        <tr><th>現場特殊叮嚀</th><td>${escapeHtml(m.notes || '請全員確實遵守工地安全規定，注意自身與他人安全。')}</td></tr>
+      </table>
+
+      <table class="a4-table report-signatures" style="font-size:10px;">
+        <colgroup>
+          <col style="width:4.5%;"><col style="width:14.5%;"><col style="width:10.5%;"><col style="width:14%;"><col style="width:6.5%;">
+          <col style="width:4.5%;"><col style="width:14.5%;"><col style="width:10.5%;"><col style="width:14%;"><col style="width:6.5%;">
+        </colgroup>
+        <tr>
+          <th colspan="10" style="background-color:#0f172a; color:#ffffff; text-align:left; padding:5px 8px 7px 8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span>【三、受告知作業人員親筆簽名確認】本人已清楚了解上述危害與防範對策並承諾確實遵守</span>
+              ${sigHeaderSuffix}
+            </div>
+          </th>
+        </tr>
+        <tr>
+          <th>序</th><th>所屬廠商</th><th>姓名</th><th>親筆簽名</th><th>時間</th>
+          <th>序</th><th>所屬廠商</th><th>姓名</th><th>親筆簽名</th><th>時間</th>
+        </tr>
+        ${sigRowsHtml}
+      </table>
+    </div>
+
+    ${
+      validPhotos.length > 0
+        ? `
+    <table class="a4-table" style="font-size:9.5px; margin-top:6px;">
+      <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
+      <tr>
+        <th>現場佐證照片</th>
+        <td style="padding:4px 8px;">${photosHtml}</td>
+      </tr>
+    </table>`
+        : ''
+    }
+
+    <table class="a4-table" style="font-size:10px; margin-top:6px; border:1.5px solid #0f172a;">
+      <colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup>
+      <tr>
+        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">會議主持人 / 工安人員</th>
+        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">工地主任 / 承攬商覆核</th>
+        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">監造 / 業主核備</th>
+      </tr>
+      <tr>
+        <td style="height:44px; vertical-align:bottom; padding:4px 8px; font-size:9.5px; color:#334155;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+            <span style="font-weight:700; color:#0f172a;">${escapeHtml(m.host || '')}</span>
+            <span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span>
+          </div>
+        </td>
+        <td style="height:44px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+        <td style="height:44px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+      </tr>
+    </table>
+  `;
+}
+
+function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, totalSigsCount) {
+  const m = window.currentMeeting;
+  const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+  const audit = meetingAudit(m);
+  const rows = Math.ceil(sliceSigs.length / 2);
+  const sigRowHeight = rows <= 10 ? 44 : rows <= 14 ? 36 : 32;
+  const sigRowsHtml = buildSignatureTableRowsHtml(sliceSigs, startIdx, rows, sigRowHeight);
+
+  const logoSrc = imageSource(bp.logoDataUrl);
+  const isoLogoCell = logoSrc
+    ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
+    : `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
+
+  const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
+
+  return `
+    <div class="report-body" style="display:flex; flex-direction:column; gap:6px; flex:1;">
+      <table class="a4-table" style="border:1.5px solid #0f172a;">
+        <colgroup><col style="width:18%;"><col style="width:54%;"><col style="width:28%;"></colgroup>
+        <tr>
+          <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 6px; background:#ffffff;">${isoLogoCell}</td>
+          <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 8px; background:#ffffff;">
+            <div style="font-size:15px; font-weight:900; color:#0f172a; letter-spacing:0.8px;">工安危害告知與工具箱會議簽到紀錄表（續頁）</div>
+            <div style="font-size:9.5px; font-weight:600; color:#475569; margin-top:2px;">工程名稱：${escapeHtml(m.projectName || '（未填寫工程名稱）')} ｜ ${escapeHtml(m.date)}</div>
+          </td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
+        </tr>
+        <tr>
+          <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(m.docNo)}</span></td>
+        </tr>
+        <tr>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+        </tr>
+      </table>
+
+      <table class="a4-table report-signatures" style="font-size:10px;">
+        <colgroup>
+          <col style="width:4.5%;"><col style="width:14.5%;"><col style="width:10.5%;"><col style="width:14%;"><col style="width:6.5%;">
+          <col style="width:4.5%;"><col style="width:14.5%;"><col style="width:10.5%;"><col style="width:14%;"><col style="width:6.5%;">
+        </colgroup>
+        <tr>
+          <th colspan="10" style="background-color:#0f172a; color:#ffffff; text-align:left; padding:5px 8px 7px 8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span>【續頁簽名確認】本人已清楚了解第 1 頁所述危害與防範對策並承諾確實遵守</span>
+              <span style="color:#fbbf24;">第 ${startIdx + 1}～${startIdx + sliceSigs.length} 位（全案共 ${totalSigsCount} 人）</span>
+            </div>
+          </th>
+        </tr>
+        <tr>
+          <th>序</th><th>所屬廠商</th><th>姓名</th><th>親筆簽名</th><th>時間</th>
+          <th>序</th><th>所屬廠商</th><th>姓名</th><th>親筆簽名</th><th>時間</th>
+        </tr>
+        ${sigRowsHtml}
+      </table>
+    </div>
+
+    <table class="a4-table" style="font-size:10px; margin-top:6px; border:1.5px solid #0f172a;">
+      <colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup>
+      <tr>
+        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">會議主持人 / 工安人員</th>
+        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">工地主任 / 承攬商覆核</th>
+        <th style="background:#f1f5f9; color:#0f172a; font-size:9.5px; padding:3px 6px;">監造 / 業主核備</th>
+      </tr>
+      <tr>
+        <td style="height:40px; vertical-align:bottom; padding:4px 8px; font-size:9.5px; color:#334155;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+            <span style="font-weight:700; color:#0f172a;">${escapeHtml(m.host || '')}</span>
+            <span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span>
+          </div>
+        </td>
+        <td style="height:40px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+        <td style="height:40px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+      </tr>
+    </table>
+  `;
+}
+
+function measurePage1FitsSingleA4(page1Sigs, densityClass) {
+  const probeStage = document.createElement('div');
+  probeStage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; visibility:hidden; pointer-events:none;';
+  const sheet = document.createElement('div');
+  sheet.className = `a4-paper ${densityClass}`;
+  sheet.style.height = 'auto';
+  sheet.style.maxHeight = 'none';
+  sheet.style.minHeight = '0';
+  sheet.innerHTML = buildA4Page1Html(page1Sigs, page1Sigs.length, 1);
+  probeStage.appendChild(sheet);
+  document.body.appendChild(probeStage);
+  const fits = sheet.scrollHeight <= 1120;
+  document.body.removeChild(probeStage);
+  return fits;
 }
 
 function buildA4PagesPlan() {
   const m = window.currentMeeting;
-  const audit = meetingAudit(m);
-  const stage = document.createElement('div');
-  stage.style.cssText = 'position:absolute;left:-10000px;top:0;width:794px;visibility:hidden;pointer-events:none';
-  document.body.appendChild(stage);
-  let sheet, body, heading, section, table, tbody;
-  const pages = [];
-  const header = reportHeader(m, window.brandProfile, audit.ready);
-  function page() {
-    sheet = document.createElement('div');
-    sheet.className = 'a4-paper';
-    sheet.innerHTML = header + '<div class="report-body"></div><footer><span></span><span></span></footer>';
-    stage.appendChild(sheet);
-    pages.push(sheet);
-    body = sheet.querySelector('.report-body');
-    sheet.querySelector('footer span').textContent = [m.date, m.time, m.projectName || '工程名稱未填'].join('　');
-    section = null;
-  }
-  const fits = () => body.scrollHeight <= body.clientHeight;
-  function openTable(head) {
-    section = document.createElement('section');
-    section.innerHTML = head;
-    table = section.querySelector('table');
-    tbody = table.createTBody();
-    body.appendChild(section);
-    heading = head;
-  }
-  function appendRow(html) {
-    const row = document.createElement('tr');
-    row.innerHTML = html;
-    tbody.appendChild(row);
-    if (fits()) return;
-    row.remove();
-    if (!tbody.children.length) section.remove();
-    page();
-    openTable(heading);
-    tbody.appendChild(row);
-    if (!fits()) throw new Error('單列資料超過 A4 高度，請分段填寫。');
-  }
-  function columns(widths) {
-    return '<colgroup>' + widths.map((w) => `<col style="width:${w}%">`).join('') + '</colgroup>';
-  }
-  function chunks(value, length = 126) {
-    const parts = [];
-    // Bound explicit newlines too, so narrow or unusually long entries cannot overflow.
-    const chars = Array.from(
-      String(value || '')
-        .trim()
-        .replace(/\s+/g, ' ')
-    );
-    for (let i = 0; i < chars.length; i += length) parts.push(chars.slice(i, i + length).join(''));
-    return parts;
-  }
-  const text = (v) => escapeHtml(v || '—');
-  try {
-    page();
-    openTable(`<table>${columns([13, 48, 12, 27])}</table>`);
-    for (const [label, left, rightLabel, right] of [
-      ['工程名稱', m.projectName, '會議時間', [m.date, m.time].join(' ')],
-      [
-        '作業地點',
-        m.location,
-        '現場天氣',
-        (m.weather || '') + (m.weatherTemp != null && m.weatherTemp !== '' ? ' ' + m.weatherTemp + '°C' : ''),
-      ],
-      ['承攬廠商', m.contractor, '主持人', m.host],
-      ['作業摘要', m.workSummary, '簽名筆數', m.signatures.length + ' 筆'],
-    ]) {
-      const l = chunks(left),
-        r = chunks(right, 96);
-      for (let i = 0; i < Math.max(1, l.length, r.length); i++)
-        appendRow(
-          `<th>${label}${i ? '（續）' : ''}</th><td>${text(l[i])}</td><th>${rightLabel}</th><td>${text(r[i])}</td>`
-        );
+  const sigs = m.signatures || [];
+  const maxItems = Math.max((m.hazards || []).length, (m.measures || []).length);
+  const densityClass = maxItems >= 15 ? 'density-ultra' : maxItems >= 10 ? 'density-compact' : '';
+
+  let page1Count = sigs.length;
+  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass)) {
+    let candidate = Math.min(sigs.length - 2, 16);
+    if (candidate % 2 !== 0) candidate -= 1;
+    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass)) {
+      candidate -= 2;
     }
-    openTable(
-      `<table class="report-risks">${columns([50, 50])}<thead><tr><th>一、潛在危害（${m.hazards.length} 項）</th><th>二、防範對策（${m.measures.length} 項）</th></tr></thead></table>`
-    );
-    function numbered(list) {
-      return list.length
-        ? list.flatMap((v, i) => chunks(v).map((part, k) => (k ? '（續）' : i + 1 + '. ') + part))
-        : ['未填寫'];
-    }
-    const risks = numbered(m.hazards),
-      controls = numbered(m.measures);
-    for (let i = 0; i < Math.max(risks.length, controls.length); i++) {
-      appendRow(
-        `<td class="report-note">${escapeHtml(risks[i])}</td><td class="report-note">${escapeHtml(controls[i])}</td>`
-      );
-    }
-    openTable(`<table>${columns([16, 84])}</table>`);
-    const checks = DEFAULT_PRE_CHECKS.map(
-      (item) => `${item}〔${{ ok: '已確認', na: '不適用' }[checkValue(m, item)] || '待確認'}〕`
-    ).join('　');
-    for (const [label, value] of [
-      ['個人防護具', m.ppe.join('、')],
-      ['勤前檢點', checks],
-      ['現場叮嚀', m.notes],
-    ]) {
-      chunks(value || '—', 240).forEach((part, i) =>
-        appendRow(`<th>${label}${i ? '（續）' : ''}</th><td>${text(part)}</td>`)
-      );
-    }
-    if (m.photos.length) {
-      for (let i = 0; i < m.photos.length; i += 2)
-        appendRow(
-          `<th>現場照片</th><td><div class="report-photos">${m.photos
-            .slice(i, i + 2)
-            .map((src) => (imageSource(src) ? `<img src="${imageSource(src)}" alt="">` : '照片格式錯誤'))
-            .join('')}</div></td>`
-        );
-    }
-    const labels = '<th>序</th><th>廠商／工種</th><th>姓名</th><th>親筆簽名</th><th>時間</th>';
-    openTable(`<table class="report-signatures">${columns([4, 16, 10, 14, 6, 4, 16, 10, 14, 6])}
-            <thead><tr><th colspan="10">三、本人已了解本次作業危害及防範對策，並承諾遵守　（共 ${m.signatures.length} 筆簽名）</th></tr>
-            <tr>${labels + labels}</tr></thead></table>`);
-    const half = (i) => {
-      const s = m.signatures[i];
-      if (!s) return '<td></td>'.repeat(5);
-      const img = imageSource(s.signatureDataUrl);
-      return `<td>${i + 1}</td><td>${text(s.contractor)}<small>${text(s.role)}</small></td><td>${text(s.name)}</td><td>${img ? `<img alt="" src="${img}">` : '缺少簽名'}</td><td>${text(s.time)}</td>`;
-    };
-    for (let i = 0; i < Math.max(2, m.signatures.length); i += 2) appendRow(half(i) + half(i + 1));
-    openTable(
-      `<table class="report-review">${columns([34, 33, 33])}<thead><tr><th>會議主持人／工安人員</th><th>工地主任／承攬商覆核</th><th>監造／業主核備</th></tr></thead></table>`
-    );
-    appendRow('<td>簽章／日期</td>'.repeat(3));
-    pages.forEach(
-      (p, i) => (p.querySelector('footer span:last-child').textContent = `第 ${i + 1} 頁，共 ${pages.length} 頁`)
-    );
-    return { pagesHtml: pages.map((p) => p.innerHTML), densityClass: '' };
-  } finally {
-    stage.remove();
+    page1Count = Math.max(4, candidate);
   }
+
+  const page1Sigs = sigs.slice(0, page1Count);
+  const overflowSigs = sigs.slice(page1Count);
+  const chunks = [];
+  const PER_CONT_PAGE = 32;
+  for (let i = 0; i < overflowSigs.length; i += PER_CONT_PAGE) {
+    chunks.push(overflowSigs.slice(i, i + PER_CONT_PAGE));
+  }
+  const totalPages = 1 + chunks.length;
+  const pagesHtml = [buildA4Page1Html(page1Sigs, sigs.length, totalPages)];
+  let runningStart = page1Count;
+  chunks.forEach((chunk, idx) => {
+    pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, idx + 2, totalPages, sigs.length));
+    runningStart += chunk.length;
+  });
+  return { densityClass, pagesHtml };
 }
 
 function mountPrintPages() {
@@ -9502,9 +9677,9 @@ async function forEachReportPage(consume) {
   document.body.appendChild(stage);
   try {
     for (let i = 0; i < plan.pagesHtml.length; i++) {
-      stage.innerHTML = `<div class="a4-paper" style="box-shadow:none">${plan.pagesHtml[i]}</div>`;
+      stage.innerHTML = `<div class="a4-paper ${plan.densityClass}" style="box-shadow:none">${plan.pagesHtml[i]}</div>`;
       const sheet = stage.firstElementChild;
-      await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode()));
+      await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
       const canvas = await html2canvas(sheet, {
         scale: 2,
         backgroundColor: '#fff',
@@ -9540,6 +9715,7 @@ async function generateSinglePagePdfBlob() {
   });
   return pdf.output('blob');
 }
+
 async function downloadSinglePagePdf() {
   const filename = buildExportFilename('pdf');
   showToast('正在產生 A4 PDF…');
@@ -9551,6 +9727,7 @@ async function downloadSinglePagePdf() {
     showToast('PDF 產生失敗，請改用列印。' + e.message, 'error');
   }
 }
+
 async function downloadReportPng() {
   const filename = buildExportFilename('png');
   try {
