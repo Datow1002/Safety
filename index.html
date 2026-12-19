@@ -5924,13 +5924,43 @@ function openTbmIndexedDb() {
   });
 }
 
+function meetingDedupeKey(m) {
+  if (!m || typeof m.docNo !== 'string') return '';
+  const doc = m.docNo.trim();
+  const tailMatch = doc.match(/^TBM-\d{8}-([A-Za-z0-9]+)$/);
+  if (tailMatch && tailMatch[1]) return 'PIN:' + tailMatch[1].toLowerCase();
+  if (m.pin && String(m.pin).trim()) return 'PIN:' + String(m.pin).trim().toLowerCase();
+  return 'DOC:' + doc.toLowerCase();
+}
+
+function dedupeSavedMeetings(list) {
+  const map = new Map();
+  (Array.isArray(list) ? list : []).forEach((m) => {
+    if (!m || typeof m.docNo !== 'string' || !m.docNo.trim()) return;
+    const key = meetingDedupeKey(m);
+    const ex = map.get(key);
+    if (!ex) {
+      map.set(key, m);
+      return;
+    }
+    const mTs = Number(m.updatedAt || 0);
+    const exTs = Number(ex.updatedAt || 0);
+    if (mTs > exTs || (mTs === exTs && (m.signatures?.length || 0) > (ex.signatures?.length || 0))) {
+      map.set(key, m);
+    }
+  });
+  return Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
 function upsertCurrentIntoSavedList() {
   if (!window.currentMeeting || window.currentMeeting.isDefaultUnmodified) return;
   const copy = structuredClone(window.currentMeeting);
-  const idx = window.savedMeetings.findIndex((m) => m.docNo === copy.docNo);
-  if (idx >= 0) window.savedMeetings[idx] = copy;
-  else window.savedMeetings.unshift(copy);
-  window.savedMeetings.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const copyKey = meetingDedupeKey(copy);
+  window.savedMeetings = (window.savedMeetings || []).filter(
+    (m) => m.docNo !== copy.docNo && meetingDedupeKey(m) !== copyKey
+  );
+  window.savedMeetings.unshift(copy);
+  window.savedMeetings = dedupeSavedMeetings(window.savedMeetings);
 }
 
 function saveDraftUiState() {
@@ -5980,7 +6010,7 @@ async function restoreAllLocalState() {
       const ui = JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_STATE));
       if (ui && ui.docNo === bestBundle.currentMeeting?.docNo) bestBundle.uiState = ui;
     } catch {}
-    window.savedMeetings = Array.isArray(bestBundle.savedMeetings) ? bestBundle.savedMeetings : [];
+    window.savedMeetings = dedupeSavedMeetings(Array.isArray(bestBundle.savedMeetings) ? bestBundle.savedMeetings : []);
     window.workerRoster = Array.isArray(bestBundle.workerRoster)
       ? bestBundle.workerRoster.filter(
           (w) => !(w && w.contractor === '示範工程有限公司' && LEGACY_DEMO_WORKER_NAMES.has(w.name))
