@@ -110,6 +110,9 @@ async function publishBrief() {
     m.relayRevision = generateMeetingKey();
     m.relayBasis = briefingKey(m);
   }
+  if (!isWebCryptoAvailable()) {
+    return unavailable('此瀏覽器不支援 AES-256 端對端加密（需使用 HTTPS 安全連線），已拒絕明文發佈。');
+  }
   if (!m.relayKey) m.relayKey = generateRelayKey();
   m.relayExpiresAt = Date.now() + RELAY_TTL_MS;
   m.shareRoster = byId('allowGuestRosterPickToggle').checked;
@@ -140,30 +143,27 @@ async function pushMeetingBriefToRemote(relayUrl) {
   const brief = getCurrentMeetingBriefObject();
   const expiresAt = m.relayExpiresAt || Date.now() + RELAY_TTL_MS;
   brief.expiresAt = expiresAt;
-  let bodyObj = { ...brief, updatedAt: Date.now() };
-  if (m.relayKey && isWebCryptoAvailable()) {
-    const enc = await e2eeEncryptJson(brief, m.relayKey);
-    if (enc) {
-      bodyObj = {
-        docNo: brief.docNo,
-        revision: brief.revision,
-        updatedAt: Date.now(),
-        expiresAt,
-        e2ee: enc.e2ee,
-        iv: enc.iv,
-        ct: enc.ct,
-        projectName: '[ENCRYPTED]',
-        location: '[ENCRYPTED]',
-        workSummary: '[ENCRYPTED]',
-        date: '0000-00-00',
-        time: '00:00',
-        contractor: '[ENCRYPTED]',
-        host: '[ENCRYPTED]',
-        hazards: ['[ENCRYPTED]'],
-        measures: ['[ENCRYPTED]'],
-      };
-    }
-  }
+  if (!m.relayKey || !isWebCryptoAvailable()) return false;
+  const enc = await e2eeEncryptJson(brief, m.relayKey);
+  if (!enc) return false;
+  const bodyObj = {
+    docNo: brief.docNo,
+    revision: brief.revision,
+    updatedAt: Date.now(),
+    expiresAt,
+    e2ee: enc.e2ee,
+    iv: enc.iv,
+    ct: enc.ct,
+    projectName: '[ENCRYPTED]',
+    location: '[ENCRYPTED]',
+    workSummary: '[ENCRYPTED]',
+    date: '0000-00-00',
+    time: '00:00',
+    contractor: '[ENCRYPTED]',
+    host: '[ENCRYPTED]',
+    hazards: ['[ENCRYPTED]'],
+    measures: ['[ENCRYPTED]'],
+  };
   try {
     const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`, {
       method: 'PUT',
@@ -190,13 +190,13 @@ async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
     if (!data || typeof data !== 'object' || !data.docNo) return null;
     if (data.closed) return { __closed: true };
     if (data.expiresAt && Date.now() > Number(data.expiresAt)) return { __expired: true };
-    if (data.e2ee === 'aes-gcm-v1' && data.iv && data.ct) {
-      const plain = await e2eeDecryptJson(data.iv, data.ct, relayKey);
-      if (!plain) return { __decryptFailed: true };
-      if (plain.expiresAt && Date.now() > Number(plain.expiresAt)) return { __expired: true };
-      return plain;
+    if (data.e2ee !== 'aes-gcm-v1' || !data.iv || !data.ct || !relayKey || !isWebCryptoAvailable()) {
+      return { __decryptFailed: true };
     }
-    return data;
+    const plain = await e2eeDecryptJson(data.iv, data.ct, relayKey);
+    if (!plain) return { __decryptFailed: true };
+    if (plain.expiresAt && Date.now() > Number(plain.expiresAt)) return { __expired: true };
+    return plain;
   } catch (e) {
     return null;
   }
@@ -205,35 +205,36 @@ async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
 async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
   const url = normalizeRemoteRelayUrl(relayUrl);
   if (detectRemoteRelayType(url) !== 'firebase') return { ok: false, reason: '未設定有效後台' };
-  let payload = { ...sigRecord, uploadedAt: Date.now() };
-  if (relayKey && isWebCryptoAvailable()) {
-    const enc = await e2eeEncryptJson(
-      {
-        name: sigRecord.name,
-        contractor: sigRecord.contractor,
-        role: sigRecord.role,
-        time: sigRecord.time,
-        signatureDataUrl: sigRecord.signatureDataUrl,
-      },
-      relayKey
-    );
-    if (enc) {
-      payload = {
-        id: sigRecord.id,
-        docNo: sigRecord.docNo,
-        revision: sigRecord.revision || '',
-        uploadedAt: Date.now(),
-        name: '[ENCRYPTED]',
-        contractor: '[ENCRYPTED]',
-        role: '[ENCRYPTED]',
-        time: '00:00',
-        signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
-        e2ee: enc.e2ee,
-        iv: enc.iv,
-        ct: enc.ct,
-      };
-    }
+  if (!relayKey || !isWebCryptoAvailable()) {
+    return { ok: false, reason: '此瀏覽器不支援端對端加密或缺少金鑰，已拒絕明文上傳' };
   }
+  const enc = await e2eeEncryptJson(
+    {
+      name: sigRecord.name,
+      contractor: sigRecord.contractor,
+      role: sigRecord.role,
+      time: sigRecord.time,
+      signatureDataUrl: sigRecord.signatureDataUrl,
+    },
+    relayKey
+  );
+  if (!enc) {
+    return { ok: false, reason: '簽名加密失敗，已拒絕明文上傳' };
+  }
+  const payload = {
+    id: sigRecord.id,
+    docNo: sigRecord.docNo,
+    revision: sigRecord.revision || '',
+    uploadedAt: Date.now(),
+    name: '[ENCRYPTED]',
+    contractor: '[ENCRYPTED]',
+    role: '[ENCRYPTED]',
+    time: '00:00',
+    signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    e2ee: enc.e2ee,
+    iv: enc.iv,
+    ct: enc.ct,
+  };
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
   try {
@@ -286,13 +287,10 @@ async function pullGuestSigsFromRemote(silent = false) {
     if (window.currentMeeting !== m || m.docNo !== docNo || revision !== m.relayRevision) return null;
     let count = 0;
     for (const rawSig of Object.values(data || {})) {
-      let sig = rawSig;
-      if (rawSig && rawSig.e2ee === 'aes-gcm-v1' && rawSig.iv && rawSig.ct) {
-        if (!m.relayKey) continue;
-        const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
-        if (!plain) continue;
-        sig = { ...rawSig, ...plain };
-      }
+      if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct || !m.relayKey) continue;
+      const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
+      if (!plain) continue;
+      const sig = { ...rawSig, ...plain };
       if (acceptIncomingGuestSignature(sig, true) === 'added') count++;
     }
     if (count) {
@@ -536,12 +534,15 @@ async function closeAndRevokeGuestSession() {
   if (!m) return;
   openConfirmDialog(
     '結束收件並作廢此連結',
-    '確定要立即停用本次掃碼連結並清除雲端暫存的危害告知內容嗎？（已收到的簽名會保留在本機紀錄中，之後若需補簽可重新發佈新連結）',
+    '確定要立即停用本次掃碼連結並清除雲端暫存的危害告知內容嗎？（系統會先接收最後一批簽名，確認雲端作廢成功後才會清除金鑰）',
     async () => {
       const url = relayEndpoint();
-      try {
-        if (url && detectRemoteRelayType(url) === 'firebase' && m.docNo) {
-          await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(m.docNo))}.json`, {
+      if (url && detectRemoteRelayType(url) === 'firebase' && m.docNo) {
+        try {
+          await pullGuestSigsFromRemote(true);
+        } catch (e) {}
+        try {
+          const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(m.docNo))}.json`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -552,14 +553,22 @@ async function closeAndRevokeGuestSession() {
             }),
             signal: AbortSignal.timeout(9000),
           });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        } catch (e) {
+          showToast('無法連線至雲端作廢連結，已保留目前金鑰，請於網路恢復後重試。', 'error');
+          return;
         }
-      } catch (e) {}
+      }
+      if (typeof hostRemotePollTimer !== 'undefined' && hostRemotePollTimer) {
+        clearInterval(hostRemotePollTimer);
+        hostRemotePollTimer = null;
+      }
       m.relayRevision = '';
       m.relayKey = '';
       m.relayExpiresAt = 0;
       persistAllStateImmediately(true);
       closeGuestQrModal();
-      showToast('已結束收件並作廢舊簽名連結，雲端暫存內容已清除。', 'success');
+      showToast('已接收最新簽名並作廢雲端連結，暫存內容已清除。', 'success');
     }
   );
 }
@@ -580,14 +589,27 @@ function confirmClearAllLocalData() {
         }
         toRemove.forEach((k) => localStorage.removeItem(k));
       } catch (e) {}
+      let dbStatus = 'ok';
       try {
         if (window.indexedDB) {
-          await new Promise((resolve) => {
+          dbStatus = await new Promise((resolve) => {
             const req = indexedDB.deleteDatabase('TbmKyStorageDB_V5');
-            req.onsuccess = req.onerror = req.onblocked = () => resolve();
+            req.onsuccess = () => resolve('ok');
+            req.onerror = () => resolve('error');
+            req.onblocked = () => resolve('blocked');
           });
         }
-      } catch (e) {}
+      } catch (e) {
+        dbStatus = 'error';
+      }
+      if (dbStatus === 'blocked') {
+        showToast('本機資料庫正被其他分頁使用，請先關閉其他 Safety 分頁後再重試。', 'error');
+        return;
+      }
+      if (dbStatus === 'error') {
+        showToast('清除本機資料庫失敗，請重新整理後再試一次。', 'error');
+        return;
+      }
       showToast('已徹底清除本機所有個資與快取，即將重新整理…', 'success');
       setTimeout(() => window.location.reload(), 700);
     }
