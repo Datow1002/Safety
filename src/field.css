@@ -1335,7 +1335,7 @@ body > div > span + img[width='1'][height='1'] {
 }
 .meeting-steps button.pending i {
   color: #fbbf24;
-  border-color: #fbbf24;
+  border: 0;
 }
 .meeting-steps button.idle {
   background: transparent;
@@ -1356,4 +1356,13 @@ body.kb-open #hostMobileBottomNav {
   transform: translateY(120%);
   opacity: 0;
   pointer-events: none;
+}
+/* Deduplicate redundant badges/buttons for cleaner mobile/tablet UX */
+#formSave:not(.save-error) {
+  display: none !important;
+}
+@media (max-width: 1023px) {
+  #hostMainHeader [onclick='openSoloFullscreenSignature()'] {
+    display: none !important;
+  }
 }
