@@ -210,6 +210,7 @@ function cloneMeetingAsToday(sourceDocNo = null) {
     if (found) src = found;
   }
   if (!src) return;
+  if (typeof upsertCurrentIntoSavedList === 'function') upsertCurrentIntoSavedList();
   const dateStr = getLocalDateString();
   const timeStr = getLocalTimeString();
   const pin = generateMeetingKey();
@@ -244,7 +245,15 @@ function cloneMeetingAsToday(sourceDocNo = null) {
   syncFormFromCurrentMeeting();
   persistAllStateImmediately(false);
   switchTab(1);
-  showToast(`已複製為今日新單（${window.currentMeeting.docNo}），請重新確認天氣與勤前檢點`, 'success');
+  requestAnimationFrame(() => {
+    const w = document.getElementById('inputWeather');
+    if (w) {
+      w.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      w.focus({ preventScroll: true });
+      if (typeof flashFieldAttention === 'function') flashFieldAttention(w);
+    }
+  });
+  showToast(`已沿用開今日新單（${window.currentMeeting.docNo}），請重新確認天氣與勤前檢點`, 'success');
 }
 
 function updateKpiDashboardStrip() {
@@ -507,4 +516,36 @@ function removePpeItem(idx) {
   window.currentMeeting.ppe.splice(idx, 1);
   renderPpeList();
   persistAllStateImmediately(true);
+}
+
+function initMobileKeyboardUx() {
+  if (typeof document === 'undefined' || window.__tbmKbUxBound) return;
+  window.__tbmKbUxBound = true;
+  let blurTimer = null;
+  document.addEventListener('focusin', (e) => {
+    if (window.innerWidth >= 1024) return;
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('input, textarea, select')) return;
+    if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
+    clearTimeout(blurTimer);
+    document.body.classList.add('kb-open');
+    setTimeout(() => {
+      if (document.activeElement === el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 180);
+  });
+  document.addEventListener('focusout', () => {
+    clearTimeout(blurTimer);
+    blurTimer = setTimeout(() => {
+      const a = document.activeElement;
+      if (!a || !a.matches || !a.matches('input, textarea, select')) {
+        document.body.classList.remove('kb-open');
+      }
+    }, 120);
+  });
+}
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMobileKeyboardUx);
+  else initMobileKeyboardUx();
 }
