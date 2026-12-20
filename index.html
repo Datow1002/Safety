@@ -8855,6 +8855,9 @@ async function fetchLiveLocationAddress() {
 }
 
 function cloneMeetingAsToday(sourceDocNo = null) {
+  const nowTs = Date.now();
+  if (window.__tbmCloningLockUntil && nowTs < window.__tbmCloningLockUntil) return;
+  window.__tbmCloningLockUntil = nowTs + 800;
   let src = window.currentMeeting;
   if (sourceDocNo) {
     const found = (window.savedMeetings || []).find((item) => item.docNo === sourceDocNo);
