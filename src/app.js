@@ -429,6 +429,11 @@ function getLocalDateString(d = new Date()) {
 function getLocalTimeString(d = new Date()) {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
+function formatDisplayDocNo(docNo) {
+  const raw = String(docNo || '').trim();
+  const match = raw.match(/^(TBM-\d{8}-)([A-Za-z0-9]{4})[A-Za-z0-9]{4,}$/);
+  return match ? `${match[1]}${match[2].toUpperCase()}` : raw;
+}
 
 function createDefaultMeeting(isFreshBlank = false) {
   const dateStr = getLocalDateString();
@@ -913,7 +918,7 @@ function renderQuickHistoryDropdown() {
   let opts = `<option value="${escapeHtml(curDoc)}">目前：${escapeHtml(window.currentMeeting.projectName || '未命名會議　｜　切換本機紀錄')}</option>`;
   window.savedMeetings.forEach((m) => {
     if (m.docNo === curDoc) return;
-    opts += `<option value="${escapeHtml(m.docNo)}">${escapeHtml(m.date)} ｜ ${escapeHtml(m.projectName || m.docNo)} (${(m.signatures || []).length}人)</option>`;
+    opts += `<option value="${escapeHtml(m.docNo)}">${escapeHtml(m.date)} ｜ ${escapeHtml(m.projectName || formatDisplayDocNo(m.docNo))} (${(m.signatures || []).length}人)</option>`;
   });
   sel.innerHTML = opts;
 }
@@ -931,7 +936,7 @@ function loadSavedMeetingByDocNo(docNo) {
   window.currentMeeting.isDefaultUnmodified = false;
   syncFormFromCurrentMeeting();
   persistAllStateImmediately(false);
-  showToast(`已載入：${target.projectName || target.docNo}`, 'success');
+  showToast(`已載入：${target.projectName || formatDisplayDocNo(target.docNo)}`, 'success');
 }
 
 function confirmCreateNewMeeting() {
@@ -945,12 +950,12 @@ function confirmCreateNewMeeting() {
     syncFormFromCurrentMeeting();
     persistAllStateImmediately(true);
     switchTab(1);
-    showToast(`已建立新單號：${window.currentMeeting.docNo}`, 'success');
+    showToast(`已建立新單號：${formatDisplayDocNo(window.currentMeeting.docNo)}`, 'success');
   });
 }
 
 function deleteSavedMeeting(docNo) {
-  openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${docNo}」的紀錄嗎？`, () => {
+  openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, () => {
     window.savedMeetings = window.savedMeetings.filter((m) => m.docNo !== docNo);
     if (window.currentMeeting.docNo === docNo) {
       window.currentMeeting =
@@ -1073,7 +1078,7 @@ function renderSavedRecordsList() {
                         ${isCurrent ? '<span class="text-[0.72rem] font-bold bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full">編輯中</span>' : ''}
                     </div>
                     <div class="text-[0.78rem] text-slate-500 mt-0.5 tabular-nums">
-                        <span class="font-mono">${escapeHtml(m.docNo)}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${(m.signatures || []).length}</strong> 人
+                        <span class="font-mono">${escapeHtml(formatDisplayDocNo(m.docNo))}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${(m.signatures || []).length}</strong> 人
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
