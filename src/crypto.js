@@ -286,10 +286,14 @@ async function pullGuestSigsFromRemote(silent = false) {
     const data = await res.json();
     if (window.currentMeeting !== m || m.docNo !== docNo || revision !== m.relayRevision) return null;
     let count = 0;
+    let failedDecrypt = 0;
     for (const rawSig of Object.values(data || {})) {
       if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct || !m.relayKey) continue;
       const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
-      if (!plain) continue;
+      if (!plain){
+  failedDecrypt++;
+   continue;
+      }
       const sig = { ...rawSig, ...plain };
       if (acceptIncomingGuestSignature(sig, true) === 'added') count++;
     }
@@ -301,6 +305,7 @@ async function pullGuestSigsFromRemote(silent = false) {
     }
     if (relayReady) setConnection('qrRelayStatus', '加密收件正常 · ' + getLocalTimeString(), 'ok');
     if (count || !silent) showToast(`新增 ${count} 筆工班簽名，共 ${m.signatures.length} 筆。`, 'success');
+        window.__tbmLastPullFailedCount = failedDecrypt;
     return count;
   } catch {
     if (relayReady) setConnection('qrRelayStatus', '收件中斷，正在重試', 'error');
@@ -573,6 +578,10 @@ async function closeAndRevokeGuestSession() {
         }
         if (pulled === null) {
           showToast('雲端連結已停用，但最後一批簽名尚未確認收齊，已保留金鑰，請於網路恢復後重試。', 'error');
+          return;
+        }
+        if (window.__tbmLastPullFailedCount > 0) {
+          showToast(`偵測到 ${window.__tbmLastPullFailedCount} 筆簽名無法解密，為避免遺失資料已保留雲端暫存與金鑰，請先確認後再重試。`, 'error');
           return;
         }
         try {
