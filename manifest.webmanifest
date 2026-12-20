@@ -1,0 +1,20 @@
+{
+  "name": "SafeSite TBM｜工安危害告知與工具箱會議系統",
+  "short_name": "SafeSite TBM",
+  "description": "專為工地現場打造的離線危害告知、工具箱會議、加密掃碼簽名與單頁 ISO A4 報表系統。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "lang": "zh-TW",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
