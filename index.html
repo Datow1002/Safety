@@ -7787,7 +7787,7 @@ function buildMultipartRelatedBody(metadataObj, fileBlob, fileMimeType) {
 async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false) {
   const folderId = await ensurePersonalDriveFolder();
   const mp = buildMultipartRelatedBody(
-    { name: filename, parents: [folderId], mimeType: 'application/pdf' },
+    { name: filename, parents: [folderId], mimeType: 'application/pdf', appProperties: { docNo: String(window.currentMeeting?.docNo || '') } },
     pdfBlob,
     'application/pdf'
   );
@@ -7868,7 +7868,7 @@ async function listPersonalDrivePdfFiles() {
   const q = encodeURIComponent(`'${folderId}' in parents and mimeType='application/pdf' and trashed=false`);
   const data = await (
     await driveApiFetch(
-      `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=30&fields=files(id,name,modifiedTime,webViewLink,size)`
+      `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=30&fields=files(id,name,modifiedTime,webViewLink,size,appProperties)`
     )
   ).json();
   window.cloudDrivePdfFiles = data.files || [];
@@ -7952,7 +7952,7 @@ async function saveCurrentProjectToDrive() {
     persistAllStateImmediately(false);
     await listPersonalDriveProjectFiles();
     renderCloudProjectsModalList();
-    showToast(`☁️ 專案「${m.projectName || m.docNo}」已存入雲端！`, 'success');
+    showToast(`☁️ 專案「${m.projectName || formatDisplayDocNo(m.docNo)}」已存入雲端！`, 'success');
   } catch (e) {
     showToast('儲存專案失敗：' + (e.message || e), 'error');
   }
@@ -7973,7 +7973,7 @@ async function loadCloudProjectByFileId(fileId, goToSignTab = false) {
     persistAllStateImmediately(false);
     closeCloudProjectsModal();
     switchTab(goToSignTab ? 2 : 1);
-    showToast(`✅ 已載入專案：${meeting.projectName || meeting.docNo}`, 'success');
+    showToast(`✅ 已載入專案：${meeting.projectName || formatDisplayDocNo(meeting.docNo)}`, 'success');
   } catch (e) {
     showToast('讀取失敗：' + e.message, 'error');
   }
@@ -8050,7 +8050,7 @@ function buildCloudProjectCardsHtml(files, opts = {}) {
             <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-white border border-slate-200">
                 <div class="min-w-0 flex-1">
                     <div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(title)}</div>
-                    <div class="text-[0.78rem] text-slate-500 mt-0.5 tabular-nums">${escapeHtml(props.docNo || '')} ｜ 更新：${escapeHtml(mod)}</div>
+                    <div class="text-[0.78rem] text-slate-500 mt-0.5 tabular-nums">${escapeHtml(formatDisplayDocNo(props.docNo || ''))} ｜ 更新：${escapeHtml(mod)}</div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" onclick="loadCloudProjectByFileId('${eventArg(f.id)}', true)" class="bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs">讀出簽名</button>
