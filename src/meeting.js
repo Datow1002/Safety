@@ -240,6 +240,14 @@ function meetingAudit(m) {
   };
 }
 
+function flashFieldAttention(el) {
+  if (!el) return;
+  el.classList.remove('field-focus-flash');
+  void el.offsetWidth;
+  el.classList.add('field-focus-flash');
+  setTimeout(() => el.classList.remove('field-focus-flash'), 1350);
+}
+
 function jumpToAuditTarget(key) {
   if (key === 'signatures') return switchTab(2);
   const item = meetingAudit(window.currentMeeting).items.find((i) => i.key === key);
@@ -247,13 +255,53 @@ function jumpToAuditTarget(key) {
   switchTab(1);
   requestAnimationFrame(() => {
     const target = byId(item.target);
-    target?.scrollIntoView({ block: 'center' });
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     target?.focus({ preventScroll: true });
+    flashFieldAttention(target);
   });
 }
 
 function nextStep(item) {
   return `<button type="button" onclick="jumpToAuditTarget('${item.key}')">${item.detail} <i class="fa-solid fa-arrow-right"></i></button>`;
+}
+
+function updateStorageArchiveBadges() {
+  const m = window.currentMeeting || {};
+  const saveEl = byId('formSave');
+  if (saveEl) {
+    if (m.updatedAt && !m.isDefaultUnmodified) {
+      const d = new Date(m.updatedAt);
+      const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      saveEl.textContent = `本機已存 ${hhmm}`;
+      saveEl.className =
+        'text-[0.76rem] font-mono font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md tabular-nums';
+    } else {
+      saveEl.textContent = '尚未儲存';
+      saveEl.className =
+        'text-[0.76rem] font-mono font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-md tabular-nums';
+    }
+  }
+  const cloudEl = byId('cloudArchiveStatus');
+  if (cloudEl) {
+    const connected = typeof isPersonalDriveConnected === 'function' && isPersonalDriveConnected();
+    const archived =
+      Array.isArray(window.cloudDrivePdfFiles) &&
+      !!m.docNo &&
+      window.cloudDrivePdfFiles.some((f) => String(f?.name || '').includes(m.docNo));
+    if (connected && archived) {
+      cloudEl.textContent = '雲端已同步・PDF已歸檔';
+      cloudEl.className =
+        'text-[0.74rem] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md';
+    } else if (connected) {
+      cloudEl.textContent = '雲端已連線・尚未歸檔';
+      cloudEl.className =
+        'text-[0.74rem] font-semibold bg-sky-50 text-sky-800 border border-sky-200 px-2 py-0.5 rounded-md';
+    } else {
+      cloudEl.textContent = '僅本機・未歸檔';
+      cloudEl.className =
+        'text-[0.74rem] font-semibold bg-slate-50 text-slate-500 border border-slate-200 px-2 py-0.5 rounded-md';
+    }
+  }
 }
 
 function renderProgress() {
@@ -265,11 +313,17 @@ function renderProgress() {
   byId('recordLock').hidden = !locked;
   byId('meetingSteps').innerHTML = a.items
     .slice(0, 4)
-    .map(
-      (item) =>
-        `<button type="button" class="${item.ok ? 'done' : ''}" onclick="jumpToAuditTarget('${item.key}')" title="${item.detail}"><i class="${item.ok ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle'}"></i>${item.label}</button>`
-    )
+    .map((item) => {
+      const stateCls = item.ok ? 'done' : item.key === 'signatures' && !m.signatures.length ? 'idle' : 'pending';
+      const iconCls = item.ok
+        ? 'fa-solid fa-circle-check'
+        : stateCls === 'pending'
+          ? 'fa-solid fa-circle-exclamation'
+          : 'fa-regular fa-circle';
+      return `<button type="button" class="${stateCls}" onclick="jumpToAuditTarget('${item.key}')" title="${escapeHtml(item.detail)}"><i class="${iconCls}"></i>${escapeHtml(item.label)}</button>`;
+    })
     .join('');
+  updateStorageArchiveBadges();
   const prompt = a.briefing ? nextStep(a.briefing) : '請向工班逐項說明現場危害與對策，確認理解後再簽名。';
   byId('briefingPrompt').innerHTML = prompt;
   byId('signWarning').innerHTML = prompt;
