@@ -9920,7 +9920,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {})
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(m.docNo)}</span></td>
+          <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ 1 / ${totalPages}</span>${draftBadge}</td>
@@ -10056,7 +10056,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(m.docNo)}</span></td>
+          <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
@@ -10217,7 +10217,7 @@ async function forEachReportPage(consume) {
 function buildExportFilename(ext) {
   const m = window.currentMeeting;
   const project = (m.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
-  return `${m.docNo}_${project}_${meetingAudit(m).ready ? '會議紀錄' : '草稿'}.${ext}`;
+  return `${formatDisplayDocNo(m.docNo)}_${project}_${meetingAudit(m).ready ? '會議紀錄' : '草稿'}.${ext}`;
 }
 
 async function generateSinglePagePdfBlob() {
