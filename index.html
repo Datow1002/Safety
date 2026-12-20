@@ -3820,6 +3820,41 @@ body > div > span + img[width='1'][height='1'] {
   #hazardPresetsGrid {
     grid-template-columns: 1fr;
   }
+}/* === UI V2 Field Efficiency & Mobile Keyboard UX === */
+.case-tools button.clone-primary {
+  background: #fef3c7;
+  color: #78350f;
+  border-color: #f59e0b;
+  font-weight: 800;
+}
+.case-tools button.clone-primary:hover {
+  background: #fde68a;
+}
+.meeting-steps button.pending {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+.meeting-steps button.idle {
+  background: #f8fafc;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+@keyframes tbmFocusPulse {
+  0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); border-color: #f59e0b; }
+  70% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); border-color: #f59e0b; }
+  100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+}
+.field-focus-flash {
+  animation: tbmFocusPulse 1.25s ease-out 1;
+}
+#hostMobileBottomNav {
+  transition: transform 180ms ease, opacity 150ms ease;
+}
+body.kb-open #hostMobileBottomNav {
+  transform: translateY(120%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ISO-45001 single-page compact A4 report styles */
