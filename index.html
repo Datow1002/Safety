@@ -9433,51 +9433,177 @@ async function submitGuestFromFullscreen() {
 
 // Retain the individual strokes in CSS pixels and reproject them after rotation.
 const padState = new WeakMap();
-function paintStroke(ctx, stroke, start = 0) {
+function paintDot(ctx, stroke, pt) {
+  ctx.fillStyle = stroke.color;
+  ctx.beginPath();
+  ctx.arc(pt[0], pt[1], stroke.width / 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+function paintStroke(ctx, stroke) {
   const points = stroke.points;
+  if (!points.length) return;
+  if (points.length === 1) {
+    paintDot(ctx, stroke, points[0]);
+    return;
+  }
   ctx.strokeStyle = stroke.color;
   ctx.lineWidth = stroke.width;
   ctx.lineCap = ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(...points[start]);
-  for (let i = start + 1; i < points.length; ++i) ctx.lineTo(...points[i]);
+  ctx.moveTo(points[0][0], points[0][1]);
+  if (points.length === 2) {
+    ctx.lineTo(points[1][0], points[1][1]);
+  } else {
+    for (let i = 1; i < points.length - 1; ++i) {
+      const mx = (points[i][0] + points[i + 1][0]) / 2;
+      const my = (points[i][1] + points[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+    }
+    const last = points[points.length - 1];
+    ctx.lineTo(last[0], last[1]);
+  }
   ctx.stroke();
+}
+function paintStrokeSegment(ctx, stroke) {
+  const points = stroke.points;
+  const n = points.length;
+  if (n < 2) return;
+  ctx.strokeStyle = stroke.color;
+  ctx.lineWidth = stroke.width;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (n === 2) {
+    const p0 = points[0],
+      p1 = points[1];
+    ctx.moveTo(p0[0], p0[1]);
+    ctx.lineTo((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+  } else {
+    const p0 = points[n - 3],
+      p1 = points[n - 2],
+      p2 = points[n - 1];
+    ctx.moveTo((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+    ctx.quadraticCurveTo(p1[0], p1[1], (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2);
+  }
+  ctx.stroke();
+}
+function paintStrokeTail(ctx, stroke) {
+  const points = stroke.points;
+  const n = points.length;
+  if (n < 2) return;
+  const prev = points[n - 2],
+    last = points[n - 1];
+  ctx.strokeStyle = stroke.color;
+  ctx.lineWidth = stroke.width;
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo((prev[0] + last[0]) / 2, (prev[1] + last[1]) / 2);
+  ctx.lineTo(last[0], last[1]);
+  ctx.stroke();
+}
+function redrawPad(canvas, ctx, pad) {
+  ctx.clearRect(0, 0, pad.width || canvas.width, pad.height || canvas.height);
+  for (const stroke of pad.strokes) paintStroke(ctx, stroke);
+  const hasInk = pad.strokes.length > 0;
+  pad.hint.hidden = hasInk;
+  pad.markInk(hasInk);
 }
 function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
   if (padState.has(canvas)) return;
   const ctx = canvas.getContext('2d');
-  const pad = { strokes: [], pointer: null, width: 0, height: 0, markInk, hint: byId(hintId) };
+  const pad = {
+    strokes: [],
+    pointer: null,
+    pointerType: null,
+    pointerStartAt: 0,
+    width: 0,
+    height: 0,
+    dpr: 0,
+    rect: null,
+    markInk,
+    hint: byId(hintId),
+  };
   padState.set(canvas, pad);
   function position(e) {
-    const r = canvas.getBoundingClientRect();
+    const r = pad.rect || (pad.rect = canvas.getBoundingClientRect());
     return [e.clientX - r.left, e.clientY - r.top];
   }
+  function appendPoint(pt) {
+    const stroke = pad.strokes.at(-1);
+    if (!stroke) return;
+    const [x, y] = stroke.points.at(-1);
+    if (Math.hypot(pt[0] - x, pt[1] - y) < 0.3) return;
+    stroke.points.push(pt);
+    paintStrokeSegment(ctx, stroke);
+    pad.hint.hidden = true;
+    markInk(true);
+  }
+  // Prevent iPadOS Safari Scribble / scroll gestures from stealing Apple Pencil strokes.
+  const preventTouch = (e) => e.preventDefault();
+  canvas.addEventListener('touchstart', preventTouch, { passive: false });
+  canvas.addEventListener('touchmove', preventTouch, { passive: false });
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !e.isPrimary || pad.pointer != null) return;
+    const isPen = e.pointerType === 'pen';
+    if (!isPen && (e.button !== 0 || !e.isPrimary)) return;
+    if (pad.pointer != null) {
+      // Palm rejection: let Apple Pencil preempt an active touch contact.
+      if (isPen && pad.pointerType === 'touch') {
+        const last = pad.strokes.at(-1);
+        if (last && Date.now() - pad.pointerStartAt < 400 && last.points.length <= 8) {
+          pad.strokes.pop();
+          redrawPad(canvas, ctx, pad);
+        }
+        try {
+          canvas.releasePointerCapture(pad.pointer);
+        } catch {}
+        pad.pointer = null;
+        pad.pointerType = null;
+      } else {
+        return;
+      }
+    }
     e.preventDefault();
     if (expand?.()) return;
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-    resizeCanvasPreserveInk(canvas, ctx);
-    canvas.setPointerCapture(e.pointerId);
+    const rect = canvas.getBoundingClientRect();
+    resizeCanvasPreserveInk(canvas, ctx, rect);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {}
     pad.pointer = e.pointerId;
-    pad.strokes.push({ color: color(), width: fullscreen ? 4.2 : 3.2, points: [position(e)] });
+    pad.pointerType = e.pointerType || 'mouse';
+    pad.pointerStartAt = Date.now();
+    pad.strokes.push({
+      color: color(),
+      width: fullscreen ? 4.2 : 3.2,
+      points: [position(e)],
+    });
   });
   const move = (e) => {
     if (pad.pointer !== e.pointerId) return;
-    const stroke = pad.strokes.at(-1);
-    const pt = position(e);
-    const [x, y] = stroke.points.at(-1);
-    if (Math.hypot(pt[0] - x, pt[1] - y) < 0.7) return;
-    stroke.points.push(pt);
-    paintStroke(ctx, stroke, stroke.points.length - 2);
-    pad.hint.hidden = true;
-    markInk(true);
+    if (e.cancelable) e.preventDefault();
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+    if (events && events.length) {
+      for (const ev of events) appendPoint(position(ev));
+    } else {
+      appendPoint(position(e));
+    }
   };
   const stop = (e) => {
     if (pad.pointer !== e.pointerId) return;
     if (e.type === 'pointerup') move(e);
-    if (pad.strokes.at(-1)?.points.length === 1) pad.strokes.pop();
+    const stroke = pad.strokes.at(-1);
+    if (stroke) {
+      if (stroke.points.length === 1) {
+        paintDot(ctx, stroke, stroke.points[0]);
+        pad.hint.hidden = true;
+        markInk(true);
+      } else {
+        paintStrokeTail(ctx, stroke);
+      }
+    }
     pad.pointer = null;
+    pad.pointerType = null;
+    pad.pointerStartAt = 0;
   };
   canvas.addEventListener('pointermove', move);
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(event, stop);
@@ -9486,11 +9612,13 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
   resizeCanvasPreserveInk(canvas, ctx);
 }
 
-function resizeCanvasPreserveInk(canvas, ctx) {
+function resizeCanvasPreserveInk(canvas, ctx, preRect) {
   const pad = padState.get(canvas);
   if (!pad || !ctx) return;
-  const { width, height } = canvas.getBoundingClientRect();
+  const rect = preRect || canvas.getBoundingClientRect();
+  const { width, height } = rect;
   if (width < 10 || height < 10) return;
+  pad.rect = rect;
   const dpr = Math.min(devicePixelRatio || 1, 2);
   if (pad.width === width && pad.height === height && dpr === pad.dpr) return;
   canvas.width = Math.round(width * dpr);
@@ -9513,6 +9641,8 @@ function clearPad(canvas) {
   if (!pad) return;
   pad.strokes = [];
   pad.pointer = null;
+  pad.pointerType = null;
+  pad.pointerStartAt = 0;
   pad.hint.hidden = false;
   pad.markInk(false);
   canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
