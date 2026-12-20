@@ -1545,6 +1545,9 @@ video {
 .text-\[0\.72rem\] {
   font-size: 0.72rem;
 }
+.text-\[0\.74rem\] {
+  font-size: 0.74rem;
+}
 .text-\[0\.75rem\] {
   font-size: 0.75rem;
 }
@@ -4093,7 +4096,7 @@ body.kb-open #hostMobileBottomNav {
                         <select id="quickHistorySelect" aria-label="切換本機會議" onchange="handleQuickHistoryChange(this.value)" class="tbm-field"></select>
                         <div>
                             <button type="button" onclick="openCloudProjectsModal()"><i class="fa-solid fa-cloud-arrow-down"></i> 雲端專案</button>
-                            <button type="button" onclick="cloneMeetingAsToday()" title="複製內容，重新檢點及簽到"><i class="fa-solid fa-copy"></i> 複製今日單</button>
+                            <button type="button" class="clone-primary" onclick="cloneMeetingAsToday()" title="沿用本單工程與危害，自動開今日新單並重新檢點與簽名"><i class="fa-solid fa-copy"></i> 沿用開新單</button>
                             <button type="button" class="new-case" onclick="confirmCreateNewMeeting()"><i class="fa-solid fa-plus"></i> 開新單</button>
                         </div>
                     </div>
@@ -4111,7 +4114,8 @@ body.kb-open #hostMobileBottomNav {
                             </div>
                             <div class="flex items-center gap-2">
 
-                                <span id="formSave" role="status" class="text-[0.78rem] font-mono font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-1 rounded-md tabular-nums">本機草稿</span>
+                                <span id="formSave" role="status" class="text-[0.76rem] font-mono font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-md tabular-nums">尚未儲存</span>
+<span id="cloudArchiveStatus" class="text-[0.74rem] font-semibold bg-slate-50 text-slate-500 border border-slate-200 px-2 py-0.5 rounded-md">僅本機・未歸檔</span>
                                 <button type="button" onclick="syncNowDateTime()" class="text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 px-2.5 py-1 rounded-md transition">
                                     <i class="fa-regular fa-clock mr-1"></i>同步現在時間
                                 </button>
@@ -4928,16 +4932,16 @@ body.kb-open #hostMobileBottomNav {
             <div class="p-6 space-y-4">
                 <div class="space-y-2.5 text-xs text-slate-700">
                     <div class="flex items-start gap-2.5">
-                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">✓</span>
-                        <span><strong>個人獨立雲端歸檔</strong>：自動於您的 Google Drive 建立專屬資料夾，各公司資料獨立保存。</span>
+                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">1</span>
+                        <span><strong>快速開工</strong>：填寫或點「沿用開新單」，30 秒完成今日危害與勤前檢點。</span>
                     </div>
                     <div class="flex items-start gap-2.5">
-                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">✓</span>
-                        <span><strong>跨裝置接力作業</strong>：辦公室電腦建檔，工地現場平板讀出直接給工班簽名。</span>
+                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">2</span>
+                        <span><strong>現場簽名</strong>：支援全螢幕連續手簽，或工班免裝 App 掃碼 AES-256 加密簽名。</span>
                     </div>
                     <div class="flex items-start gap-2.5">
-                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">✓</span>
-                        <span><strong>A4 會議報表</strong>：簽完立即輸出標準 A4 PDF 歸檔或轉傳業主與勞檢備查。</span>
+                        <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">3</span>
+                        <span><strong>單頁 A4 歸檔</strong>：自動濃縮單頁 ISO A4 PDF，可離線保存或同步至個人 Google 雲端。</span>
                     </div>
                 </div>
                 <button type="button" onclick="signInWithGoogleAccount(false)" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-3.5 px-4 rounded-xl shadow-sm transition flex items-center justify-center gap-2.5 text-sm">
