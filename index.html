@@ -9209,6 +9209,11 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
   }
   renderRosterChips();
   renderSignedWorkersList();
+  const fsCountEl = document.getElementById('fsSignedCountLabel');
+  if (fsCountEl) {
+    fsCountEl.textContent = `已簽 ${(window.currentMeeting.signatures || []).length} 人`;
+    if (typeof flashFieldAttention === 'function') flashFieldAttention(fsCountEl);
+  }
   persistAllStateImmediately(true);
 }
 
