@@ -1358,8 +1358,10 @@ body.kb-open #hostMobileBottomNav {
   pointer-events: none;
 }
 /* Deduplicate redundant badges/buttons for cleaner mobile/tablet UX */
-#formSave:not(.save-error) {
-  display: none !important;
+@media (min-width: 640px) {
+  #formSave:not(.save-error) {
+    display: none !important;
+  }
 }
 @media (max-width: 1023px) {
   #hostMainHeader [onclick='openSoloFullscreenSignature()'] {
