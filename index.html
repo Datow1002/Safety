@@ -8306,11 +8306,15 @@ let pendingSave = 0,
   saveQueue = Promise.resolve(),
   lastDoc = '';
 function showSaveStatus(label, failed = false) {
+  window.__tbmLastSaveFailed = !!failed;
   for (const id of ['autoSaveTimeText', 'formSave']) {
-    byId(id).textContent = label;
-    byId(id).classList.toggle('save-error', failed);
+    const el = byId(id);
+    if (!el) continue;
+    el.textContent = label;
+    el.classList.toggle('save-error', failed);
   }
-  byId('saveFailure').hidden = !failed;
+  const failBanner = byId('saveFailure');
+  if (failBanner) failBanner.hidden = !failed;
 }
 
 function persistAllStateImmediately(triggerCloud = true) {
@@ -8479,7 +8483,11 @@ function updateStorageArchiveBadges() {
   const m = window.currentMeeting || {};
   const saveEl = byId('formSave');
   if (saveEl) {
-    if (m.updatedAt && !m.isDefaultUnmodified) {
+    if (window.__tbmLastSaveFailed) {
+      saveEl.textContent = '本機儲存失敗';
+      saveEl.className =
+        'text-[0.76rem] font-mono font-semibold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-md tabular-nums save-error';
+    } else if (m.updatedAt && !m.isDefaultUnmodified) {
       const d = new Date(m.updatedAt);
       const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       saveEl.textContent = `本機已存 ${hhmm}`;
@@ -8494,10 +8502,15 @@ function updateStorageArchiveBadges() {
   const cloudEl = byId('cloudArchiveStatus');
   if (cloudEl) {
     const connected = typeof isPersonalDriveConnected === 'function' && isPersonalDriveConnected();
+    const docNo = String(m.docNo || '').trim();
+    const escapedDoc = docNo.replace(/[.*+?^${}()|[\]\\]/g, '\\\$&');
+    const docRe = docNo ? new RegExp(`(?:^|[^A-Za-z0-9-])${escapedDoc}(?:$|[^A-Za-z0-9-])`) : null;
     const archived =
       Array.isArray(window.cloudDrivePdfFiles) &&
-      !!m.docNo &&
-      window.cloudDrivePdfFiles.some((f) => String(f?.name || '').includes(m.docNo));
+      !!docNo &&
+      window.cloudDrivePdfFiles.some(
+        (f) => f?.appProperties?.docNo === docNo || (docRe && docRe.test(String(f?.name || '')))
+      );
     if (connected && archived) {
       cloudEl.textContent = '雲端已同步・PDF已歸檔';
       cloudEl.className =
