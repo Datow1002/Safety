@@ -13,7 +13,7 @@ function syncFormFromCurrentMeeting() {
   lastDoc = m.docNo;
   renderProgress();
   showSaveStatus(m.isDefaultUnmodified ? '本機草稿' : '已載入紀錄');
-  document.getElementById('docNoBadge').textContent = m.docNo;
+  document.getElementById('docNoBadge').textContent = formatDisplayDocNo(m.docNo);
   document.getElementById('inputProjectName').value = m.projectName || '';
   document.getElementById('inputLocation').value = m.location || '';
   document.getElementById('inputDate').value = m.date || '';
@@ -256,7 +256,7 @@ function cloneMeetingAsToday(sourceDocNo = null) {
       if (typeof flashFieldAttention === 'function') flashFieldAttention(w);
     }
   });
-  showToast(`已沿用開今日新單（${window.currentMeeting.docNo}），請重新確認天氣與勤前檢點`, 'success');
+  showToast(`已沿用開今日新單（${formatDisplayDocNo(window.currentMeeting.docNo)}），請重新確認天氣與勤前檢點`, 'success');
 }
 
 function updateKpiDashboardStrip() {
@@ -269,7 +269,7 @@ function updateKpiDashboardStrip() {
   const archEl = document.getElementById('kpiArchiveCountText');
   const cloudEl = document.getElementById('kpiCloudCountText');
 
-  if (docEl) docEl.textContent = m.docNo || 'TBM-';
+  if (docEl) docEl.textContent = formatDisplayDocNo(m.docNo) || 'TBM-';
   const hCount = (m.hazards || []).length;
   const msCount = (m.measures || []).length;
   const ppeCount = (m.ppe || []).length;
