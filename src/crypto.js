@@ -96,7 +96,7 @@ async function publishBrief() {
   allowGuestLinks(false);
   clearInterval(hostRemotePollTimer);
   byId('qrProjectTitle').textContent = m.projectName;
-  byId('qrDocNoTag').textContent = m.docNo;
+  byId('qrDocNoTag').textContent = formatDisplayDocNo(m.docNo);
   renderQrModalSignedChips();
   const box = byId('guestQrCodeBox');
   box.textContent = '正在準備加密簽名連結…';
@@ -326,7 +326,7 @@ async function startGuestPage() {
   for (const id of ['guestInputName', 'guestInputContractor', 'guestInputRole', 'guestFsSignerName']) {
     byId(id).addEventListener('input', hideOfflineCode);
   }
-  byId('guestHeaderDocNo').textContent = '單號 ' + docNo;
+  byId('guestHeaderDocNo').textContent = '單號 ' + formatDisplayDocNo(docNo);
   byId('guestContent').hidden = true;
   document.querySelector('a[href="#guestSignFormCard"]').hidden = true;
   setConnection('guestConn', '正在解密並讀取本次危害告知…', 'waiting');
@@ -399,7 +399,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     !window._isInModalGuestPreview &&
     (hasGuestSignedDocLocally(docNo, name) || guestSignedNamesSet.has(name))
   ) {
-    openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${docNo}）已經簽過名了，確定要再補簽一次嗎？`, () =>
+    openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${formatDisplayDocNo(docNo)}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
     );
     return;
@@ -478,7 +478,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     ? '本次僅模擬工班畫面。'
     : '請向會議主持人確認已收到本次簽名。';
   document.getElementById('guestReceiptMeta').innerHTML = `
-    <div class="flex justify-between"><span class="text-slate-400">簽到單號</span><span class="font-mono font-bold">${escapeHtml(sigRecord.docNo)}</span></div>
+    <div class="flex justify-between"><span class="text-slate-400">簽到單號</span><span class="font-mono font-bold">${escapeHtml(formatDisplayDocNo(sigRecord.docNo))}</span></div>
     <div class="flex justify-between"><span class="text-slate-400">簽名人員</span><span class="font-bold">${escapeHtml(name)}（${escapeHtml(role)}）</span></div>
     <div class="flex justify-between"><span class="text-slate-400">所屬廠商</span><span class="font-semibold">${escapeHtml(contractor)}</span></div>
     <div class="flex justify-between"><span class="text-slate-400">簽到時間</span><span class="font-mono font-bold tabular-nums">${getLocalDateString()} ${sigRecord.time}</span></div>
