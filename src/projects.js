@@ -1,4 +1,4 @@
-// Enterprise Project Teams, Archive Room & PM Handover (Firebase Auth + Firestore)
+// Enterprise Project Teams, Archive Room, PM Handover & Project Management (Firebase Auth + Firestore)
 (function () {
   const FB_CFG = {
     apiKey: 'AIzaSyAlZDIvaHPHB13ur74Nc7andPlary4-WUM',
@@ -20,7 +20,9 @@
   const isGuest = () => { const s = new URLSearchParams(location.search); return s.has('g') || s.has('guest'); };
   const getDb = () => (window.firebase && window.firebase.apps.length ? window.firebase.firestore() : null);
   const getProj = () => ent.projects.find((p) => p.id === ent.selectedProjectId) || ent.projects[0] || null;
-  const isPmOrAdmin = (p) => !!(p && ent.user && (ent.user.email === (p.pmEmail || '').toLowerCase() || (p.adminEmails || []).some((x) => x.toLowerCase() === ent.user.email)));
+  const isAdmin = (p) => !!(p && ent.user && (p.adminEmails || []).some((x) => String(x || '').toLowerCase() === ent.user.email));
+  const isPmOrAdmin = (p) => !!(p && ent.user && (ent.user.email === String(p.pmEmail || '').toLowerCase() || isAdmin(p)));
+  const isArchived = (p) => !!(p && p.status === 'archived');
   const nowStr = () => {
     const d = new Date(), z = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
@@ -100,7 +102,12 @@
       ]);
       const m = new Map();
       snaps.forEach((s) => s.forEach((d) => m.set(d.id, { id: d.id, ...d.data() })));
-      ent.projects = [...m.values()].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      ent.projects = [...m.values()].sort((a, b) => {
+        const aArch = a.status === 'archived' ? 1 : 0;
+        const bArch = b.status === 'archived' ? 1 : 0;
+        if (aArch !== bArch) return aArch - bArch;
+        return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+      });
       if (!ent.projects.some((p) => p.id === ent.selectedProjectId)) ent.selectedProjectId = ent.projects[0]?.id || '';
       try { localStorage.setItem(ACTIVE_KEY, ent.selectedProjectId); } catch (_) {}
       await loadDetails();
@@ -135,13 +142,15 @@
     const ts = nowStr();
     try {
       const ref = await db.collection('projects').add({
-        code, name, client, contractors: [contractor], pmEmail: ent.user.email, pmName: ent.user.name,
-        adminEmails: [ent.user.email], memberEmails: [ent.user.email], inviteCode, createdAt: ts,
+        code, name, client, contractors: [contractor], status: 'active',
+        pmEmail: ent.user.email, pmName: ent.user.name,
+        adminEmails: [ent.user.email], memberEmails: [ent.user.email], inviteCode, createdAt: ts, updatedAt: ts,
         members: [{ email: ent.user.email, name: ent.user.name, title: '專案負責人 (PM)', role: 'pm', joinedAt: ts }],
       });
       await db.collection('inviteCodes').doc(inviteCode).set({ projectId: ref.id, projectName: name, createdAt: ts });
       await ref.collection('handoverLogs').add({ at: ts, fromName: '系統建檔', fromEmail: '', toName: ent.user.name, toEmail: ent.user.email, operator: ent.user.name, note: '建立工程專案與專屬檔案室。' });
       ent.selectedProjectId = ref.id;
+      ent.activeSubTab = 'archive';
       await window.refreshEnterpriseProjects();
       showToast(`已建立專案「${name}」！`, 'success');
     } catch (e) { showToast('建立失敗：' + (e.message || e), 'error'); }
@@ -169,6 +178,7 @@
   window.copyEnterpriseInviteLink = function () {
     const p = getProj();
     if (!p) return;
+    if (isArchived(p)) return showToast('此專案已結案封存，如需邀請新成員請先重新啟用。', 'info');
     const url = `${location.origin}${location.pathname}?join=${encodeURIComponent(p.inviteCode)}`;
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(() => showToast('已複製小組邀請連結！', 'success'));
     else showToast(`邀請碼：${p.inviteCode}`, 'info');
@@ -177,6 +187,7 @@
   window.submitCurrentMeetingToProjectArchive = async function () {
     const db = getDb(), p = getProj(), m = window.currentMeeting;
     if (!ent.user || !p) { showToast('請先至「專案紀錄」登入並選擇專案', 'info'); if (typeof switchTab === 'function') switchTab(4); return; }
+    if (isArchived(p)) return showToast('此專案已結案封存，無法送交新紀錄；如需補件請由負責人重新啟用專案。', 'error');
     if (!m?.docNo) return showToast('目前沒有可送交的會議紀錄', 'error');
     try {
       const snap = JSON.parse(JSON.stringify(m));
@@ -234,11 +245,105 @@
       else members.push({ email: newEmail, name: newName, title: '專案負責人 (PM)', role: 'pm', joinedAt: nowStr() });
       if (!emails.some((x) => x.toLowerCase() === newEmail)) emails.push(newEmail);
       const ref = db.collection('projects').doc(p.id);
-      await ref.update({ pmEmail: newEmail, pmName: newName, members, memberEmails: emails });
+      await ref.update({ pmEmail: newEmail, pmName: newName, members, memberEmails: emails, updatedAt: nowStr() });
       await ref.collection('handoverLogs').add({ at: nowStr(), fromName: oldName, fromEmail: oldEm, toName: newName, toEmail: newEmail, operator: ent.user.name, note });
       await window.refreshEnterpriseProjects();
       showToast(`已將專案完整移交給 ${newName}！`, 'success');
     } catch (e) { showToast('移交失敗：' + (e.message || e), 'error'); }
+  };
+
+  window.saveEnterpriseProjectSettings = async function () {
+    const db = getDb(), p = getProj();
+    if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可編輯專案資料', 'error');
+    const name = (byId('entEditProjName')?.value || '').trim();
+    const code = (byId('entEditProjCode')?.value || '').trim();
+    const client = (byId('entEditProjClient')?.value || '').trim() || '業主單位';
+    const rawContractors = (byId('entEditProjContractors')?.value || '').trim();
+    if (!name) return showToast('工程專案名稱不可為空', 'error');
+    if (!code) return showToast('專案代碼不可為空', 'error');
+    const contractors = rawContractors ? rawContractors.split(/[,，、\n]+/).map((s) => s.trim()).filter(Boolean) : ['主要承攬商'];
+    const ts = nowStr();
+    try {
+      const ref = db.collection('projects').doc(p.id);
+      await ref.update({ name, code, client, contractors, updatedAt: ts });
+      if (p.inviteCode && name !== p.name) {
+        try { await db.collection('inviteCodes').doc(p.inviteCode).update({ projectName: name }); } catch (_) {}
+      }
+      await ref.collection('handoverLogs').add({
+        at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
+        toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
+        operator: ent.user.name,
+        note: `編輯專案資料：${code}｜${name}（業主：${client}）。`,
+      });
+      await window.refreshEnterpriseProjects();
+      showToast('已更新專案資料！', 'success');
+    } catch (e) { showToast('更新專案資料失敗：' + (e.message || e), 'error'); }
+  };
+
+  window.toggleEnterpriseProjectArchive = async function () {
+    const db = getDb(), p = getProj();
+    if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可調整專案狀態', 'error');
+    const nextArchived = !isArchived(p);
+    const msg = nextArchived
+      ? `確定要將「${p.name}」設為結案封存嗎？\n\n封存後歷史會議紀錄與交接軌跡皆會完整保留並可匯出，但現場將無法再送交新單據（隨時可重新啟用）。`
+      : `確定要重新啟用已封存的專案「${p.name}」嗎？\n\n重新啟用後，小組成員將可繼續送交會議紀錄。`;
+    if (!window.confirm(msg)) return;
+    const ts = nowStr();
+    try {
+      const ref = db.collection('projects').doc(p.id);
+      await ref.update({
+        status: nextArchived ? 'archived' : 'active',
+        archivedAt: nextArchived ? ts : '',
+        archivedBy: nextArchived ? ent.user.name : '',
+        updatedAt: ts,
+      });
+      await ref.collection('handoverLogs').add({
+        at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
+        toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
+        operator: ent.user.name,
+        note: nextArchived ? '專案設為結案封存（歷史紀錄保留唯讀）。' : '專案由結案封存狀態重新啟用。',
+      });
+      await window.refreshEnterpriseProjects();
+      showToast(nextArchived ? `專案「${p.name}」已結案封存` : `專案「${p.name}」已重新啟用`, 'success');
+    } catch (e) { showToast('狀態變更失敗：' + (e.message || e), 'error'); }
+  };
+
+  async function deleteSubcollectionDocs(colRef) {
+    while (true) {
+      const snap = await colRef.limit(350).get();
+      if (snap.empty) break;
+      const batch = colRef.firestore.batch();
+      snap.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+      if (snap.size < 350) break;
+    }
+  }
+
+  window.deleteEnterpriseProject = async function () {
+    const db = getDb(), p = getProj();
+    if (!db || !p) return;
+    if (!isAdmin(p)) return showToast('僅建案初始管理員可永久刪除專案；負責人可使用「結案封存」保留紀錄。', 'error');
+    const typed = (byId('entDeleteConfirmName')?.value || '').trim();
+    if (typed !== String(p.name || '').trim()) {
+      return showToast(`請完整輸入專案名稱「${p.name}」以確認永久刪除`, 'error');
+    }
+    const ok = window.confirm(`最後確認：即將永久刪除專案「${p.name}」（含所有檔案室會議紀錄與移交軌跡），刪除後無法復原！\n\n建議先點選「匯出交接清冊」備份。確定要永久刪除嗎？`);
+    if (!ok) return;
+    try {
+      const ref = db.collection('projects').doc(p.id);
+      await deleteSubcollectionDocs(ref.collection('records'));
+      await deleteSubcollectionDocs(ref.collection('handoverLogs'));
+      if (p.inviteCode) {
+        try { await db.collection('inviteCodes').doc(p.inviteCode).delete(); } catch (_) {}
+      }
+      await ref.delete();
+      const deletedName = p.name;
+      ent.selectedProjectId = '';
+      ent.activeSubTab = 'archive';
+      try { localStorage.removeItem(ACTIVE_KEY); } catch (_) {}
+      await window.refreshEnterpriseProjects();
+      showToast(`已永久刪除專案「${deletedName}」`, 'info');
+    } catch (e) { showToast('永久刪除失敗（請確認管理員權限或 Firestore 規則）：' + (e.message || e), 'error'); }
   };
 
   window.exportEnterpriseHandoverPack = function () {
@@ -257,23 +362,35 @@
       mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.78rem] text-slate-300 mt-0.5">現場結案自動歸檔給專案負責人，人員調動可一鍵移交整案紀錄</p></div><button type="button" onclick="signInEnterpriseAccount()" class="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs"><i class="fa-brands fa-google mr-1"></i>Google 登入企業專案</button></div></div>`;
       return;
     }
-    const p = getProj(), isPm = isPmOrAdmin(p), pend = ent.records.filter((r) => r.status === 'pending').length;
-    const opts = ent.projects.map((x) => `<option value="${escapeHtml(x.id)}" ${p && x.id === p.id ? 'selected' : ''}>${escapeHtml(x.code)} ｜ ${escapeHtml(x.name)}</option>`).join('');
+    const p = getProj(), isPm = isPmOrAdmin(p), isAdm = isAdmin(p), arch = isArchived(p);
+    const pend = ent.records.filter((r) => r.status === 'pending').length;
+    const opts = ent.projects.map((x) => `<option value="${escapeHtml(x.id)}" ${p && x.id === p.id ? 'selected' : ''}>${x.status === 'archived' ? '[已封存] ' : ''}${escapeHtml(x.code)} ｜ ${escapeHtml(x.name)}</option>`).join('');
     let body = '';
     if (!p) {
       body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">建立第一個工程專案（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
     } else if (ent.activeSubTab === 'archive') {
       const list = ent.records.filter((r) => ent.archiveFilter === 'all' || r.status === ent.archiveFilter);
+      const archBanner = arch ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"><div><i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i><strong>此專案已結案封存</strong>（${escapeHtml(p.archivedAt || '')}），歷史紀錄保留唯讀，無法再送交新單據。</div>${isPm ? '<button type="button" onclick="setEnterpriseSubTab(\'settings\')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[0.72rem]">前往專案設定</button>' : ''}</div>` : '';
       const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
-      body = `<div class="p-4 space-y-3 bg-slate-50/50"><div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出交接清冊</button></div></div><div class="space-y-2">${rows}</div></div>`;
+      body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出交接清冊</button></div></div><div class="space-y-2">${rows}</div></div>`;
     } else if (ent.activeSubTab === 'team') {
       const mHtml = (p.members || []).map((m) => `<div class="bg-white rounded-xl border ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? 'border-teal-400' : 'border-slate-200'} px-3 py-2 flex items-center justify-between"><div><div class="text-xs font-bold">${escapeHtml(m.name)} ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[0.65rem]">負責人</span>' : ''}</div><div class="text-[0.72rem] text-slate-500">${escapeHtml(m.title || '成員')} ・ ${escapeHtml(m.email)}</div></div></div>`).join('');
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="space-y-2"><div class="text-xs font-extrabold">工程小組成員（${(p.members || []).length} 人）</div>${mHtml}</div><div class="space-y-3"><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="text-xs font-extrabold">邀請碼：${escapeHtml(p.inviteCode)}</div><button type="button" onclick="copyEnterpriseInviteLink()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">複製邀請連結（貼到 LINE）</button></div><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="flex gap-2"><input id="entJoinCodeInput" placeholder="邀請碼" class="flex-1 h-9 px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="px-3 bg-teal-600 text-white font-bold rounded-lg text-xs">加入</button></div><input id="entNewProjName" placeholder="或輸入新專案名稱" class="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" class="w-full bg-slate-100 font-bold py-2 rounded-lg text-xs">＋ 建立新專案</button></div></div></div>`;
-    } else {
+    } else if (ent.activeSubTab === 'handover') {
       const lHtml = ent.handoverLogs.map((l) => `<div class="text-xs bg-white rounded-lg border border-slate-200 p-2.5"><div class="font-mono text-[0.7rem] text-slate-400">${escapeHtml(l.at)} ・ ${escapeHtml(l.operator)}</div><div class="font-bold">${escapeHtml(l.fromName)} → ${escapeHtml(l.toName)}</div><div class="text-slate-600">${escapeHtml(l.note)}</div></div>`).join('') || '<div class="text-xs text-slate-400">尚無移交紀錄</div>';
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><div class="text-xs font-extrabold">專案負責人移交（完整移植）</div><div class="text-[0.75rem] text-slate-500">現任：<strong>${escapeHtml(p.pmName)}</strong>（${escapeHtml(p.pmEmail)}）</div>${isPm ? '<input id="entHandoverNewEmail" type="email" placeholder="新任負責人 Google 信箱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entHandoverNewName" placeholder="新任負責人姓名（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><select id="entHandoverOldAction" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg bg-white"><option value="keep">原負責人保留為一般成員</option><option value="remove">原負責人移除本專案權限</option></select><input id="entHandoverNote" placeholder="交接備註" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="executeEnterpriseHandover()" class="w-full bg-slate-900 text-white font-bold py-2.5 rounded-lg text-xs">確認移交專案負責人</button>' : '<div class="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg">僅現任專案負責人或管理員可移交。</div>'}</div><div class="space-y-2"><div class="text-xs font-extrabold">移交稽核軌跡</div>${lHtml}</div></div>`;
+    } else {
+      const contractorsStr = (p.contractors || []).join('、');
+      const editCard = isPm
+        ? `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-pen-to-square text-teal-600"></i><span>編輯專案基本資料</span></div><div class="space-y-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">工程專案名稱</label><input id="entEditProjName" value="${escapeHtml(p.name || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">專案代碼</label><input id="entEditProjCode" value="${escapeHtml(p.code || '')}" class="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">業主單位</label><input id="entEditProjClient" value="${escapeHtml(p.client || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">主要承攬商（多筆請以頓號或逗號分隔）</label><input id="entEditProjContractors" value="${escapeHtml(contractorsStr)}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><button type="button" onclick="saveEnterpriseProjectSettings()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-lg text-xs">儲存專案資料</button></div></div>`
+        : `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs text-slate-600"><div class="font-extrabold text-slate-900">專案基本資料（唯讀）</div><div>名稱：${escapeHtml(p.name || '-')}</div><div>代碼：${escapeHtml(p.code || '-')}</div><div>業主：${escapeHtml(p.client || '-')}</div><div>承攬商：${escapeHtml(contractorsStr || '-')}</div><div class="text-[0.72rem] text-slate-400 pt-1">僅現任專案負責人或管理員可修改專案設定。</div></div>`;
+      const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">先匯出交接清冊</button></div></div>`;
+      const deleteCard = isAdm
+        ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的檔案室會議紀錄、移交軌跡與邀請碼，刪除後無法復原。請先輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
+        : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限建案初始管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
+      body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
-    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）</p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">重新整理</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button></div></div>` : ''}${body}</div>`;
+    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）</p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">重新整理</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
   }
   window.renderEnterpriseWorkspace = renderEnterpriseWorkspace;
 
