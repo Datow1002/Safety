@@ -498,6 +498,10 @@ img,video{
 .col-span-2{
   grid-column:span 2 / span 2;
 }
+.-mx-1{
+  margin-left:-0.25rem;
+  margin-right:-0.25rem;
+}
 .mx-auto{
   margin-left:auto;
   margin-right:auto;
@@ -639,6 +643,9 @@ img,video{
 }
 .max-h-\[92dvh\]{
   max-height:92dvh;
+}
+.min-h-\[1\.25rem\]{
+  min-height:1.25rem;
 }
 .min-h-\[210px\]{
   min-height:210px;
@@ -785,6 +792,9 @@ img,video{
 }
 .grid-cols-2{
   grid-template-columns:repeat(2, minmax(0, 1fr));
+}
+.grid-cols-3{
+  grid-template-columns:repeat(3, minmax(0, 1fr));
 }
 .grid-cols-4{
   grid-template-columns:repeat(4, minmax(0, 1fr));
@@ -2087,6 +2097,10 @@ img,video{
 
   .lg\:grid-cols-5{
     grid-template-columns:repeat(5, minmax(0, 1fr));
+  }
+
+  .lg\:grid-cols-6{
+    grid-template-columns:repeat(6, minmax(0, 1fr));
   }
 
   .lg\:pb-10{
@@ -4056,9 +4070,14 @@ body.kb-open #hostMobileBottomNav{
                             </div>
                         </div>
 
-                        <div class="p-5 space-y-5">
-                            <!-- Trade Preset Cards -->
-                            <div id="hazardPresetsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5"></div>
+                        <div class="p-4 sm:p-5 space-y-4">
+                            <!-- Category Underline Tabs & Selected Summary -->
+                            <div class="space-y-2.5">
+                                <div id="hazardTradeTabs" class="flex items-center gap-1 overflow-x-auto border-b border-slate-200 -mx-1 px-1"></div>
+                                <div id="hazardSelectedSummary" class="text-xs text-slate-500 font-medium min-h-[1.25rem]"></div>
+                            </div>
+                            <!-- Trade Preset Cards (3-col icon-top grid) -->
+                            <div id="hazardPresetsGrid" class="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2.5"></div>
 
                             <!-- Clean 2-Column Hazards & Measures -->
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
