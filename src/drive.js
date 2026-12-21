@@ -420,7 +420,16 @@ function buildMultipartRelatedBody(metadataObj, fileBlob, fileMimeType) {
 async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false) {
   const folderId = await ensurePersonalDriveFolder();
   const mp = buildMultipartRelatedBody(
-    { name: filename, parents: [folderId], mimeType: 'application/pdf', appProperties: { docNo: String(window.currentMeeting?.docNo || '') } },
+      {
+      name: filename,
+      parents: [folderId],
+      mimeType: 'application/pdf',
+      appProperties: {
+        docNo: String(window.currentMeeting?.docNo || ''),
+        contentRevision: typeof computeMeetingIntegrityCode === 'function' && window.currentMeeting ? String(computeMeetingIntegrityCode(window.currentMeeting) || '') : String(window.currentMeeting?.updatedAt || ''),
+        reportType: 'tbm-a4-pdf',
+      },
+    },
     pdfBlob,
     'application/pdf'
   );
