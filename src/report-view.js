@@ -89,3 +89,28 @@ function blobToBase64(blob) {
     r.readAsDataURL(blob);
   });
 }
+async function sharePdfWithSystemSheet() {
+  const btn = document.getElementById('btnSharePdfNative');
+  if (btn) btn.disabled = true;
+  showToast('⏳ 正在準備 A4 PDF 分享檔...', 'info');
+  try {
+    const filename = buildExportFilename('pdf');
+    const pdfBlob = await generateSinglePagePdfBlob();
+    const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [pdfFile] }) && typeof navigator.share === 'function') {
+      await navigator.share({
+        title: filename.replace(/\.pdf$/i, ''),
+        files: [pdfFile],
+      });
+      showToast('已開啟系統分享選單', 'success');
+      return;
+    }
+    triggerBlobDownload(pdfBlob, filename);
+    showToast('此裝置不支援直接分享檔案，已改為下載 A4 PDF。', 'info');
+  } catch (e) {
+    if (e?.name !== 'AbortError') showToast('分享失敗：' + (e.message || e), 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+window.sharePdfWithSystemSheet = sharePdfWithSystemSheet;
