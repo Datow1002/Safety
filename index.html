@@ -1377,6 +1377,9 @@ img,video{
 .text-\[0\.7rem\]{
   font-size:0.7rem;
 }
+.text-\[11px\]{
+  font-size:11px;
+}
 .text-base{
   font-size:1rem;
   line-height:1.5rem;
@@ -11789,6 +11792,89 @@ function bindSitePhotoLightbox() {
   container.addEventListener('click', (e) => {
     const img = e.target.closest('img');
     if (img && img.src) openSitePhotoLightbox(img.src);
+  });
+}
+
+
+function registerSafeSiteServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  if (!/^https?:$/.test(location.protocol)) return;
+  if (location.protocol === 'http:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+  navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+}
+
+function mountInAppBrowserBanner() {
+  if (document.getElementById('inAppBrowserGuardBanner')) return;
+  const ua = navigator.userAgent || '';
+  const isInApp = /\bLine\//i.test(ua) || /FBAN|FBAV|Instagram|MicroMessenger/i.test(ua);
+  if (!isInApp) return;
+  const bar = document.createElement('div');
+  bar.id = 'inAppBrowserGuardBanner';
+  bar.className = 'sticky top-0 z-[120] bg-amber-400 text-slate-950 px-3 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow';
+  bar.innerHTML = `
+    <span>偵測到您正使用 App 內建瀏覽器（如 LINE），建議改用 Safari／Chrome 開啟以確保簽名與存檔正常。</span>
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button type="button" id="copyUrlForExternalBrowserBtn" class="bg-slate-950 text-white px-2.5 py-1 rounded-md text-[11px] font-bold">複製網址</button>
+      <button type="button" id="dismissInAppBannerBtn" aria-label="關閉提示" class="px-1.5 py-1 text-slate-900 font-bold">✕</button>
+    </div>
+  `;
+  document.body.prepend(bar);
+  byId('copyUrlForExternalBrowserBtn')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      showToast('已複製網址，請貼到 Safari 或 Chrome 開啟', 'success');
+    } catch {
+      showToast('請點右上角選單選擇「以預設瀏覽器開啟」', 'info');
+    }
+  });
+  byId('dismissInAppBannerBtn')?.addEventListener('click', () => bar.remove());
+}
+
+async function cleanupExpiredRemoteRelays() {
+  if (window.__tbmExpiredCleanupDone) return;
+  window.__tbmExpiredCleanupDone = true;
+  if (new URLSearchParams(location.search).has('g') || new URLSearchParams(location.search).has('guest')) return;
+  const url = typeof relayEndpoint === 'function' ? relayEndpoint() : '';
+  if (!url || detectRemoteRelayType(url) !== 'firebase') return;
+  const now = Date.now();
+  const list = Array.isArray(window.savedMeetings) ? window.savedMeetings : [];
+  const targets = list.filter((m) => {
+    if (!m || !m.docNo || m.relayCleaned) return false;
+    const exp = Number(m.relayExpiresAt || 0);
+    const issued = Number(m.relayIssuedAt || 0);
+    const isExpired = (exp > 0 && now > exp) || (issued > 0 && now - issued > 24 * 3600 * 1000);
+    if (!isExpired) return false;
+    if (window.currentMeeting && window.currentMeeting.docNo === m.docNo && exp > now) return false;
+    return true;
+  });
+  if (!targets.length) return;
+  let cleanedAny = false;
+  for (const m of targets.slice(0, 8)) {
+    const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
+    try {
+      const [bRes, sRes] = await Promise.all([
+        fetch(`${url}/tbm_briefs/${docKey}.json`, { method: 'DELETE' }),
+        fetch(`${url}/tbm_sigs/${docKey}.json`, { method: 'DELETE' }),
+      ]);
+      if (bRes.ok && sRes.ok) {
+        m.relayCleaned = true;
+        delete m.relayKey;
+        cleanedAny = true;
+      }
+    } catch {}
+  }
+  if (cleanedAny && typeof persistAllStateImmediately === 'function') {
+    try {
+      persistAllStateImmediately(false);
+    } catch {}
+  }
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  window.addEventListener('load', () => {
+    registerSafeSiteServiceWorker();
+    mountInAppBrowserBanner();
+    setTimeout(() => cleanupExpiredRemoteRelays(), 3500);
   });
 }
 </script>
