@@ -538,7 +538,7 @@ const _origPersistAllStateImmediately =
   typeof persistAllStateImmediately === 'function' ? persistAllStateImmediately : null;
 if (_origPersistAllStateImmediately) {
   persistAllStateImmediately = function guardedPersistAllStateImmediately(triggerCloud = true) {
-    if (window.__tbmWipingLocalData) return;
+    if (window.__tbmWipingLocalData) return Promise.resolve(false);
     return _origPersistAllStateImmediately(triggerCloud);
   };
 }
@@ -869,7 +869,9 @@ async function cleanupExpiredRemoteRelays() {
         if (added > 0) {
           try {
             if (isCur && typeof renderSignedWorkersList === 'function') renderSignedWorkersList();
-            if (typeof persistAllStateImmediately === 'function') persistAllStateImmediately(false);
+           const savedOk =
+              typeof persistAllStateImmediately === 'function' ? await persistAllStateImmediately(false) : false;
+            if (!savedOk) continue;
           } catch {
             continue;
           }
