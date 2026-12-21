@@ -996,6 +996,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   switchTab(window.activeTab || 1);
 
   if (hasValidSession) pullFromCloudNow(true);
+  else if (typeof trySilentGoogleReconnect === 'function') trySilentGoogleReconnect();
 
   document.addEventListener('click', (e) => {
     const pop = document.getElementById('accountPopover');

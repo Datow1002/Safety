@@ -148,6 +148,9 @@ async function finalizeGoogleAccountSignIn(user, accessToken, expiresAt, silentM
   scheduleSilentRefresh();
   closeCommercialWelcomeModal(false);
   updateGoogleAccountUi();
+  if (typeof window.syncEnterpriseAuthFromGoogleToken === 'function') {
+    window.syncEnterpriseAuthFromGoogleToken(accessToken, user?.email).catch(() => {});
+  }
   await pullFromCloudNow(silentMode);
   if (!silentMode) showToast(`✅ 歡迎 ${window.googleAuthState.user?.name || ''}！已連結個人雲端硬碟`, 'success');
   const pending = window._pendingCloudAction;
@@ -273,6 +276,11 @@ function signOutGoogleAccount() {
     sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
     localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
     localStorage.removeItem(STORAGE_KEYS.GOOGLE_PROFILE);
+  } catch (e) {}
+  try {
+    if (window.firebase?.apps?.length && window.firebase.auth().currentUser) {
+      window.firebase.auth().signOut().catch(() => {});
+    }
   } catch (e) {}
   closeAccountPopover();
   updateGoogleAccountUi();
@@ -847,3 +855,27 @@ function closeCommercialWelcomeModal(remember = true) {
     } catch (e) {}
   }
 }
+
+window.syncGoogleDriveFromFirebaseResult = async function (fbResult) {
+  try {
+    const accessToken = fbResult?.credential?.accessToken;
+    const fbUser = fbResult?.user;
+    if (!accessToken || !fbUser?.email) return;
+    const nextEmail = String(fbUser.email).trim().toLowerCase();
+    if (isPersonalDriveConnected() && String(window.googleAuthState.user?.email || '').toLowerCase() === nextEmail) {
+      return;
+    }
+    const prevOwner = getLocalWorkspaceOwnerEmail();
+    if (prevOwner && prevOwner !== nextEmail && hasLocalWorkspaceUserData()) {
+      return;
+    }
+    const user = {
+      email: fbUser.email,
+      name: fbUser.displayName || fbUser.email,
+      picture: fbUser.photoURL || '',
+    };
+    await finalizeGoogleAccountSignIn(user, accessToken, Date.now() + 3300 * 1000, true);
+  } catch (e) {
+    console.warn('Sync Drive from Firebase skipped:', e);
+  }
+};

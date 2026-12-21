@@ -11,10 +11,12 @@
   };
   const ACTIVE_KEY = 'tbm_enterprise_active_project_v1';
   const ent = (window.enterpriseState = {
-    sdkReady: false, sdkLoading: false, user: null, projects: [],
+    sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
+    user: null, projects: [],
     selectedProjectId: '', activeSubTab: 'archive', archiveFilter: 'all',
     records: [], handoverLogs: [], pendingJoinCode: '',
   });
+  let fbReadyPromise = null;
   try { ent.selectedProjectId = localStorage.getItem(ACTIVE_KEY) || ''; } catch (_) {}
 
   const isGuest = () => { const s = new URLSearchParams(location.search); return s.has('g') || s.has('guest'); };
@@ -39,37 +41,118 @@
 
   async function ensureFb() {
     if (ent.sdkReady) return true;
-    if (ent.sdkLoading || !/^https?:$/.test(location.protocol)) return false;
+    if (!/^https?:$/.test(location.protocol)) {
+      ent.authChecking = false;
+      renderEnterpriseWorkspace();
+      return false;
+    }
+    if (fbReadyPromise) return fbReadyPromise;
     ent.sdkLoading = true;
-    try {
-      const b = 'https://www.gstatic.com/firebasejs/10.12.5/';
-      await loadJs(b + 'firebase-app-compat.js');
-      await loadJs(b + 'firebase-auth-compat.js');
-      await loadJs(b + 'firebase-firestore-compat.js');
-      if (!window.firebase.apps.length) window.firebase.initializeApp(FB_CFG);
-      ent.sdkReady = true;
-      window.firebase.auth().onAuthStateChanged(async (u) => {
-        ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
-        if (ent.user) {
-          if (ent.pendingJoinCode) { const c = ent.pendingJoinCode; ent.pendingJoinCode = ''; await window.joinEnterpriseProjectByCode(c); }
-          else await window.refreshEnterpriseProjects();
-        } else { ent.projects = []; ent.records = []; ent.handoverLogs = []; renderEnterpriseWorkspace(); }
-      });
-      return true;
-    } catch (e) { console.warn('Firebase skip:', e); return false; }
-    finally { ent.sdkLoading = false; }
+    fbReadyPromise = (async () => {
+      try {
+        const b = 'https://www.gstatic.com/firebasejs/10.12.5/';
+        await loadJs(b + 'firebase-app-compat.js');
+        await Promise.all([
+          loadJs(b + 'firebase-auth-compat.js'),
+          loadJs(b + 'firebase-firestore-compat.js'),
+        ]);
+        if (!window.firebase.apps.length) window.firebase.initializeApp(FB_CFG);
+        const auth = window.firebase.auth();
+        try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (_) {}
+        auth.getRedirectResult().then((res) => {
+          if (res?.credential?.accessToken && typeof window.syncGoogleDriveFromFirebaseResult === 'function') {
+            window.syncGoogleDriveFromFirebaseResult(res);
+          }
+        }).catch((e) => console.warn('Firebase redirect result:', e));
+        ent.sdkReady = true;
+        auth.onAuthStateChanged(async (u) => {
+          ent.authChecking = false;
+          ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
+          if (ent.user) {
+            if (ent.pendingJoinCode) { const c = ent.pendingJoinCode; ent.pendingJoinCode = ''; await window.joinEnterpriseProjectByCode(c); }
+            else await window.refreshEnterpriseProjects();
+          } else {
+            ent.projects = []; ent.records = []; ent.handoverLogs = [];
+            renderEnterpriseWorkspace();
+            const tok = window.googleAuthState?.accessToken;
+            const exp = window.googleAuthState?.expiresAt || 0;
+            if (tok && Date.now() < exp - 15000) {
+              window.syncEnterpriseAuthFromGoogleToken(tok, window.googleAuthState?.user?.email).catch(() => {});
+            }
+          }
+        });
+        return true;
+      } catch (e) {
+        console.warn('Firebase skip:', e);
+        ent.authChecking = false;
+        renderEnterpriseWorkspace();
+        fbReadyPromise = null;
+        return false;
+      } finally {
+        ent.sdkLoading = false;
+      }
+    })();
+    return fbReadyPromise;
   }
 
-  window.signInEnterpriseAccount = async function () {
-    if (!(await ensureFb())) return showToast('目前為離線環境，無法連線企業雲端檔案室。', 'error');
+  window.syncEnterpriseAuthFromGoogleToken = async function (accessToken, expectedEmail) {
+    if (!accessToken) return false;
+    if (!(await ensureFb())) return false;
     try {
-      const p = new window.firebase.auth.GoogleAuthProvider();
-      p.setCustomParameters({ prompt: 'select_account' });
-      await window.firebase.auth().signInWithPopup(p);
-      showToast('已登入企業專案檔案室！', 'success');
+      const auth = window.firebase.auth();
+      const curEmail = (auth.currentUser?.email || '').toLowerCase();
+      if (curEmail && (!expectedEmail || curEmail === String(expectedEmail).toLowerCase())) return true;
+      const cred = window.firebase.auth.GoogleAuthProvider.credential(null, accessToken);
+      await auth.signInWithCredential(cred);
+      return true;
     } catch (e) {
-      if (e?.code === 'auth/popup-blocked') await window.firebase.auth().signInWithRedirect(new window.firebase.auth.GoogleAuthProvider());
-      else if (e?.code !== 'auth/popup-closed-by-user') showToast('登入失敗：' + (e.message || e.code), 'error');
+      console.warn('Silent Firebase sync skipped:', e?.code || e);
+      return false;
+    }
+  };
+
+  window.signInEnterpriseAccount = async function (forceSelectAccount = false) {
+    if (ent.signingIn) return;
+    ent.signingIn = true;
+    renderEnterpriseWorkspace();
+    try {
+      if (!(await ensureFb())) {
+        showToast('目前為離線環境，無法連線企業雲端檔案室。', 'error');
+        return;
+      }
+      if (!forceSelectAccount && window.googleAuthState?.accessToken && Date.now() < (window.googleAuthState.expiresAt || 0) - 15000) {
+        const synced = await window.syncEnterpriseAuthFromGoogleToken(window.googleAuthState.accessToken, window.googleAuthState.user?.email);
+        if (synced) {
+          showToast('已自動沿用 Google 帳號登入企業專案！', 'success');
+          return;
+        }
+      }
+      const p = new window.firebase.auth.GoogleAuthProvider();
+      p.addScope('https://www.googleapis.com/auth/drive.file');
+      const params = {};
+      if (forceSelectAccount) {
+        params.prompt = 'select_account';
+      } else {
+        const rem = typeof getRememberedGoogleProfile === 'function' ? getRememberedGoogleProfile() : null;
+        if (rem?.email) params.login_hint = rem.email;
+      }
+      if (Object.keys(params).length) p.setCustomParameters(params);
+      const res = await window.firebase.auth().signInWithPopup(p);
+      if (res?.credential?.accessToken && typeof window.syncGoogleDriveFromFirebaseResult === 'function') {
+        window.syncGoogleDriveFromFirebaseResult(res);
+      }
+      showToast('已登入企業專案檔案室（並同步雲端硬碟）！', 'success');
+    } catch (e) {
+      if (e?.code === 'auth/popup-blocked') {
+        const p2 = new window.firebase.auth.GoogleAuthProvider();
+        p2.addScope('https://www.googleapis.com/auth/drive.file');
+        await window.firebase.auth().signInWithRedirect(p2);
+      } else if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
+        showToast('登入失敗：' + (e.message || e.code), 'error');
+      }
+    } finally {
+      ent.signingIn = false;
+      renderEnterpriseWorkspace();
     }
   };
 
@@ -93,6 +176,8 @@
   window.refreshEnterpriseProjects = async function () {
     const db = getDb();
     if (!db || !ent.user) return renderEnterpriseWorkspace();
+    ent.busy = true;
+    renderEnterpriseWorkspace();
     try {
       const em = ent.user.email;
       const snaps = await Promise.all([
@@ -112,7 +197,7 @@
       try { localStorage.setItem(ACTIVE_KEY, ent.selectedProjectId); } catch (_) {}
       await loadDetails();
     } catch (e) { showToast('讀取企業專案失敗：' + (e.message || e), 'error'); }
-    renderEnterpriseWorkspace();
+    finally { ent.busy = false; renderEnterpriseWorkspace(); }
   };
 
   window.selectEnterpriseProject = async (id) => { ent.selectedProjectId = id; try { localStorage.setItem(ACTIVE_KEY, id); } catch (_) {} await loadDetails(); renderEnterpriseWorkspace(); };
@@ -245,8 +330,8 @@
       else members.push({ email: newEmail, name: newName, title: '專案負責人 (PM)', role: 'pm', joinedAt: nowStr() });
       if (!emails.some((x) => x.toLowerCase() === newEmail)) emails.push(newEmail);
       const ref = db.collection('projects').doc(p.id);
-      await ref.update({ pmEmail: newEmail, pmName: newName, members, memberEmails: emails, updatedAt: nowStr() });
       await ref.collection('handoverLogs').add({ at: nowStr(), fromName: oldName, fromEmail: oldEm, toName: newName, toEmail: newEmail, operator: ent.user.name, note });
+      await ref.update({ pmEmail: newEmail, pmName: newName, members, memberEmails: emails, updatedAt: nowStr() });
       await window.refreshEnterpriseProjects();
       showToast(`已將專案完整移交給 ${newName}！`, 'success');
     } catch (e) { showToast('移交失敗：' + (e.message || e), 'error'); }
@@ -363,7 +448,10 @@
     const mount = byId('enterpriseProjectsMount');
     if (!mount) return;
     if (!ent.user) {
-      mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.78rem] text-slate-300 mt-0.5">現場結案自動歸檔給專案負責人，人員調動可一鍵移交整案紀錄</p></div><button type="button" onclick="signInEnterpriseAccount()" class="bg-teal-500 hover:bg-teal-400 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs"><i class="fa-brands fa-google mr-1"></i>Google 登入企業專案</button></div></div>`;
+      const btnHtml = ent.authChecking
+        ? `<span class="inline-flex items-center gap-1.5 bg-white/10 text-slate-200 font-semibold px-4 py-2 rounded-xl text-xs"><i class="fa-solid fa-spinner fa-spin text-teal-400"></i>正在恢復登入狀態...</span>`
+        : `<button type="button" onclick="signInEnterpriseAccount(false)" ${ent.signingIn ? 'disabled' : ''} class="bg-teal-500 hover:bg-teal-400 disabled:opacity-60 text-slate-950 font-bold px-4 py-2 rounded-xl text-xs">${ent.signingIn ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>登入中...' : '<i class="fa-brands fa-google mr-1"></i>Google 一鍵登入（同步雲端硬碟）'}</button>`;
+      mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.78rem] text-slate-300 mt-0.5">現場結案自動歸檔給專案負責人，人員調動可一鍵移交整案紀錄</p></div>${btnHtml}</div></div>`;
       return;
     }
     const p = getProj(), isPm = isPmOrAdmin(p), isAdm = isAdmin(p), arch = isArchived(p);
@@ -394,7 +482,7 @@
         : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限建案初始管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
-    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）</p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">重新整理</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
+    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）</p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
   }
   window.renderEnterpriseWorkspace = renderEnterpriseWorkspace;
 
