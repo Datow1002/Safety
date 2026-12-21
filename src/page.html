@@ -588,7 +588,7 @@
                             </button>
                         </div>
 
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
                                 <button type="button" id="btnSubmitProjectArchive" onclick="submitCurrentMeetingToProjectArchive()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold py-3 px-4 rounded-xl text-xs shadow-sm transition flex items-center justify-center gap-2">
                                         <i class="fa-solid fa-building-shield text-teal-100 text-sm"></i>
                                     <span>送交專案檔案室</span>
@@ -600,6 +600,10 @@
                             <button type="button" onclick="downloadSinglePagePdf()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2">
                                 <i class="fa-solid fa-file-pdf text-rose-600 text-sm"></i>
                                 <span>下載 A4 PDF</span>
+                            </button>
+                            <button type="button" id="btnSharePdfNative" onclick="sharePdfWithSystemSheet()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-share-from-square text-teal-700 text-sm"></i>
+                                <span>分享／存到檔案</span>
                             </button>
                             <button type="button" onclick="downloadReportPng()" class="bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition flex items-center justify-center gap-2">
                                 <i class="fa-solid fa-image text-emerald-600 text-sm"></i>
