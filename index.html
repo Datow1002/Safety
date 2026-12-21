@@ -5774,7 +5774,7 @@ FONT_SCALE: 'tbm_user_font_scale_v5',
 VOICE_PREFS: 'tbm_voice_prefs_v6',
 };
 const DEFAULT_BRAND_PROFILE = {
-name: 'SafeSite TBM',
+name: '工安簽TBM',
 subtitle: '職業安全衛生管理紀錄 ・ 勤前教育暨危害因素告知單 (TBM-KY)',
 logoDataUrl: '',
 defaultContractor: '',
@@ -6754,6 +6754,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (window.activeTab === 3 || window.isPcSplitMode) fitA4PreviewToScreen();
   });
 });
+
 function getRosterGroupName(w) {
   return w && w.contractor && w.contractor.trim() ? w.contractor.trim() : '未分類廠商';
 }
