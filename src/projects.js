@@ -207,12 +207,28 @@
   window.applyEnterpriseProjectToMeeting = function () {
     const p = getProj();
     if (!p || !window.currentMeeting) return;
-    window.currentMeeting.projectName = p.name || window.currentMeeting.projectName;
-    if (p.contractors?.[0]) window.currentMeeting.contractor = p.contractors[0];
-    if (typeof syncFormFromMeeting === 'function') syncFormFromMeeting();
-    if (typeof saveMeetingState === 'function') saveMeetingState();
-    showToast(`已套用專案「${p.name}」`, 'success');
-    if (typeof switchTab === 'function') switchTab(1);
+    const doApply = (createNew) => {
+      if (createNew && typeof createDefaultMeeting === 'function') {
+        window.currentMeeting = createDefaultMeeting(true);
+      }
+      window.currentMeeting.projectName = p.name || window.currentMeeting.projectName;
+      window.currentMeeting.isDefaultUnmodified = false;
+      if (p.contractors?.[0]) window.currentMeeting.contractor = p.contractors[0];
+      if (typeof syncFormFromCurrentMeeting === 'function') syncFormFromCurrentMeeting();
+      if (typeof persistAllStateImmediately === 'function') persistAllStateImmediately(true);
+      showToast(createNew ? `已開新單並套用專案「${p.name}」` : `已套用專案「${p.name}」`, 'success');
+      if (typeof switchTab === 'function') switchTab(1);
+    };
+    const sigCount = (window.currentMeeting.signatures || []).length;
+    if (sigCount > 0) {
+      askEnterpriseConfirm(
+        '目前已有人員簽名',
+        `目前會議（${window.currentMeeting.docNo || ''}）已有 ${sigCount} 人簽名。為避免修改已簽署內容，是否保留原紀錄並另開新單套用「${p.name}」？`,
+        () => doApply(true)
+      );
+      return;
+    }
+    doApply(false);
   };
 
   window.createEnterpriseProjectPrompt = async function () {
@@ -279,6 +295,11 @@
     if (isArchived(p)) return showToast('此專案已結案封存，無法送交新紀錄；如需補件請由負責人重新啟用專案。', 'error');
     if (!m?.docNo) return showToast('目前沒有可送交的會議紀錄', 'error');
     try {
+      const recRef = db.collection('projects').doc(p.id).collection('records').doc(m.docNo);
+      const existingRec = await recRef.get();
+      if (existingRec.exists && existingRec.data()?.status === 'approved') {
+        return showToast('此單號已完成核備歸檔，不可覆蓋原紀錄；如需補件請使用「複製為今日」另開新單。', 'error');
+      }
       const snap = JSON.parse(JSON.stringify(m));
       let photosOmitted = false;
       if (JSON.stringify(snap).length > 750000 && Array.isArray(snap.photos) && snap.photos.length) {
@@ -305,7 +326,7 @@
     const r = ent.records.find((x) => x.id === recId);
     if (!r?.payload) return showToast('此筆紀錄缺少完整內容', 'error');
     window.currentMeeting = JSON.parse(JSON.stringify(r.payload));
-    if (typeof syncFormFromMeeting === 'function') syncFormFromMeeting();
+    if (typeof syncFormFromCurrentMeeting === 'function') syncFormFromCurrentMeeting();
     if (typeof switchTab === 'function') switchTab(3);
     showToast(`已載入 ${r.displayDocNo || r.docNo}`, 'success');
   };
@@ -457,7 +478,7 @@
   window.exportEnterpriseHandoverPack = async function () {
     const p = getProj(), db = getDb();
     if (!p) return;
-    let allRecords = ent.records, allLogs = ent.handoverLogs;
+    let allRecords = ent.records, allLogs = ent.handoverLogs, partial = false;
     if (db) {
       try {
         showToast('正在打包全案完整交接清冊...', 'info');
@@ -467,12 +488,28 @@
         ]);
         allRecords = rS.docs.map((d) => ({ id: d.id, ...d.data() }));
         allLogs = lS.docs.map((d) => ({ id: d.id, ...d.data() }));
-      } catch (e) { console.warn('Export fallback to loaded records:', e); }
+      } catch (e) {
+        console.warn('Export fallback to loaded records:', e);
+        partial = true;
+      }
+    } else {
+      partial = true;
     }
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), project: p, records: allRecords, handoverLogs: allLogs }, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'), u = URL.createObjectURL(blob);
-    a.href = u; a.download = `${p.code || 'project'}-archive-pack.json`; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u);
-    showToast(`已匯出完整專案交接清冊（共 ${allRecords.length} 筆紀錄）`, 'success');
+    const doDownload = (isPartial) => {
+      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), partial: isPartial, project: p, records: allRecords, handoverLogs: allLogs }, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'), u = URL.createObjectURL(blob);
+      a.href = u; a.download = `${p.code || 'project'}-${isPartial ? 'partial' : 'archive'}-pack.json`; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u);
+      showToast(isPartial ? `已匯出部分交接清冊（僅含已載入之 ${allRecords.length} 筆）` : `已匯出完整專案交接清冊（共 ${allRecords.length} 筆紀錄）`, isPartial ? 'info' : 'success');
+    };
+    if (partial) {
+      askEnterpriseConfirm(
+        '無法讀取全案雲端資料',
+        `目前無法連線讀取完整檔案室資料，僅能匯出畫面上已載入的 ${allRecords.length} 筆紀錄（可能缺少更早紀錄）。確定要匯出這份部分清冊嗎？`,
+        () => doDownload(true)
+      );
+      return;
+    }
+    doDownload(false);
   };
 
   function renderEnterpriseWorkspace() {
