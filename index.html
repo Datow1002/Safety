@@ -9814,10 +9814,13 @@ const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
 const audit = meetingAudit(m);
 const mode = hazardOpts.mode || 'full';
 const pageNum = hazardOpts.pageNum || 1;
+const hStart = hazardOpts.hStart || 0;
+const mStart = hazardOpts.mStart || 0;
 const hazards = m.hazards || [];
 const measures = m.measures || [];
-const page1Hazards = hazardOpts.hLimit != null ? hazards.slice(0, hazardOpts.hLimit) : hazards;
-const page1Measures = hazardOpts.mLimit != null ? measures.slice(0, hazardOpts.mLimit) : measures;
+const page1Hazards = hazardOpts.hLimit != null ? hazards.slice(hStart, hazardOpts.hLimit) : hazards.slice(hStart);
+const page1Measures = hazardOpts.mLimit != null ? measures.slice(mStart, hazardOpts.mLimit) : measures.slice(mStart);
+const isContPage = mode === 'ppe-and-sign' || mode === 'cont-with-sign';
 const ppes = m.ppe || [];
 const photos = m.photos || [];
 const validPhotos = photos.map((src) => imageSource(src)).filter(Boolean);
@@ -9883,8 +9886,8 @@ return `
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 6px; background:#ffffff;">${isoLogoCell}</td>
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 8px; background:#ffffff;">
             ${isoCompanyLine}
-            <div style="font-size:${mode === 'ppe-and-sign' ? '15px' : '17px'}; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表${mode === 'ppe-and-sign' ? '（防護具與簽名）' : ''}</div>
-            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(mode === 'ppe-and-sign' ? `${m.projectName || ''} ｜ ${m.date} ${m.time}` : bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
+            <div style="font-size:${isContPage ? '15px' : '17px'}; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表${mode === 'ppe-and-sign' ? '（防護具與簽名）' : mode === 'cont-with-sign' ? '（續頁）' : ''}</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(isContPage ? `${m.projectName || ''} ｜ ${m.date} ${m.time}` : bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -9896,7 +9899,7 @@ return `
         </tr>
       </table>
 
-      ${mode === 'ppe-and-sign' ? '' : `
+      ${isContPage ? '' : `
     <table class="a4-table" style="font-size:10.5px;">
         <colgroup><col style="width:12%;"><col style="width:28%;"><col style="width:11%;"><col style="width:21%;"><col style="width:11%;"><col style="width:17%;"></colgroup>
         <tr>
@@ -9916,21 +9919,23 @@ return `
         </tr>
       </table>
 
+      `}
+      ${mode === 'ppe-and-sign' ? '' : `
       <table class="a4-table" style="font-size:10px;">
         <colgroup><col style="width:48%;"><col style="width:52%;"></colgroup>
         <tr>
-          <th style="background-color:#fff1f2; color:#9f1239; text-align:left; padding-left:8px;">【一、潛在危害因素告知】（共 ${hazards.length} 項${page1Hazards.length < hazards.length ? `，本頁 1–${page1Hazards.length} 項，續下頁` : ''}）</th>
-          <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策】（共 ${measures.length} 項${page1Measures.length < measures.length ? `，本頁 1–${page1Measures.length} 項，續下頁` : ''}）</th>
+          <th style="background-color:#fff1f2; color:#9f1239; text-align:left; padding-left:8px;">【一、潛在危害因素告知${hStart > 0 ? '（續）' : ''}】（${hStart > 0 ? (page1Hazards.length ? `第 ${hStart + 1}–${hStart + page1Hazards.length} 項／共 ${hazards.length} 項` : '已於前頁列出') : `共 ${hazards.length} 項${page1Hazards.length < hazards.length ? `，本頁 1–${page1Hazards.length} 項，續下頁` : ''}`}）</th>
+          <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策${mStart > 0 ? '（續）' : ''}】（${mStart > 0 ? (page1Measures.length ? `第 ${mStart + 1}–${mStart + page1Measures.length} 項／共 ${measures.length} 項` : '已於前頁列出') : `共 ${measures.length} 項${page1Measures.length < measures.length ? `，本頁 1–${page1Measures.length} 項，續下頁` : ''}`}）</th>
         </tr>
         <tr>
           <td style="vertical-align:top; padding:${compact ? '4px 7px 6px 7px' : '6px 8px 8px 8px'};">
             <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
-              ${page1Hazards.length > 0 ? page1Hazards.map((h, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+              ${page1Hazards.length > 0 ? page1Hazards.map((h, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${hStart + i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
             </div>
           </td>
           <td style="vertical-align:top; padding:${compact ? '4px 7px 6px 7px' : '6px 8px 8px 8px'};">
             <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
-              ${page1Measures.length > 0 ? page1Measures.map((ms, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+              ${page1Measures.length > 0 ? page1Measures.map((ms, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${mStart + i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
             </div>
           </td>
         </tr>
@@ -10113,21 +10118,21 @@ return `
         </tr>
       </table>
 
-      <table class="a4-table" style="font-size:10px; flex:1;">
+      <table class="a4-table" style="font-size:10px;">
         <colgroup><col style="width:48%;"><col style="width:52%;"></colgroup>
         <tr>
           <th style="background-color:#fff1f2; color:#9f1239; text-align:left; padding-left:8px;">【一、潛在危害因素告知（續）】（${hRange}）</th>
           <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策（續）】（${mRange}）</th>
         </tr>
         <tr>
-          <td style="vertical-align:top; padding:8px 9px;">
-            <div class="a4-hazard-list" style="font-size:10.5px; line-height:1.5;">
-              ${sliceHazards.length > 0 ? sliceHazards.map((h, i) => `<div style="margin-bottom:4px;"><strong>${hStartIdx + i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#94a3b8;">（已於前頁完整列出）</div>'}
+          <td style="vertical-align:top; padding:6px 8px 8px 8px;">
+            <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
+              ${sliceHazards.length > 0 ? sliceHazards.map((h, i) => `<div style="margin-bottom:2px;"><strong>${hStartIdx + i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#94a3b8;">（已於前頁完整列出）</div>'}
             </div>
           </td>
-          <td style="vertical-align:top; padding:8px 9px;">
-            <div class="a4-hazard-list" style="font-size:10.5px; line-height:1.5;">
-              ${sliceMeasures.length > 0 ? sliceMeasures.map((ms, i) => `<div style="margin-bottom:4px;"><strong>${mStartIdx + i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#94a3b8;">（已於前頁完整列出）</div>'}
+          <td style="vertical-align:top; padding:6px 8px 8px 8px;">
+            <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
+              ${sliceMeasures.length > 0 ? sliceMeasures.map((ms, i) => `<div style="margin-bottom:2px;"><strong>${mStartIdx + i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#94a3b8;">（已於前頁完整列出）</div>'}
             </div>
           </td>
         </tr>
@@ -10241,11 +10246,28 @@ measureHtmlFitsA4(buildA4HazardContinuationPageHtml(hazards.slice(cursor, cursor
 hazardContSlices.push({ start: cursor, count: take });
 cursor += take;
 }
+let mergedLastSlice = null;
+if (hazardContSlices.length > 0) {
+const lastSl = hazardContSlices[hazardContSlices.length - 1];
+const probeSigs = sigs.slice(0, Math.min(sigs.length, 8));
+const mergedOpts = { mode: 'cont-with-sign', pageNum: 2, hStart: lastSl.start, hLimit: lastSl.start + lastSl.count, mStart: lastSl.start, mLimit: lastSl.start + lastSl.count };
+if (measureHtmlFitsA4(buildA4Page1Html(probeSigs, sigs.length, 2, minPhotoOpts, mergedOpts), densityClass)) {
+mergedLastSlice = hazardContSlices.pop();
+}
+}
 let ppePageSigCount = sigs.length;
 const renderPpePage = (slice, pageNum, totalPages, opts) =>
-buildA4Page1Html(slice, sigs.length, totalPages, opts, { mode: 'ppe-and-sign', pageNum });
+buildA4Page1Html(
+slice,
+sigs.length,
+totalPages,
+opts,
+mergedLastSlice
+? { mode: 'cont-with-sign', pageNum, hStart: mergedLastSlice.start, hLimit: mergedLastSlice.start + mergedLastSlice.count, mStart: mergedLastSlice.start, mLimit: mergedLastSlice.start + mergedLastSlice.count }
+: { mode: 'ppe-and-sign', pageNum }
+);
 if (sigs.length > 0 && !measureHtmlFitsA4(renderPpePage(sigs, 2, 2, minPhotoOpts), densityClass)) {
-let candidate = Math.min(sigs.length - 2, 24);
+let candidate = Math.min(sigs.length - 2, mergedLastSlice ? 16 : 24);
 if (candidate % 2 !== 0) candidate -= 1;
 while (candidate > 4 && !measureHtmlFitsA4(renderPpePage(sigs.slice(0, candidate), 2, 3, minPhotoOpts), densityClass)) candidate -= 2;
 ppePageSigCount = Math.max(4, candidate);
