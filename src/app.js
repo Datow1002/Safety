@@ -26,7 +26,7 @@ const STORAGE_KEYS = {
 };
 
 const DEFAULT_BRAND_PROFILE = {
-  name: 'SafeSite TBM',
+  name: '工安簽TBM',
   subtitle: '職業安全衛生管理紀錄 ・ 勤前教育暨危害因素告知單 (TBM-KY)',
   logoDataUrl: '',
   defaultContractor: '',
