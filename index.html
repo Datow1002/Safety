@@ -12822,14 +12822,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } catch (e) { showToast('更新專案資料失敗：' + (e.message || e), 'error'); }
   };
 
-  window.toggleEnterpriseProjectArchive = async function () {
+  function askEnterpriseConfirm(title, message, onConfirm) {
+    if (typeof openConfirmDialog === 'function') openConfirmDialog(title, message, onConfirm);
+    else if (window.confirm(message)) onConfirm();
+  }
+
+  window.toggleEnterpriseProjectArchive = function () {
     const db = getDb(), p = getProj();
     if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可調整專案狀態', 'error');
     const nextArchived = !isArchived(p);
+    const title = nextArchived ? '確認結案封存專案' : '確認重新啟用專案';
     const msg = nextArchived
-      ? `確定要將「${p.name}」設為結案封存嗎？\n\n封存後歷史會議紀錄與交接軌跡皆會完整保留並可匯出，但現場將無法再送交新單據（隨時可重新啟用）。`
-      : `確定要重新啟用已封存的專案「${p.name}」嗎？\n\n重新啟用後，小組成員將可繼續送交會議紀錄。`;
-    if (!window.confirm(msg)) return;
+      ? `確定要將「${p.name}」設為結案封存嗎？封存後歷史會議紀錄與交接軌跡皆會完整保留並可匯出，但現場將無法再送交新單據（隨時可重新啟用）。`
+      : `確定要重新啟用已封存的專案「${p.name}」嗎？重新啟用後，小組成員將可繼續送交會議紀錄。`;
+    askEnterpriseConfirm(title, msg, async () => {
     const ts = nowStr();
     try {
       const ref = db.collection('projects').doc(p.id);
@@ -12850,6 +12856,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       await window.refreshEnterpriseProjects();
       showToast(nextArchived ? `專案「${p.name}」已結案封存` : `專案「${p.name}」已重新啟用`, 'success');
     } catch (e) { showToast('狀態變更失敗：' + (e.message || e), 'error'); }
+    });
   };
 
   async function deleteSubcollectionDocs(colRef) {
@@ -12863,7 +12870,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   }
 
-  window.deleteEnterpriseProject = async function () {
+  window.deleteEnterpriseProject = function () {
     const db = getDb(), p = getProj();
     if (!db || !p) return;
     if (!isAdmin(p)) return showToast('僅建案初始管理員可永久刪除專案；負責人可使用「結案封存」保留紀錄。', 'error');
@@ -12871,8 +12878,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (typed !== String(p.name || '').trim()) {
       return showToast(`請完整輸入專案名稱「${p.name}」以確認永久刪除`, 'error');
     }
-    const ok = window.confirm(`最後確認：即將永久刪除專案「${p.name}」（含所有檔案室會議紀錄與移交軌跡），刪除後無法復原！\n\n建議先點選「匯出交接清冊」備份。確定要永久刪除嗎？`);
-    if (!ok) return;
+    const msg = `即將永久刪除專案「${p.name}」（含所有檔案室會議紀錄與移交軌跡），刪除後無法復原！建議先點選「匯出交接清冊」備份。確定要永久刪除嗎？`;
+    askEnterpriseConfirm('最後確認：永久刪除專案', msg, async () => {
     const ref = db.collection('projects').doc(p.id);
     try { await deleteSubcollectionDocs(ref.collection('records')); } catch (e) { console.warn('Skip records cleanup:', e); }
     try { await deleteSubcollectionDocs(ref.collection('handoverLogs')); } catch (e) { console.warn('Skip handoverLogs cleanup:', e); }
@@ -12888,6 +12895,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       await window.refreshEnterpriseProjects();
       showToast(`已永久刪除專案「${deletedName}」`, 'info');
     } catch (e) { showToast('刪除主專案文件失敗（請確認 Firestore 規則允許管理員 delete）：' + (e.message || e), 'error'); }
+    });
   };
 
   window.exportEnterpriseHandoverPack = async function () {
