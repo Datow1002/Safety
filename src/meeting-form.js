@@ -322,7 +322,8 @@ function syncNowDateTime() {
 function renderHazardPresetsGrid() {
   const container = document.getElementById('hazardPresetsGrid');
   const selected = window.currentMeeting.selectedPresets || [];
-  container.innerHTML = HAZARD_PRESETS.map((p) => {
+  const visiblePresets = typeof getVisibleHazardPresets === 'function' ? getVisibleHazardPresets(selected) : HAZARD_PRESETS;
+  container.innerHTML = visiblePresets.map((p) => {
     const isSelected = selected.includes(p.id);
     const hCnt = (p.hazards || []).length;
     const ppeCnt = (p.ppe || []).length;
