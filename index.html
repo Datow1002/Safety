@@ -12925,11 +12925,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   };
 
-  window.openEnterpriseRecordInViewer = function (recId) {
+  window.openEnterpriseRecordInViewer = async function (recId) {
     const r = ent.records.find((x) => x.id === recId);
     if (!r?.payload) return showToast('此筆紀錄缺少完整內容', 'error');
       if (typeof persistAllStateImmediately === 'function' && window.currentMeeting && !window.currentMeeting.isDefaultUnmodified) {
-      persistAllStateImmediately(false);
+      const savedOk = await persistAllStateImmediately(false);
+      if (!savedOk) return showToast('目前編輯中的會議無法完成本機存檔，已取消切換以避免草稿遺失。', 'error');
     }
   window.currentMeeting = JSON.parse(JSON.stringify(r.payload));
     if (typeof syncFormFromCurrentMeeting === 'function') syncFormFromCurrentMeeting();
