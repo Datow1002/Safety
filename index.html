@@ -12678,12 +12678,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (p.inviteCode && name !== p.name) {
         try { await db.collection('inviteCodes').doc(p.inviteCode).update({ projectName: name }); } catch (_) {}
       }
-      await ref.collection('handoverLogs').add({
-        at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
-        toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
-        operator: ent.user.name,
-        note: `編輯專案資料：${code}｜${name}（業主：${client}）。`,
-      });
+      try {
+        await ref.collection('handoverLogs').add({
+          at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
+          toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
+          operator: ent.user.name,
+          note: `編輯專案資料：${code}｜${name}（業主：${client}）。`,
+        });
+      } catch (_) {}
       await window.refreshEnterpriseProjects();
       showToast('已更新專案資料！', 'success');
     } catch (e) { showToast('更新專案資料失敗：' + (e.message || e), 'error'); }
@@ -12706,12 +12708,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         archivedBy: nextArchived ? ent.user.name : '',
         updatedAt: ts,
       });
-      await ref.collection('handoverLogs').add({
-        at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
-        toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
-        operator: ent.user.name,
-        note: nextArchived ? '專案設為結案封存（歷史紀錄保留唯讀）。' : '專案由結案封存狀態重新啟用。',
-      });
+      try {
+        await ref.collection('handoverLogs').add({
+          at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
+          toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
+          operator: ent.user.name,
+          note: nextArchived ? '專案設為結案封存（歷史紀錄保留唯讀）。' : '專案由結案封存狀態重新啟用。',
+        });
+      } catch (_) {}
       await window.refreshEnterpriseProjects();
       showToast(nextArchived ? `專案「${p.name}」已結案封存` : `專案「${p.name}」已重新啟用`, 'success');
     } catch (e) { showToast('狀態變更失敗：' + (e.message || e), 'error'); }
@@ -12738,13 +12742,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     const ok = window.confirm(`最後確認：即將永久刪除專案「${p.name}」（含所有檔案室會議紀錄與移交軌跡），刪除後無法復原！\n\n建議先點選「匯出交接清冊」備份。確定要永久刪除嗎？`);
     if (!ok) return;
+    const ref = db.collection('projects').doc(p.id);
+    try { await deleteSubcollectionDocs(ref.collection('records')); } catch (e) { console.warn('Skip records cleanup:', e); }
+    try { await deleteSubcollectionDocs(ref.collection('handoverLogs')); } catch (e) { console.warn('Skip handoverLogs cleanup:', e); }
+    if (p.inviteCode) {
+      try { await db.collection('inviteCodes').doc(p.inviteCode).delete(); } catch (e) { console.warn('Skip inviteCode cleanup:', e); }
+    }
     try {
-      const ref = db.collection('projects').doc(p.id);
-      await deleteSubcollectionDocs(ref.collection('records'));
-      await deleteSubcollectionDocs(ref.collection('handoverLogs'));
-      if (p.inviteCode) {
-        try { await db.collection('inviteCodes').doc(p.inviteCode).delete(); } catch (_) {}
-      }
       await ref.delete();
       const deletedName = p.name;
       ent.selectedProjectId = '';
@@ -12752,7 +12756,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       try { localStorage.removeItem(ACTIVE_KEY); } catch (_) {}
       await window.refreshEnterpriseProjects();
       showToast(`已永久刪除專案「${deletedName}」`, 'info');
-    } catch (e) { showToast('永久刪除失敗（請確認管理員權限或 Firestore 規則）：' + (e.message || e), 'error'); }
+    } catch (e) { showToast('刪除主專案文件失敗（請確認 Firestore 規則允許管理員 delete）：' + (e.message || e), 'error'); }
   };
 
   window.exportEnterpriseHandoverPack = function () {
