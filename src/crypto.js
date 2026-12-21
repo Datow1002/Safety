@@ -701,6 +701,7 @@ function mountPrivacySecurityUi() {
           <span>隱私權與加密保護</span>
         </div>
         <p class="leading-relaxed">會議紀錄、名冊、簽名與照片預設保存於您的本機裝置與個人 Google 雲端硬碟（若主動送交「企業專案檔案室」，該筆紀錄將同步存於該專案團隊的 Firebase Firestore）；跨裝置掃碼採用 <strong>AES-256-GCM 端對端加密</strong>（金鑰僅存在連結 # 片段不經伺服器），連結 12 小時後自動失效。</p>
+        <p class="mt-2"><a href="./privacy.html" target="_blank" rel="noopener" class="font-bold text-teal-800 underline hover:text-teal-900">檢視完整隱私權政策與服務條款 →</a></p>
       </div>
       <button type="button" onclick="confirmClearAllLocalData()" class="w-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-3.5 py-2.5 rounded-xl text-xs transition inline-flex items-center justify-center gap-1.5">
         <i class="fa-solid fa-trash-can"></i>
