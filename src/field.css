@@ -468,7 +468,8 @@ input[type='checkbox'] {
 }
 .sign-tools > div {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.625rem;
 }
 .sign-tools button {
   justify-content: center;
@@ -759,6 +760,10 @@ input[type='checkbox'] {
   #mainWorkspace textarea {
     padding-inline: 0.65rem;
   }
+  #mainWorkspace #hostRosterSearchInput {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
   #mainWorkspace .tbm-field[type='date'],
   #mainWorkspace .tbm-field[type='time'] {
     padding-inline: 7px;
@@ -834,9 +839,6 @@ input[type='checkbox'] {
   }
   .sign-tools > div {
     grid-template-columns: 1fr 1fr;
-  }
-  .sign-tools button:first-child {
-    grid-column: 1/-1;
   }
   #soloFullscreenModal > div:last-child,
   #guestFullscreenModal > div:last-child {
