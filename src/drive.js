@@ -122,9 +122,10 @@ async function resetLocalWorkspaceForAccountSwitch() {
     }
   }
   try {
-    [STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE].forEach((k) => {
+    [STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE, 'tbm_snapshot_v6', 'tbm_enterprise_active_project_v1'].forEach((k) => {
       if (k) localStorage.removeItem(k);
     });
+    if (window.enterpriseState) window.enterpriseState.selectedProjectId = '';
   } catch (e) {
     return false;
   }
