@@ -426,7 +426,7 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false)
       mimeType: 'application/pdf',
       appProperties: {
         docNo: String(window.currentMeeting?.docNo || ''),
-        contentRevision: typeof computeMeetingIntegrityCode === 'function' && window.currentMeeting ? String(computeMeetingIntegrityCode(window.currentMeeting) || '') : String(window.currentMeeting?.updatedAt || ''),
+        contentRevision: typeof computePdfArchiveRevision === 'function' && window.currentMeeting ? String(computePdfArchiveRevision(window.currentMeeting) || '') : String(window.currentMeeting?.updatedAt || ''),
         reportType: 'tbm-a4-pdf',
       },
     },
