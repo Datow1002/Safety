@@ -295,12 +295,17 @@ function updateStorageArchiveBadges() {
     const docNo = String(m.docNo || '').trim();
     const escapedDoc = docNo.replace(/[.*+?^${}()|[\]\\]/g, '\\\$&');
     const docRe = docNo ? new RegExp(`(?:^|[^A-Za-z0-9-])${escapedDoc}(?:$|[^A-Za-z0-9-])`) : null;
+    const curRev = typeof computeMeetingIntegrityCode === 'function' ? String(computeMeetingIntegrityCode(m) || '') : '';
     const archived =
       Array.isArray(window.cloudDrivePdfFiles) &&
       !!docNo &&
-      window.cloudDrivePdfFiles.some(
-        (f) => f?.appProperties?.docNo === docNo || (docRe && docRe.test(String(f?.name || '')))
-      );
+      window.cloudDrivePdfFiles.some((f) => {
+        const props = f?.appProperties || {};
+        const docMatched = props.docNo === docNo || (docRe && docRe.test(String(f?.name || '')));
+        if (!docMatched) return false;
+        if (props.contentRevision && curRev) return props.contentRevision === curRev;
+        return true;
+      });
     if (connected && archived) {
       cloudEl.textContent = '雲端已同步・PDF已歸檔';
       cloudEl.className =
