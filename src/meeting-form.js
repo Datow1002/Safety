@@ -319,38 +319,85 @@ function syncNowDateTime() {
   showToast('已同步為當下日期與時間', 'success');
 }
 
+let activePresetTradeTab = 'favorites';
+
+function setPresetTradeTab(tabId) {
+  activePresetTradeTab = tabId || 'favorites';
+  renderHazardPresetsGrid();
+}
+
+function getShortTradeLabel(t) {
+  const map = {
+    general: '通用',
+    hvac: '空調',
+    mep: '水電',
+    construction: '營造',
+    elv: '弱電',
+    fire: '消防',
+  };
+  return map[t?.id] || String(t?.label || '').replace(/（.*?）|\s*\/.*$/g, '').trim() || t?.id || '';
+}
+
 function renderHazardPresetsGrid() {
   const container = document.getElementById('hazardPresetsGrid');
-  const selected = window.currentMeeting.selectedPresets || [];
-  const visiblePresets = typeof getVisibleHazardPresets === 'function' ? getVisibleHazardPresets(selected) : HAZARD_PRESETS;
-  container.innerHTML = visiblePresets.map((p) => {
-    const isSelected = selected.includes(p.id);
-    const hCnt = (p.hazards || []).length;
-    const ppeCnt = (p.ppe || []).length;
-    return `
-            <button type="button" aria-pressed="${isSelected}" onclick="toggleHazardPreset('${p.id}')" class="relative text-left p-3 rounded-xl border transition flex items-center gap-2.5 overflow-hidden ${
-              isSelected
-                ? 'bg-slate-900 border-slate-900 border-l-4 border-l-amber-400 text-white shadow-sm'
-                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-400 hover:bg-slate-50'
-            }">
-                <div class="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                  isSelected ? 'bg-amber-400 text-slate-950 shadow-sm' : 'bg-slate-100 text-slate-600'
-                }">
-                    <i class="fa-solid ${p.icon}"></i>
-                </div>
-                <div class="min-w-0 flex-1">
-                    <div class="flex items-center justify-between gap-1">
-                        <span class="text-xs font-bold truncate">${escapeHtml(p.name)}</span>
-                        ${isSelected ? '<span class="w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[0.65rem] font-black inline-flex items-center justify-center shrink-0">✓</span>' : ''}
-                    </div>
-                    <div class="text-[0.72rem] font-medium mt-0.5 tabular-nums ${isSelected ? 'text-amber-300' : 'text-slate-400'}">
-                        ${isSelected ? `已選・危害 ${hCnt} 項` : `危害 ${hCnt} 項・防護 ${ppeCnt} 項`}
-                    </div>
-                </div>
-            </button>
-        `;
-  }).join('');
+  if (!container) return;
+  const selected = Array.isArray(window.currentMeeting?.selectedPresets) ? window.currentMeeting.selectedPresets : [];
+
+  // Render category underline tabs (常用 + each trade category)
+  const tabsEl = document.getElementById('hazardTradeTabs');
+  if (tabsEl && typeof TRADE_CATEGORIES !== 'undefined') {
+    const tabs = [{ id: 'favorites', label: '常用' }, ...TRADE_CATEGORIES.map((t) => ({ id: t.id, label: getShortTradeLabel(t) }))];
+    tabsEl.innerHTML = tabs
+      .map((t) => {
+        const active = activePresetTradeTab === t.id;
+        return `<button type="button" onclick="setPresetTradeTab('${t.id}')" class="shrink-0 px-3 py-2 text-xs font-bold border-b-2 transition whitespace-nowrap ${
+          active ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'
+        }">${escapeHtml(t.label)}</button>`;
+      })
+      .join('');
+  }
+
+  // Render selected summary line
+  const summaryEl = document.getElementById('hazardSelectedSummary');
+  if (summaryEl) {
+    if (selected.length) {
+      const names = HAZARD_PRESETS.filter((p) => selected.includes(p.id)).map((p) => p.name);
+      summaryEl.innerHTML = `<span class="font-bold text-teal-800">已選 ${selected.length} 項</span>　<span class="text-slate-700">${escapeHtml(names.join('、'))}</span>`;
+    } else {
+      summaryEl.innerHTML = `<span class="text-slate-400">尚未選擇作業項目（「常用」依後台設定顯示）</span>`;
+    }
+  }
+
+  // Filter cards by active tab: 'favorites' uses backend selectedTrades setting (+ already selected)
+  const list =
+    activePresetTradeTab === 'favorites'
+      ? typeof getVisibleHazardPresets === 'function'
+        ? getVisibleHazardPresets(selected)
+        : HAZARD_PRESETS
+      : HAZARD_PRESETS.filter((p) => (p.trade || 'general') === activePresetTradeTab);
+
+  container.innerHTML = list
+    .map((p) => {
+      const isSelected = selected.includes(p.id);
+      return `
+        <button type="button" aria-pressed="${isSelected}" onclick="toggleHazardPreset('${p.id}')" class="relative rounded-xl p-2.5 sm:p-3 border transition flex flex-col items-center justify-center text-center gap-1.5 min-h-[5.5rem] ${
+          isSelected
+            ? 'bg-teal-50/80 border-2 border-teal-700 text-teal-900 shadow-sm'
+            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50/80'
+        }">
+          ${isSelected ? '<span class="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-teal-700 text-white text-[0.6rem] font-black inline-flex items-center justify-center">✓</span>' : ''}
+          <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+            isSelected ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-600'
+          }">
+            <i class="fa-solid ${p.icon} text-sm"></i>
+          </div>
+          <span class="text-[0.76rem] font-bold leading-snug line-clamp-2">${escapeHtml(p.name)}</span>
+        </button>
+      `;
+    })
+    .join('');
 }
+
 
 function templateSummary(m) {
   return HAZARD_PRESETS.filter((p) => m.selectedPresets.includes(p.id))
