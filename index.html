@@ -9808,12 +9808,14 @@ rowsHtml += `<tr>${renderHalf(startIdx + r * 2 + 1, left)}${renderHalf(startIdx 
 }
 return rowsHtml;
 }
-function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {}) {
+function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {}, hazardOpts = {}) {
 const m = window.currentMeeting;
 const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
 const audit = meetingAudit(m);
 const hazards = m.hazards || [];
 const measures = m.measures || [];
+const page1Hazards = hazardOpts.hLimit != null ? hazards.slice(0, hazardOpts.hLimit) : hazards;
+const page1Measures = hazardOpts.mLimit != null ? measures.slice(0, hazardOpts.mLimit) : measures;
 const ppes = m.ppe || [];
 const photos = m.photos || [];
 const validPhotos = photos.map((src) => imageSource(src)).filter(Boolean);
@@ -9917,18 +9919,18 @@ return `
       <table class="a4-table" style="font-size:10px;">
         <colgroup><col style="width:48%;"><col style="width:52%;"></colgroup>
         <tr>
-          <th style="background-color:#fff1f2; color:#9f1239; text-align:left; padding-left:8px;">【一、潛在危害因素告知】（共 ${hazards.length} 項）</th>
-          <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策】（共 ${measures.length} 項）</th>
+          <th style="background-color:#fff1f2; color:#9f1239; text-align:left; padding-left:8px;">【一、潛在危害因素告知】（共 ${hazards.length} 項${page1Hazards.length < hazards.length ? `，本頁 1–${page1Hazards.length} 項，續下頁` : ''}）</th>
+          <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策】（共 ${measures.length} 項${page1Measures.length < measures.length ? `，本頁 1–${page1Measures.length} 項，續下頁` : ''}）</th>
         </tr>
         <tr>
           <td style="vertical-align:top; padding:${compact ? '4px 7px 6px 7px' : '6px 8px 8px 8px'};">
             <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
-              ${hazards.length > 0 ? hazards.map((h, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+              ${page1Hazards.length > 0 ? page1Hazards.map((h, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
             </div>
           </td>
           <td style="vertical-align:top; padding:${compact ? '4px 7px 6px 7px' : '6px 8px 8px 8px'};">
             <div class="a4-hazard-list" style="font-size:10px; line-height:1.4;">
-              ${measures.length > 0 ? measures.map((ms, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
+              ${page1Measures.length > 0 ? page1Measures.map((ms, i) => `<div style="margin-bottom:${compact ? '1px' : '2px'};"><strong>${i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#64748b;">無填寫項目</div>'}
             </div>
           </td>
         </tr>
@@ -10070,7 +10072,89 @@ return `
     ${buildReportIntegrityFooterHtml(m)}
   `;
 }
-function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}) {
+function buildA4HazardContinuationPageHtml(
+sliceHazards,
+hStartIdx,
+sliceMeasures,
+mStartIdx,
+totalHazards,
+totalMeasures,
+pageNum,
+totalPages
+) {
+const m = window.currentMeeting;
+const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+const audit = meetingAudit(m);
+const logoSrc = imageSource(bp.logoDataUrl);
+const isoLogoCell = logoSrc
+? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
+: `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
+const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
+const hRange = sliceHazards.length ? `第 ${hStartIdx + 1}–${hStartIdx + sliceHazards.length} 項／共 ${totalHazards} 項` : '本頁無續項';
+const mRange = sliceMeasures.length ? `第 ${mStartIdx + 1}–${mStartIdx + sliceMeasures.length} 項／共 ${totalMeasures} 項` : '本頁無續項';
+return `
+    <div class="report-body" style="display:flex; flex-direction:column; gap:6px; flex:1;">
+      <table class="a4-table" style="border:1.5px solid #0f172a;">
+        <colgroup><col style="width:18%;"><col style="width:54%;"><col style="width:28%;"></colgroup>
+        <tr>
+          <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 6px; background:#ffffff;">${isoLogoCell}</td>
+          <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 8px; background:#ffffff;">
+            <div style="font-size:15px; font-weight:900; color:#0f172a; letter-spacing:0.8px;">工安危害告知與工具箱會議紀錄表（危害與對策續頁）</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(m.projectName || '')} ｜ ${escapeHtml(m.date)} ${escapeHtml(m.time)}</div>
+          </td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
+        </tr>
+        <tr>
+          <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
+        </tr>
+        <tr>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+        </tr>
+      </table>
+
+      <table class="a4-table" style="font-size:10px; flex:1;">
+        <colgroup><col style="width:48%;"><col style="width:52%;"></colgroup>
+        <tr>
+          <th style="background-color:#fff1f2; color:#9f1239; text-align:left; padding-left:8px;">【一、潛在危害因素告知（續）】（${hRange}）</th>
+          <th style="background-color:#ecfdf5; color:#065f46; text-align:left; padding-left:8px;">【二、危害防範與安全對策（續）】（${mRange}）</th>
+        </tr>
+        <tr>
+          <td style="vertical-align:top; padding:8px 9px;">
+            <div class="a4-hazard-list" style="font-size:10.5px; line-height:1.5;">
+              ${sliceHazards.length > 0 ? sliceHazards.map((h, i) => `<div style="margin-bottom:4px;"><strong>${hStartIdx + i + 1}.</strong> ${escapeHtml(h)}</div>`).join('') : '<div style="color:#94a3b8;">（已於前頁完整列出）</div>'}
+            </div>
+          </td>
+          <td style="vertical-align:top; padding:8px 9px;">
+            <div class="a4-hazard-list" style="font-size:10.5px; line-height:1.5;">
+              ${sliceMeasures.length > 0 ? sliceMeasures.map((ms, i) => `<div style="margin-bottom:4px;"><strong>${mStartIdx + i + 1}.</strong> ${escapeHtml(ms)}</div>`).join('') : '<div style="color:#94a3b8;">（已於前頁完整列出）</div>'}
+            </div>
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <table class="a4-table report-signoff" style="font-size:10px; margin-top:6px;">
+      <colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup>
+      <tr>
+        <th>會議主持人／工安負責</th>
+        <th>工地主任／現場主管</th>
+        <th>業主／監造單位複查</th>
+      </tr>
+      <tr>
+        <td style="height:40px; vertical-align:bottom; padding:4px 8px; font-size:9.5px; color:#334155;">
+          <div style="display:flex; justify-content:space-between; align-items:flex-end;">
+            <span style="font-weight:700; color:#0f172a;">${escapeHtml(m.host || '')}</span>
+            <span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span>
+          </div>
+        </td>
+        <td style="height:40px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+        <td style="height:40px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
+      </tr>
+    </table>
+    ${buildReportIntegrityFooterHtml(m)}
+  `;
+}
+function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}) {
 const probeStage = document.createElement('div');
 probeStage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; visibility:hidden; pointer-events:none;';
 const sheet = document.createElement('div');
@@ -10078,30 +10162,32 @@ sheet.className = `a4-paper ${densityClass}`;
 sheet.style.height = 'auto';
 sheet.style.maxHeight = 'none';
 sheet.style.minHeight = '0';
-sheet.innerHTML = buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts);
+sheet.innerHTML = buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts, hazardOpts);
 probeStage.appendChild(sheet);
 document.body.appendChild(probeStage);
 const fits = sheet.scrollHeight <= 1120;
 document.body.removeChild(probeStage);
 return fits;
 }
-function pickBestPhotoOptsForPage1(page1Sigs, densityClass) {
+function pickBestPhotoOptsForPage1(page1Sigs, densityClass, hazardOpts = {}) {
 const photos = (window.currentMeeting?.photos || []).map((src) => imageSource(src)).filter(Boolean);
 if (!photos.length) return { photoHeight: 0, compact: false };
 for (const h of [180, 155, 135, 118]) {
 const opts = { photoHeight: h, compact: false };
-if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts)) return opts;
+if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts, hazardOpts)) return opts;
 }
 for (const h of [155, 135, 120, 108, 96, 84, 72, 62]) {
 const opts = { photoHeight: h, compact: true };
-if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts)) return opts;
+if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts, hazardOpts)) return opts;
 }
 return { photoHeight: 62, compact: true };
 }
 function buildA4PagesPlan() {
 const m = window.currentMeeting;
 const sigs = m.signatures || [];
-const maxItems = Math.max((m.hazards || []).length, (m.measures || []).length);
+const hazards = m.hazards || [];
+const measures = m.measures || [];
+const maxItems = Math.max(hazards.length, measures.length);
 const densityClass = maxItems >= 15 ? 'density-ultra' : maxItems >= 10 ? 'density-compact' : '';
 let page1Count = sigs.length;
 const minPhotoOpts = { photoHeight: 72, compact: true };
@@ -10114,18 +10200,63 @@ candidate -= 2;
 page1Count = Math.max(4, candidate);
 }
 const page1Sigs = sigs.slice(0, page1Count);
-const photoOpts = pickBestPhotoOptsForPage1(page1Sigs, densityClass);
+let hazardOpts = {};
+if (maxItems > 3 && !measurePage1FitsSingleA4(page1Sigs, densityClass, minPhotoOpts)) {
+let limit = maxItems - 1;
+while (limit > 2) {
+const candidateOpts = { hLimit: Math.min(hazards.length, limit), mLimit: Math.min(measures.length, limit) };
+if (measurePage1FitsSingleA4(page1Sigs, densityClass, minPhotoOpts, candidateOpts)) {
+hazardOpts = candidateOpts;
+break;
+}
+limit -= 1;
+}
+if (hazardOpts.hLimit == null) {
+hazardOpts = { hLimit: Math.min(hazards.length, 2), mLimit: Math.min(measures.length, 2) };
+}
+}
+const photoOpts = pickBestPhotoOptsForPage1(page1Sigs, densityClass, hazardOpts);
+const hStart = hazardOpts.hLimit != null ? hazardOpts.hLimit : hazards.length;
+const mStart = hazardOpts.mLimit != null ? hazardOpts.mLimit : measures.length;
+const overflowHazards = hazards.slice(hStart);
+const overflowMeasures = measures.slice(mStart);
+const hazardChunks = [];
+const PER_HAZARD_CONT_PAGE = 22;
+const maxOverflowHm = Math.max(overflowHazards.length, overflowMeasures.length);
+for (let i = 0; i < maxOverflowHm; i += PER_HAZARD_CONT_PAGE) {
+hazardChunks.push({
+hazards: overflowHazards.slice(i, i + PER_HAZARD_CONT_PAGE),
+hStartIdx: hStart + i,
+measures: overflowMeasures.slice(i, i + PER_HAZARD_CONT_PAGE),
+mStartIdx: mStart + i,
+});
+}
 const overflowSigs = sigs.slice(page1Count);
-const chunks = [];
+const sigChunks = [];
 const PER_CONT_PAGE = 32;
 for (let i = 0; i < overflowSigs.length; i += PER_CONT_PAGE) {
-chunks.push(overflowSigs.slice(i, i + PER_CONT_PAGE));
+sigChunks.push(overflowSigs.slice(i, i + PER_CONT_PAGE));
 }
-const totalPages = 1 + chunks.length;
-const pagesHtml = [buildA4Page1Html(page1Sigs, sigs.length, totalPages, photoOpts)];
+const totalPages = 1 + hazardChunks.length + sigChunks.length;
+const pagesHtml = [buildA4Page1Html(page1Sigs, sigs.length, totalPages, photoOpts, hazardOpts)];
+let pageCursor = 2;
+hazardChunks.forEach((hc) => {
+pagesHtml.push(
+buildA4HazardContinuationPageHtml(
+hc.hazards,
+hc.hStartIdx,
+hc.measures,
+hc.mStartIdx,
+hazards.length,
+measures.length,
+pageCursor++,
+totalPages
+)
+);
+});
 let runningStart = page1Count;
-chunks.forEach((chunk, idx) => {
-pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, idx + 2, totalPages, sigs.length));
+sigChunks.forEach((chunk) => {
+pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, pageCursor++, totalPages, sigs.length));
 runningStart += chunk.length;
 });
 return { densityClass, pagesHtml };
