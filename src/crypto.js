@@ -812,26 +812,67 @@ async function cleanupExpiredRemoteRelays() {
       if (!checkRes.ok) continue;
       const remoteSigs = await checkRes.json();
       const entries = Object.values(remoteSigs || {});
+  let hasUnresolvedRemote = false;
+      let added = 0;
+      const isCur = !!(window.currentMeeting && window.currentMeeting.docNo === m.docNo);
+      const targetsToSync = isCur && window.currentMeeting !== m ? [m, window.currentMeeting] : [m];
       if (entries.length) {
         if (!m.relayKey || !isWebCryptoAvailable()) continue;
-        let decryptFailed = false;
-        let added = 0;
-        if (!Array.isArray(m.signatures)) m.signatures = [];
-        const existingIds = new Set(m.signatures.map((s) => s && s.id).filter(Boolean));
         for (const rawSig of entries) {
-          if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct) continue;
+          if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct) {
+            hasUnresolvedRemote = true;
+            continue;
+          }
           const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
-          if (!plain) { decryptFailed = true; continue; }
+          if (!plain) {
+            hasUnresolvedRemote = true;
+            continue;
+          }
           const sig = { ...rawSig, ...plain };
-          if (sig.id && !existingIds.has(sig.id)) {
-            m.signatures.push(sig);
-            existingIds.add(sig.id);
-            added++;
+          const validFormat =
+            sig.docNo === m.docNo &&
+            (sig.revision || '') === (m.relayRevision || '') &&
+            typeof sig.id === 'string' &&
+            /^gsig_[a-zA-Z0-9_-]{1,100}$/.test(sig.id) &&
+            ['name', 'contractor', 'role', 'time'].every(
+              (k) => typeof (sig[k] ?? '') === 'string' && (sig[k] || '').length <= 120
+            ) &&
+            !!sig.name?.trim() &&
+            typeof imageSource === 'function' &&
+            !!imageSource(sig.signatureDataUrl) &&
+            sig.signatureDataUrl.length <= 1500000;
+          if (!validFormat) {
+            if (sig.docNo !== m.docNo || (sig.revision || '') !== (m.relayRevision || '')) continue;
+            hasUnresolvedRemote = true;
+            continue;
+          }
+          const isDeleted = targetsToSync.some((t) => Array.isArray(t.deletedSignatureIds) && t.deletedSignatureIds.includes(sig.id));
+          if (isDeleted) continue;
+          const cleanSig = {
+            name: sig.name.trim(),
+            contractor: sig.contractor || m.contractor || '-',
+            role: sig.role || '施工人員',
+            id: sig.id,
+            signatureDataUrl: sig.signatureDataUrl,
+            time: sig.time || (typeof getLocalTimeString === 'function' ? getLocalTimeString() : ''),
+          };
+          for (const t of targetsToSync) {
+            if (!Array.isArray(t.signatures)) t.signatures = [];
+            if (!t.signatures.some((s) => s && s.id === cleanSig.id)) {
+              t.signatures.push({ ...cleanSig });
+              t.isDefaultUnmodified = false;
+              added++;
+            }
           }
         }
-        if (decryptFailed) continue;
-        if (added > 0 && typeof persistAllStateImmediately === 'function') {
-          persistAllStateImmediately(false);
+        if (hasUnresolvedRemote) continue;
+        if (added > 0) {
+          try {
+            if (isCur && typeof renderSignedWorkersList === 'function') renderSignedWorkersList();
+            if (typeof persistAllStateImmediately === 'function') persistAllStateImmediately(false);
+          } catch {
+            continue;
+          }
         }
       }
       const [bRes, sRes] = await Promise.all([
@@ -839,8 +880,10 @@ async function cleanupExpiredRemoteRelays() {
         fetch(`${url}/tbm_sigs/${docKey}.json`, { method: 'DELETE' }),
       ]);
       if (bRes.ok && sRes.ok) {
-        m.relayCleaned = true;
-        delete m.relayKey;
+        for (const t of targetsToSync) {
+          t.relayCleaned = true;
+          delete t.relayKey;
+        }
         cleanedAny = true;
       }
     } catch {}
