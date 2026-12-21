@@ -144,13 +144,21 @@ function persistAllStateImmediately(triggerCloud = true) {
   } catch {}
   showSaveStatus('儲存中…');
   const token = ++pendingSave;
-  saveQueue = saveQueue.then(async () => {
-    if (token !== pendingSave) return;
-    const committed = await storeBundle(bundle);
-    if (token !== pendingSave) return;
-    if (committed || localOk) showSaveStatus('本機已存 ' + getLocalTimeString());
+  const saveResult = saveQueue.then(async () => {
+    if (token !== pendingSave) return localOk;
+    let committed = false;
+    try {
+      committed = !!(await storeBundle(bundle));
+    } catch {
+      committed = false;
+    }
+    if (token !== pendingSave) return committed || localOk;
+    const ok = committed || localOk;
+    if (ok) showSaveStatus('本機已存 ' + getLocalTimeString());
     else showSaveStatus('未能存檔', true);
+    return ok;
   });
+  saveQueue = saveResult.catch(() => false);
   updateKpiDashboardStrip();
   renderQuickHistoryDropdown();
   renderProgress();
@@ -165,7 +173,59 @@ function persistAllStateImmediately(triggerCloud = true) {
     clearTimeout(cloudAutoSyncDebounce);
     cloudAutoSyncDebounce = setTimeout(() => syncDatabaseToCloud(true), 1800);
   }
+  return saveResult;
 }
+
+function computePdfArchiveRevision(m) {
+  if (!m) return '';
+  const photosSig = (m.photos || []).map((p) => {
+    const s = String(p || '');
+    return `${s.length}:${s.slice(0, 24)}:${s.slice(-24)}`;
+  });
+  const sigsSig = (m.signatures || []).map((s) => ({
+    id: s?.id || '',
+    name: s?.name || '',
+    contractor: s?.contractor || '',
+    role: s?.role || '',
+    time: s?.time || '',
+    inkLen: String(s?.signatureDataUrl || '').length,
+  }));
+  const bp = window.brandProfile || {};
+  const payload = JSON.stringify({
+    docNo: m.docNo || '',
+    projectName: m.projectName || '',
+    location: m.location || '',
+    date: m.date || '',
+    time: m.time || '',
+    weather: m.weather || '',
+    contractor: m.contractor || '',
+    host: m.host || '',
+    workSummary: m.workSummary || '',
+    notes: m.notes || '',
+    safetyNotes: m.safetyNotes || '',
+    customNotes: m.customNotes || '',
+    hazards: m.hazards || [],
+    controls: m.controls || [],
+    ppe: m.ppe || [],
+    customHazards: m.customHazards || '',
+    customControls: m.customControls || '',
+    customPpe: m.customPpe || '',
+    checks: m.checks || m.checklist || m.checkStates || null,
+    naChecks: m.naChecks || [],
+    photos: photosSig,
+    signatures: sigsSig,
+    brand: { company: bp.companyName || '', title: bp.reportTitle || '', logoLen: String(bp.logoDataUrl || '').length },
+  });
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < payload.length; i++) {
+    const c = payload.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
+  }
+  return 'v2-' + (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+window.computePdfArchiveRevision = computePdfArchiveRevision;
 
 const basicInfo = {
   projectName: '工程名稱',
@@ -295,21 +355,29 @@ function updateStorageArchiveBadges() {
     const docNo = String(m.docNo || '').trim();
     const escapedDoc = docNo.replace(/[.*+?^${}()|[\]\\]/g, '\\\$&');
     const docRe = docNo ? new RegExp(`(?:^|[^A-Za-z0-9-])${escapedDoc}(?:$|[^A-Za-z0-9-])`) : null;
-    const curRev = typeof computeMeetingIntegrityCode === 'function' ? String(computeMeetingIntegrityCode(m) || '') : '';
-    const archived =
-      Array.isArray(window.cloudDrivePdfFiles) &&
-      !!docNo &&
-      window.cloudDrivePdfFiles.some((f) => {
-        const props = f?.appProperties || {};
-        const docMatched = props.docNo === docNo || (docRe && docRe.test(String(f?.name || '')));
-        if (!docMatched) return false;
-        if (props.contentRevision && curRev) return props.contentRevision === curRev;
-        return true;
-      });
-    if (connected && archived) {
-      cloudEl.textContent = '雲端已同步・PDF已歸檔';
+  const curRev = computePdfArchiveRevision(m);
+    const matchedPdfs =
+      Array.isArray(window.cloudDrivePdfFiles) && !!docNo
+        ? window.cloudDrivePdfFiles.filter((f) => {
+            const props = f?.appProperties || {};
+            return props.docNo === docNo || (docRe && docRe.test(String(f?.name || '')));
+          })
+        : [];
+    const hasCurrentPdf = matchedPdfs.some((f) => f?.appProperties?.contentRevision === curRev);
+    const hasOutdatedPdf = matchedPdfs.some((f) => f?.appProperties?.contentRevision && f.appProperties.contentRevision !== curRev);
+    const hasLegacyPdf = matchedPdfs.length > 0 && !hasCurrentPdf && !hasOutdatedPdf;
+    if (connected && hasCurrentPdf) {
+      cloudEl.textContent = '雲端已同步・最新版本PDF已歸檔';
       cloudEl.className =
         'text-[0.74rem] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md';
+    } else if (connected && hasOutdatedPdf) {
+      cloudEl.textContent = '內容已更新・需重新歸檔PDF';
+      cloudEl.className =
+        'text-[0.74rem] font-semibold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md';
+    } else if (connected && hasLegacyPdf) {
+      cloudEl.textContent = '歷史版本PDF已歸檔・建議重存';
+      cloudEl.className =
+        'text-[0.74rem] font-semibold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-md';
     } else if (connected) {
       cloudEl.textContent = '雲端已連線・尚未歸檔';
       cloudEl.className =
