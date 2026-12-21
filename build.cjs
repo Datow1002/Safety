@@ -310,6 +310,7 @@ async function build() {
     'relay',
     'guest',
     'crypto',
+    'projects',
   ]
     .map((name) => read('src/' + name + '.js'))
     .join('\n');
