@@ -1,9 +1,18 @@
 // Copyright (c) 2026 SafeSite TBM. All Rights Reserved.
-// Modular TBM-KY hazard preset library: specialty templates separated from base templates
-// to support future tiering or backend delivery without modifying core app logic.
+// Modular TBM-KY hazard preset library organized by engineering trade.
+const TRADE_CATEGORIES = [
+  { id: 'general', label: '通用（基礎工安）', icon: 'fa-helmet-safety' },
+  { id: 'hvac', label: '空調工程', icon: 'fa-fan' },
+  { id: 'mep', label: '水電工程', icon: 'fa-bolt' },
+  { id: 'construction', label: '營造 / 土建', icon: 'fa-trowel-bricks' },
+  { id: 'elv', label: '弱電 / 監控', icon: 'fa-network-wired' },
+  { id: 'fire', label: '消防工程', icon: 'fa-fire-extinguisher' },
+];
+
 const SPECIALTY_HAZARD_PRESETS = [
   {
     id: 'hvac',
+    trade: 'hvac',
     name: '空調設備檢修',
     icon: 'fa-fan',
     summary: '空調箱、風機與冰水泵停機檢修',
@@ -21,6 +30,7 @@ const SPECIALTY_HAZARD_PRESETS = [
   },
   {
     id: 'chiller-rigging',
+    trade: 'hvac',
     name: '冰水主機 / 空調箱吊裝',
     icon: 'fa-truck-ramp-box',
     summary: '冰水主機、空調箱（AHU）與大型泵浦吊掛、滾移及定位作業',
@@ -40,6 +50,7 @@ const SPECIALTY_HAZARD_PRESETS = [
   },
   {
     id: 'duct-height',
+    trade: 'hvac',
     name: '風管高空安裝作業',
     icon: 'fa-wind',
     summary: '天花板上方鍍鋅／不鏽鋼風管吊裝、法蘭鎖固與保溫包覆',
@@ -59,6 +70,7 @@ const SPECIALTY_HAZARD_PRESETS = [
   },
   {
     id: 'pipe-welding',
+    trade: 'hvac',
     name: '冰水管路焊接與試壓',
     icon: 'fa-fire-burner',
     summary: '黑鐵／不鏽鋼冰水管焊接、法蘭組對及水壓／氣壓測試作業',
@@ -78,6 +90,7 @@ const SPECIALTY_HAZARD_PRESETS = [
   },
   {
     id: 'cleanroom',
+    trade: 'hvac',
     name: '無塵室 / 潔淨室施工',
     icon: 'fa-shield-virus',
     summary: '高潔淨度無塵室、高架地板及機台周邊空調機電施工',
@@ -97,6 +110,7 @@ const SPECIALTY_HAZARD_PRESETS = [
   },
   {
     id: 'panel-loto',
+    trade: 'hvac',
     name: '配電盤停送電 LOTO',
     icon: 'fa-lock',
     summary: '空調動力盤、變頻器與冰水主機電源停電隔離、檢修及復電作業',
@@ -114,11 +128,194 @@ const SPECIALTY_HAZARD_PRESETS = [
     ],
     ppe: ['絕緣安全帽', '耐電壓絕緣手套', '絕緣安全鞋', '防電弧護目鏡', '驗電筆'],
   },
+  {
+    id: 'mep-plumbing',
+    trade: 'mep',
+    name: '給排水 / 污廢水管路',
+    icon: 'fa-faucet-drip',
+    summary: '建築給水、排水、污廢水管路配管、溝槽壓接與試水作業',
+    hazards: [
+      '管道間開口或高處立管安裝作業人員墜落',
+      '切管機、電動絞牙機旋轉部件夾捲衣袖或割傷手部',
+      'PVC膠合劑於密閉空間揮發造成頭暈不適或遇火引燃',
+      '管路試壓未確實鎖固盲塞導致爆管噴濺傷人',
+    ],
+    measures: [
+      '管道間作業確實封閉或加設防墜網，2公尺以上全程勾掛安全帶',
+      '操作切管／絞牙機嚴禁戴棉紗手套，護罩確實裝妥並使用合格漏電斷路器',
+      '使用膠合劑保持通風良好，嚴禁吸菸或接近明火作業區',
+      '試水加壓前逐一確認接頭與盲塞緊固，加壓時人員避開管端正面',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '護目鏡', '防滑安全鞋', '防割手套', '防有機口罩'],
+  },
+  {
+    id: 'mep-wiring',
+    trade: 'mep',
+    name: '配電盤配線與送電',
+    icon: 'fa-plug-circle-bolt',
+    summary: '高低壓配電盤端子壓接、迴路查線、絕緣測試與送電作業',
+    hazards: [
+      '相鄰帶電迴路未設絕緣遮蔽，作業時誤觸活線感電',
+      '高阻計（絕緣測試）量測期間誤觸測試端子遭電擊',
+      '送電前未核對相序或盤內遺留銅屑、工具造成短路電弧',
+    ],
+    measures: [
+      '確實斷電、驗電、上鎖掛牌，鄰近活線區域鋪設絕緣毯隔離',
+      '絕緣測試前清場並大聲呼喊確認無人接觸線路後始得加壓量測',
+      '送電前澈底清潔盤內銅屑、清點工具並依檢點表逐項複核絕緣值',
+    ],
+    ppe: ['絕緣安全帽', '耐電壓絕緣手套', '絕緣安全鞋', '防電弧護目鏡'],
+  },
+  {
+    id: 'mep-tray',
+    trade: 'mep',
+    name: '電纜橋架與拉線作業',
+    icon: 'fa-diagram-project',
+    summary: '高空電纜線槽／橋架吊掛固定與大線徑電纜佈放作業',
+    hazards: [
+      '高空作業車或合梯拉線施力過大導致失衡墜落',
+      '大線徑電纜捲盤滾動壓傷腳部或拉線滑輪脫落彈擊',
+      '線槽切割毛邊割傷手部及金屬碎屑噴入眼睛',
+    ],
+    measures: [
+      '拉線作業使用穩固工作台或高空車並確實繫掛安全帶，嚴禁站立合梯頂層用力拉扯',
+      '電纜線軸以專用千斤頂架穩並加設止滑楔塊，拉線路徑設專人協調指揮',
+      '切割線槽配戴護目鏡與防割手套，切口修整毛邊並加裝護邊條',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '背負式雙掛鉤安全帶', '防割手套', '護目鏡', '安全鞋(鋼頭)'],
+  },
+  {
+    id: 'const-formwork',
+    trade: 'construction',
+    name: '模板組拆與支撐作業',
+    icon: 'fa-trowel-bricks',
+    summary: '樓板、樑柱模板組立、鋼管支撐架設與拆模作業',
+    hazards: [
+      '模板支撐未設水平繫條或斜撐導致倒塌壓傷人員',
+      '拆模時上方模板或角材突然掉落擊傷下方人員',
+      '突出鐵釘刺穿腳底或鐵鎚、圓鋸機操作不當割傷',
+    ],
+    measures: [
+      '依施工圖確實架設支撐、水平繫條與斜撐，並由模板作業主管現場監督',
+      '拆模區下方劃設警戒線禁止進入，拆下模板立即拔釘並分類堆疊整齊',
+      '手提圓鋸機確認防反撥及活動護罩正常，人員全程穿著防穿刺安全鞋',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '背負式安全帶', '防穿刺安全鞋', '防滑工作手套', '護目鏡'],
+  },
+  {
+    id: 'const-rebar',
+    trade: 'construction',
+    name: '鋼筋綁紮與吊運作業',
+    icon: 'fa-bars-staggered',
+    summary: '鋼筋裁切彎折、吊掛進場與樑柱樓板綁紮作業',
+    hazards: [
+      '裸露直立鋼筋未裝護套，人員跌倒造成穿刺重傷',
+      '鋼筋成捆吊運滑脫或擺盪撞擊周邊人員',
+      '鋼筋切斷機／彎曲機夾傷手部或鐵絲末端刺傷眼睛',
+    ],
+    measures: [
+      '所有裸露直立鋼筋立即加裝防穿刺護套或木板覆蓋',
+      '鋼筋吊運採雙點平衡綑綁並繫妥牽引繩，嚴禁人員停留吊物下方',
+      '操作機具確認護罩與緊急停止開關正常，綁紮時配戴護目鏡與耐磨手套',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '耐磨工作手套', '防穿刺安全鞋', '護目鏡'],
+  },
+  {
+    id: 'const-concrete',
+    trade: 'construction',
+    name: '混凝土澆置與泵送',
+    icon: 'fa-truck-monster',
+    summary: '預拌車進場、壓送車泵管架設與樓板混凝土澆置震動作業',
+    hazards: [
+      '壓送車支撐腳座地基鬆軟傾斜翻覆或輸送管爆管噴濺',
+      '混凝土強鹼性漿液噴入眼睛或長時間接觸皮膚灼傷',
+      '震動棒電線泡水破損引發潮濕環境感電',
+    ],
+    measures: [
+      '壓送車撐座全伸並墊厚鋼板，泵管接頭插銷確實扣妥並固定支撐',
+      '澆置人員全程配戴護目鏡、耐鹼手套與長筒雨鞋，現場備妥沖眼清水',
+      '電動震動棒經由30mA漏電斷路器供電，電線架高避免泡水輾壓',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '護目鏡', '耐鹼長手套', '防滑安全雨鞋'],
+  },
+  {
+    id: 'elv-cabling',
+    trade: 'elv',
+    name: '弱電配管與天花板拉線',
+    icon: 'fa-network-wired',
+    summary: '網路、電話、監視器與門禁系統輕鋼架上方配管拉線作業',
+    hazards: [
+      '攀爬合梯掀開輕鋼架作業重心不穩墜落',
+      '天花板上方誤觸未絕緣電力線或高溫照明安定器感電燙傷',
+      '穿線器（通條）回彈刺傷眼睛或天花板骨料割傷手部',
+    ],
+    measures: [
+      '使用穩固A字合梯或移動式工作台，嚴禁跨坐梯頂或伸手過度探身作業',
+      '作業前先以非接觸驗電筆確認天花板上方線路，避開強電線槽與燈具',
+      '抽拉穿線器配戴護目鏡與薄型防割手套，工具妥善收妥防掉落',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '護目鏡', '防割手套', '防滑安全鞋'],
+  },
+  {
+    id: 'elv-rack',
+    trade: 'elv',
+    name: '弱電機櫃與監控調試',
+    icon: 'fa-server',
+    summary: '弱電機房機櫃定位、UPS電源接線與監視／門禁設備調試',
+    hazards: [
+      '大型落地機櫃搬運重心偏高傾倒壓傷人員',
+      'UPS不斷電系統蓄電池端子短路產生火花或酸液洩漏',
+      '機房高架地板開啟未設警示導致人員踩空扭傷',
+    ],
+    measures: [
+      '機櫃搬運至少兩人協同並使用油壓推車，定位後確實鎖固防傾倒腳座',
+      '電池接線使用絕緣工具並摘除金屬飾品，避免正負極同時碰觸短路',
+      '開啟高架地板立即設置警示錐或護欄，完工確認蓋板完全密合',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '絕緣手套', '防滑安全鞋', '護目鏡'],
+  },
+  {
+    id: 'fire-sprinkler',
+    trade: 'fire',
+    name: '消防撒水與泡沫管路',
+    icon: 'fa-fire-extinguisher',
+    summary: '消防撒水支管、溝槽機械接頭組裝、切管絞牙與試壓作業',
+    hazards: [
+      '高空架設消防立管／支管墜落或重型鋼管滑落砸傷',
+      '滾溝機、切管機旋轉軸夾捲手套或衣袖致傷',
+      '消防管路高壓試水盲板鬆脫或接頭脫落噴濺傷人',
+    ],
+    measures: [
+      '高處作業配戴雙掛鉤安全帶，鋼管吊掛或傳遞設下方警戒區禁止通行',
+      '操作滾溝機與絞牙機穿著合身袖口、嚴禁戴棉紗手套，並確認腳踏開關靈敏',
+      '試壓前逐一檢查溝槽接頭螺栓扭力，分階段升壓並遠離管端盲板',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '背負式雙掛鉤安全帶', '安全鞋(鋼頭)', '護目鏡', '防割手套'],
+  },
+  {
+    id: 'fire-alarm',
+    trade: 'fire',
+    name: '火警總機與探測器檢修',
+    icon: 'fa-bell',
+    summary: '火警受信總機查修、高空煙／溫探測器更換與連動測試',
+    hazards: [
+      '高空挑高區更換探測器攀爬梯具或工作台墜落',
+      '未事先通知中控隔離連動，誤觸撒水或氣體滅火系統（CO2/FM200）釋放窒息',
+      '總機備用電池與電源迴路誤觸感電或短路',
+    ],
+    measures: [
+      '挑高處作業使用合格高空作業車或移動施工架並確實繫掛安全帶',
+      '作業前向中控報備並將氣體滅火／排煙連動切至手動隔離，掛牌警示並確認完工復歸',
+      '檢修總機電源與電池使用絕緣工具，測試完成確認所有迴路恢復正常監控',
+    ],
+    ppe: ['安全帽(扣妥頤帶)', '防滑安全鞋', '絕緣手套', '通訊對講機'],
+  },
 ];
 
 const BASE_HAZARD_PRESETS = [
   {
     id: 'height',
+    trade: 'general',
     name: '高處 / 施工架',
     icon: 'fa-person-falling',
     summary: '高處施工架組拆、高空管線與外牆設備安裝作業',
@@ -140,6 +337,7 @@ const BASE_HAZARD_PRESETS = [
   },
   {
     id: 'hotwork',
+    trade: 'general',
     name: '動火 / 焊接切割',
     icon: 'fa-fire-flame-curved',
     summary: '現場電焊、氣焊、砂輪機切割等動火明火作業',
@@ -159,6 +357,7 @@ const BASE_HAZARD_PRESETS = [
   },
   {
     id: 'electric',
+    trade: 'general',
     name: '電氣 / 活線作業',
     icon: 'fa-bolt',
     summary: '配電盤查修、臨時用電佈設與機電設備接線作業',
@@ -180,6 +379,7 @@ const BASE_HAZARD_PRESETS = [
   },
   {
     id: 'confined',
+    trade: 'general',
     name: '局限空間作業',
     icon: 'fa-dungeon',
     summary: '人孔、水塔、儲槽或地下管溝等局限空間入槽作業',
@@ -197,6 +397,7 @@ const BASE_HAZARD_PRESETS = [
   },
   {
     id: 'lifting',
+    trade: 'general',
     name: '起重 / 吊掛作業',
     icon: 'fa-truck-ramp-box',
     summary: '移動式起重機（吊車）或捲揚機重物吊掛搬運作業',
@@ -214,6 +415,7 @@ const BASE_HAZARD_PRESETS = [
   },
   {
     id: 'excavation',
+    trade: 'general',
     name: '開挖 / 重機具',
     icon: 'fa-tractor',
     summary: '挖土機開挖、回填整地與重型工程車輛進出作業',
@@ -231,6 +433,7 @@ const BASE_HAZARD_PRESETS = [
   },
   {
     id: 'general',
+    trade: 'general',
     name: '一般搬運與環境',
     icon: 'fa-boxes-stacked',
     summary: '現場物料搬運、管線組裝與環境整理清潔作業',
@@ -251,3 +454,19 @@ const BASE_HAZARD_PRESETS = [
 ];
 
 const HAZARD_PRESETS = [...SPECIALTY_HAZARD_PRESETS, ...BASE_HAZARD_PRESETS];
+
+function getActiveTradeIds() {
+  const valid = new Set(TRADE_CATEGORIES.map((t) => t.id));
+  const raw = window.brandProfile?.selectedTrades;
+  if (Array.isArray(raw)) {
+    const cleaned = raw.filter((id) => valid.has(id));
+    if (cleaned.length) return cleaned;
+  }
+  return ['general', 'hvac'];
+}
+
+function getVisibleHazardPresets(selectedIds = []) {
+  const active = new Set(getActiveTradeIds());
+  const keep = new Set(Array.isArray(selectedIds) ? selectedIds : []);
+  return HAZARD_PRESETS.filter((p) => active.has(p.trade || 'general') || keep.has(p.id));
+}
