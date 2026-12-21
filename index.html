@@ -12694,6 +12694,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const inv = await db.collection('inviteCodes').doc(code).get();
       if (!inv.exists) return showToast('查無此邀請碼', 'error');
       const { projectId, projectName } = inv.data();
+      if (ent.projects.some((p) => p.id === projectId)) {
+        await window.selectEnterpriseProject(projectId);
+        return showToast(`您已是專案「${projectName || code}」的成員，已切換至此專案！`, 'info');
+      }
       await db.collection('projects').doc(projectId).update({
         memberEmails: window.firebase.firestore.FieldValue.arrayUnion(ent.user.email),
         members: window.firebase.firestore.FieldValue.arrayUnion({ email: ent.user.email, name: ent.user.name, title: '現場工程師', role: 'member', joinedAt: nowStr() }),
@@ -12720,7 +12724,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (!m?.docNo) return showToast('目前沒有可送交的會議紀錄', 'error');
     try {
       const snap = JSON.parse(JSON.stringify(m));
-      if (JSON.stringify(snap).length > 750000) snap.photos = [];
+      let photosOmitted = false;
+      if (JSON.stringify(snap).length > 750000 && Array.isArray(snap.photos) && snap.photos.length) {
+        snap.photos = [];
+        photosOmitted = true;
+      }
+      if (JSON.stringify(snap).length > 950000) {
+        return showToast('此筆紀錄資料量超過雲端單檔上限（1MB），請改以 PDF 匯出歸檔。', 'error');
+      }
       await db.collection('projects').doc(p.id).collection('records').doc(m.docNo).set({
         docNo: m.docNo, displayDocNo: typeof formatDisplayDocNo === 'function' ? formatDisplayDocNo(m.docNo) : m.docNo,
         date: m.date || '', time: m.time || '', projectName: m.projectName || p.name, contractor: m.contractor || '',
@@ -12730,7 +12741,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         status: 'pending', approvedBy: '', approvedAt: '', payload: snap,
       });
       await loadDetails(); renderEnterpriseWorkspace();
-      showToast(`已送交「${p.name}」檔案室，待 ${p.pmName} 覆核！`, 'success');
+      showToast(photosOmitted ? `已送交「${p.name}」檔案室（因容量上限未附照片，建議同步匯出 PDF 歸檔）` : `已送交「${p.name}」檔案室，待 ${p.pmName} 覆核！`, photosOmitted ? 'info' : 'success');
     } catch (e) { showToast('送交失敗：' + (e.message || e), 'error'); }
   };
 
@@ -12879,13 +12890,25 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } catch (e) { showToast('刪除主專案文件失敗（請確認 Firestore 規則允許管理員 delete）：' + (e.message || e), 'error'); }
   };
 
-  window.exportEnterpriseHandoverPack = function () {
-    const p = getProj();
+  window.exportEnterpriseHandoverPack = async function () {
+    const p = getProj(), db = getDb();
     if (!p) return;
-    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), project: p, records: ent.records, handoverLogs: ent.handoverLogs }, null, 2)], { type: 'application/json' });
+    let allRecords = ent.records, allLogs = ent.handoverLogs;
+    if (db) {
+      try {
+        showToast('正在打包全案完整交接清冊...', 'info');
+        const [rS, lS] = await Promise.all([
+          db.collection('projects').doc(p.id).collection('records').orderBy('submittedAt', 'desc').get(),
+          db.collection('projects').doc(p.id).collection('handoverLogs').orderBy('at', 'desc').get(),
+        ]);
+        allRecords = rS.docs.map((d) => ({ id: d.id, ...d.data() }));
+        allLogs = lS.docs.map((d) => ({ id: d.id, ...d.data() }));
+      } catch (e) { console.warn('Export fallback to loaded records:', e); }
+    }
+    const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), project: p, records: allRecords, handoverLogs: allLogs }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'), u = URL.createObjectURL(blob);
     a.href = u; a.download = `${p.code || 'project'}-archive-pack.json`; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u);
-    showToast('已匯出專案交接清冊（JSON）', 'success');
+    showToast(`已匯出完整專案交接清冊（共 ${allRecords.length} 筆紀錄）`, 'success');
   };
 
   function renderEnterpriseWorkspace() {
@@ -12907,7 +12930,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     } else if (ent.activeSubTab === 'archive') {
       const list = ent.records.filter((r) => ent.archiveFilter === 'all' || r.status === ent.archiveFilter);
       const archBanner = arch ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"><div><i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i><strong>此專案已結案封存</strong>（${escapeHtml(p.archivedAt || '')}），歷史紀錄保留唯讀，無法再送交新單據。</div>${isPm ? '<button type="button" onclick="setEnterpriseSubTab(\'settings\')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[0.72rem]">前往專案設定</button>' : ''}</div>` : '';
-      const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
+      const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
       body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出交接清冊</button></div></div><div class="space-y-2">${rows}</div></div>`;
     } else if (ent.activeSubTab === 'team') {
       const mHtml = (p.members || []).map((m) => `<div class="bg-white rounded-xl border ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? 'border-teal-400' : 'border-slate-200'} px-3 py-2 flex items-center justify-between"><div><div class="text-xs font-bold">${escapeHtml(m.name)} ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[0.65rem]">負責人</span>' : ''}</div><div class="text-[0.72rem] text-slate-500">${escapeHtml(m.title || '成員')} ・ ${escapeHtml(m.email)}</div></div></div>`).join('');
