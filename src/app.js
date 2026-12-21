@@ -31,6 +31,7 @@ const DEFAULT_BRAND_PROFILE = {
   logoDataUrl: '',
   defaultContractor: '',
   defaultHost: '',
+  selectedTrades: ['general', 'hvac'],
 };
 
 // TBM-KY hazard presets loaded from src/presets.js (SPECIALTY_HAZARD_PRESETS + BASE_HAZARD_PRESETS)
@@ -155,6 +156,7 @@ function openBrandSettingsModal() {
   document.getElementById('brandDefaultContractorInput').value = bp.defaultContractor || '';
   document.getElementById('brandDefaultHostInput').value = bp.defaultHost || '';
   applyBrandProfileToUi();
+  renderBrandTradeOptions();
   highlightFontScaleOption();
   updateBrandCloudSyncNotice();
   const m = document.getElementById('brandSettingsModal');
@@ -211,6 +213,33 @@ function updateBrandCloudSyncNotice() {
   }
 }
 
+
+function renderBrandTradeOptions() {
+  const grid = document.getElementById('brandTradeOptionsGrid');
+  if (!grid || typeof TRADE_CATEGORIES === 'undefined') return;
+  const active = new Set(typeof getActiveTradeIds === 'function' ? getActiveTradeIds() : ['general', 'hvac']);
+  grid.innerHTML = TRADE_CATEGORIES.map((t) => {
+    const on = active.has(t.id);
+    return `<button type="button" onclick="toggleBrandTradeOption('${t.id}')" aria-pressed="${on}" class="py-2 px-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
+      on
+        ? 'bg-slate-900 border-slate-900 text-white shadow-sm'
+        : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-400'
+    }"><i class="fa-solid ${t.icon} ${on ? 'text-amber-400' : 'text-slate-400'}"></i><span>${escapeHtml(t.label)}</span></button>`;
+  }).join('');
+}
+
+function toggleBrandTradeOption(tradeId) {
+  const current = new Set(typeof getActiveTradeIds === 'function' ? getActiveTradeIds() : ['general', 'hvac']);
+  if (current.has(tradeId)) {
+    if (current.size <= 1) return showToast('請至少保留 1 個工程題庫類別。', 'info');
+    current.delete(tradeId);
+  } else {
+    current.add(tradeId);
+  }
+  window.brandProfile.selectedTrades = Array.from(current);
+  renderBrandTradeOptions();
+}
+
 function saveBrandSettings() {
   window.brandProfile.name = document.getElementById('brandNameInput').value.trim() || DEFAULT_BRAND_PROFILE.name;
   window.brandProfile.subtitle =
@@ -223,6 +252,7 @@ function saveBrandSettings() {
     localStorage.setItem(STORAGE_KEYS.BRAND, JSON.stringify(window.brandProfile));
   } catch (e) {}
   applyBrandProfileToUi();
+  if (typeof renderHazardPresetsGrid === 'function') renderHazardPresetsGrid();
 
   if (window.currentMeeting && !window.currentMeeting.signatures.length) {
     if (!window.currentMeeting.contractor && window.brandProfile.defaultContractor) {
