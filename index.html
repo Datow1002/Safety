@@ -9812,6 +9812,8 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
 const m = window.currentMeeting;
 const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
 const audit = meetingAudit(m);
+const mode = hazardOpts.mode || 'full';
+const pageNum = hazardOpts.pageNum || 1;
 const hazards = m.hazards || [];
 const measures = m.measures || [];
 const page1Hazards = hazardOpts.hLimit != null ? hazards.slice(0, hazardOpts.hLimit) : hazards;
@@ -9823,23 +9825,20 @@ const compact = Boolean(photoOpts.compact);
 const photoHeight = photoOpts.photoHeight || 120;
 const tableGap = compact ? 4 : 6;
 const reviewRowHeight = compact ? 36 : 44;
-const totalRowsNeeded = Math.max(4, Math.ceil(page1Sigs.length / 2));
+const minSigRows = mode === 'ppe-and-sign' ? 6 : 4;
+const totalRowsNeeded = Math.max(minSigRows, Math.ceil(page1Sigs.length / 2));
 const sigRowHeight = compact
-? totalRowsNeeded <= 4
+? totalRowsNeeded <= 6
 ? 35
-: totalRowsNeeded <= 6
-? 30
-: totalRowsNeeded <= 8
-? 26
+: totalRowsNeeded <= 10
+? 29
 : 24
-: totalRowsNeeded <= 4
-? 46
 : totalRowsNeeded <= 6
-? 38
-: totalRowsNeeded <= 8
-? 32
-: 27;
-const sigRowsHtml = buildSignatureTableRowsHtml(page1Sigs, 0, 4, sigRowHeight);
+? 44
+: totalRowsNeeded <= 10
+? 36
+: 28;
+const sigRowsHtml = buildSignatureTableRowsHtml(page1Sigs, 0, minSigRows, sigRowHeight);
 const ppeHtml =
 ppes.length > 0
 ? ppes.map((p) => `<span style="display:inline-block; margin-right:10px; white-space:nowrap;">■ ${escapeHtml(p)}</span>`).join('')
@@ -9873,7 +9872,7 @@ bp.name && bp.name !== DEFAULT_BRAND_PROFILE.name
 : '';
 const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
 const sigHeaderSuffix =
-totalPages > 1
+page1Sigs.length < totalSigsCount
 ? `<span style="color:#fbbf24;">實到總人數：共 ${totalSigsCount} 人（本頁 ${page1Sigs.length} 人，續下頁）</span>`
 : `<span style="color:#fbbf24;">實到簽名人數：共 ${totalSigsCount} 人</span>`;
 return `
@@ -9884,8 +9883,8 @@ return `
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 6px; background:#ffffff;">${isoLogoCell}</td>
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 8px; background:#ffffff;">
             ${isoCompanyLine}
-            <div style="font-size:17px; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表</div>
-            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
+            <div style="font-size:${mode === 'ppe-and-sign' ? '15px' : '17px'}; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表${mode === 'ppe-and-sign' ? '（防護具與簽名）' : ''}</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(mode === 'ppe-and-sign' ? `${m.projectName || ''} ｜ ${m.date} ${m.time}` : bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -9893,11 +9892,12 @@ return `
           <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ 1 / ${totalPages}</span>${draftBadge}</td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
         </tr>
       </table>
 
-      <table class="a4-table" style="font-size:10.5px;">
+      ${mode === 'ppe-and-sign' ? '' : `
+    <table class="a4-table" style="font-size:10.5px;">
         <colgroup><col style="width:12%;"><col style="width:28%;"><col style="width:11%;"><col style="width:21%;"><col style="width:11%;"><col style="width:17%;"></colgroup>
         <tr>
           <th>工程名稱</th>
@@ -9934,10 +9934,10 @@ return `
             </div>
           </td>
         </tr>
-      </table>
+      </table>`}
 
-      <table class="a4-table" style="font-size:10px;">
-        <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
+    ${mode === 'hazards-only' ? '' : `<table class="a4-table" style="font-size:10px;">
+      <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
         <tr><th>應穿戴防護具</th><td style="font-weight:700;">${ppeHtml}</td></tr>
         <tr><th>勤前教育檢點</th><td style="font-weight:700;">${preCheckHtml}</td></tr>
         <tr><th>現場特殊叮嚀</th><td style="white-space:pre-line;">${escapeHtml(m.notes || '請全員確實遵守工地安全規定，注意自身與他人安全。')}</td></tr>
@@ -9961,9 +9961,10 @@ return `
           <th>序</th><th>所屬廠商</th><th>姓名</th><th>親筆簽名</th><th>時間</th>
         </tr>
         ${sigRowsHtml}
-      </table>
-    </div>
+    </table>`}
+  </div>
 
+  ${mode === 'hazards-only' ? `<div style="text-align:right; font-size:8.5px; color:#64748b; margin-top:4px; font-weight:600;">${page1Hazards.length < hazards.length || page1Measures.length < measures.length ? '▼ 危害告知與安全對策續下頁，應穿戴防護具與簽名請見後續頁次' : '▼ 應穿戴防護具、勤前檢點與人員簽名確認請見下頁'}</div>` : `
     ${
 validPhotos.length > 0
 ? `
@@ -9994,8 +9995,8 @@ validPhotos.length > 0
         <td style="height:${reviewRowHeight}px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
         <td style="height:${reviewRowHeight}px; vertical-align:bottom; padding:4px 8px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td>
       </tr>
-    </table>
-    ${buildReportIntegrityFooterHtml(m)}
+    </table>`}
+  ${buildReportIntegrityFooterHtml(m)}
   `;
 }
 function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, totalSigsCount) {
@@ -10154,7 +10155,7 @@ return `
     ${buildReportIntegrityFooterHtml(m)}
   `;
 }
-function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}) {
+function measureHtmlFitsA4(html, densityClass) {
 const probeStage = document.createElement('div');
 probeStage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; visibility:hidden; pointer-events:none;';
 const sheet = document.createElement('div');
@@ -10162,25 +10163,40 @@ sheet.className = `a4-paper ${densityClass}`;
 sheet.style.height = 'auto';
 sheet.style.maxHeight = 'none';
 sheet.style.minHeight = '0';
-sheet.innerHTML = buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts, hazardOpts);
+sheet.innerHTML = html;
 probeStage.appendChild(sheet);
 document.body.appendChild(probeStage);
-const fits = sheet.scrollHeight <= 1120;
+const fits = sheet.scrollHeight <= 1110;
 document.body.removeChild(probeStage);
 return fits;
 }
-function pickBestPhotoOptsForPage1(page1Sigs, densityClass, hazardOpts = {}) {
+function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}) {
+return measureHtmlFitsA4(buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts, hazardOpts), densityClass);
+}
+function pickBestPhotoOpts(densityClass, renderFn) {
 const photos = (window.currentMeeting?.photos || []).map((src) => imageSource(src)).filter(Boolean);
-if (!photos.length) return { photoHeight: 0, compact: false };
+if (!photos.length) {
+return measureHtmlFitsA4(renderFn({ photoHeight: 0, compact: false }), densityClass)
+? { photoHeight: 0, compact: false }
+: { photoHeight: 0, compact: true };
+}
 for (const h of [180, 155, 135, 118]) {
-const opts = { photoHeight: h, compact: false };
-if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts, hazardOpts)) return opts;
+if (measureHtmlFitsA4(renderFn({ photoHeight: h, compact: false }), densityClass)) return { photoHeight: h, compact: false };
 }
 for (const h of [155, 135, 120, 108, 96, 84, 72, 62]) {
-const opts = { photoHeight: h, compact: true };
-if (measurePage1FitsSingleA4(page1Sigs, densityClass, opts, hazardOpts)) return opts;
+if (measureHtmlFitsA4(renderFn({ photoHeight: h, compact: true }), densityClass)) return { photoHeight: h, compact: true };
 }
 return { photoHeight: 62, compact: true };
+}
+function fitSequentialCount(total, testCountFn) {
+if (total <= 0) return 0;
+if (testCountFn(total)) return total;
+let lo = 1, hi = total - 1, best = 1;
+while (lo <= hi) {
+const mid = Math.floor((lo + hi) / 2);
+if (testCountFn(mid)) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
+}
+return best;
 }
 function buildA4PagesPlan() {
 const m = window.currentMeeting;
@@ -10189,72 +10205,64 @@ const hazards = m.hazards || [];
 const measures = m.measures || [];
 const maxItems = Math.max(hazards.length, measures.length);
 const densityClass = maxItems >= 15 ? 'density-ultra' : maxItems >= 10 ? 'density-compact' : '';
-let page1Count = sigs.length;
-const minPhotoOpts = { photoHeight: 72, compact: true };
+const minPhotoOpts = { photoHeight: 62, compact: true };
+let page1SigCount = sigs.length;
 if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts)) {
 let candidate = Math.min(sigs.length - 2, 16);
 if (candidate % 2 !== 0) candidate -= 1;
-while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts)) {
-candidate -= 2;
+while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts)) candidate -= 2;
+page1SigCount = Math.max(4, candidate);
 }
-page1Count = Math.max(4, candidate);
-}
-const page1Sigs = sigs.slice(0, page1Count);
-let hazardOpts = {};
-if (maxItems > 3 && !measurePage1FitsSingleA4(page1Sigs, densityClass, minPhotoOpts)) {
-let limit = maxItems - 1;
-while (limit > 2) {
-const candidateOpts = { hLimit: Math.min(hazards.length, limit), mLimit: Math.min(measures.length, limit) };
-if (measurePage1FitsSingleA4(page1Sigs, densityClass, minPhotoOpts, candidateOpts)) {
-hazardOpts = candidateOpts;
-break;
-}
-limit -= 1;
-}
-if (hazardOpts.hLimit == null) {
-hazardOpts = { hLimit: Math.min(hazards.length, 2), mLimit: Math.min(measures.length, 2) };
-}
-}
-const photoOpts = pickBestPhotoOptsForPage1(page1Sigs, densityClass, hazardOpts);
-const hStart = hazardOpts.hLimit != null ? hazardOpts.hLimit : hazards.length;
-const mStart = hazardOpts.mLimit != null ? hazardOpts.mLimit : measures.length;
-const overflowHazards = hazards.slice(hStart);
-const overflowMeasures = measures.slice(mStart);
-const hazardChunks = [];
-const PER_HAZARD_CONT_PAGE = 22;
-const maxOverflowHm = Math.max(overflowHazards.length, overflowMeasures.length);
-for (let i = 0; i < maxOverflowHm; i += PER_HAZARD_CONT_PAGE) {
-hazardChunks.push({
-hazards: overflowHazards.slice(i, i + PER_HAZARD_CONT_PAGE),
-hStartIdx: hStart + i,
-measures: overflowMeasures.slice(i, i + PER_HAZARD_CONT_PAGE),
-mStartIdx: mStart + i,
-});
-}
-const overflowSigs = sigs.slice(page1Count);
+const candidatePage1Sigs = sigs.slice(0, page1SigCount);
+if (measurePage1FitsSingleA4(candidatePage1Sigs, densityClass, minPhotoOpts)) {
+const photoOpts = pickBestPhotoOpts(densityClass, (opts) => buildA4Page1Html(candidatePage1Sigs, sigs.length, 1, opts));
+const overflowSigs = sigs.slice(page1SigCount);
 const sigChunks = [];
-const PER_CONT_PAGE = 32;
-for (let i = 0; i < overflowSigs.length; i += PER_CONT_PAGE) {
-sigChunks.push(overflowSigs.slice(i, i + PER_CONT_PAGE));
-}
-const totalPages = 1 + hazardChunks.length + sigChunks.length;
-const pagesHtml = [buildA4Page1Html(page1Sigs, sigs.length, totalPages, photoOpts, hazardOpts)];
-let pageCursor = 2;
-hazardChunks.forEach((hc) => {
-pagesHtml.push(
-buildA4HazardContinuationPageHtml(
-hc.hazards,
-hc.hStartIdx,
-hc.measures,
-hc.mStartIdx,
-hazards.length,
-measures.length,
-pageCursor++,
-totalPages
-)
-);
+for (let i = 0; i < overflowSigs.length; i += 32) sigChunks.push(overflowSigs.slice(i, i + 32));
+const totalPages = 1 + sigChunks.length;
+const pagesHtml = [buildA4Page1Html(candidatePage1Sigs, sigs.length, totalPages, photoOpts)];
+let runningStart = page1SigCount;
+sigChunks.forEach((chunk, idx) => {
+pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, idx + 2, totalPages, sigs.length));
+runningStart += chunk.length;
 });
-let runningStart = page1Count;
+return { densityClass, pagesHtml };
+}
+const p1HmCount = fitSequentialCount(maxItems, (n) =>
+measureHtmlFitsA4(buildA4Page1Html([], sigs.length, 2, { photoHeight: 0, compact: false }, { mode: 'hazards-only', hLimit: n, mLimit: n }), densityClass)
+);
+const hazardContSlices = [];
+let cursor = p1HmCount;
+while (cursor < maxItems) {
+const rem = maxItems - cursor;
+const take = fitSequentialCount(rem, (n) =>
+measureHtmlFitsA4(buildA4HazardContinuationPageHtml(hazards.slice(cursor, cursor + n), cursor, measures.slice(cursor, cursor + n), cursor, hazards.length, measures.length, 2, 3), densityClass)
+);
+hazardContSlices.push({ start: cursor, count: take });
+cursor += take;
+}
+let ppePageSigCount = sigs.length;
+const renderPpePage = (slice, pageNum, totalPages, opts) =>
+buildA4Page1Html(slice, sigs.length, totalPages, opts, { mode: 'ppe-and-sign', pageNum });
+if (sigs.length > 0 && !measureHtmlFitsA4(renderPpePage(sigs, 2, 2, minPhotoOpts), densityClass)) {
+let candidate = Math.min(sigs.length - 2, 24);
+if (candidate % 2 !== 0) candidate -= 1;
+while (candidate > 4 && !measureHtmlFitsA4(renderPpePage(sigs.slice(0, candidate), 2, 3, minPhotoOpts), densityClass)) candidate -= 2;
+ppePageSigCount = Math.max(4, candidate);
+}
+const ppePageSigs = sigs.slice(0, ppePageSigCount);
+const ppePhotoOpts = pickBestPhotoOpts(densityClass, (opts) => renderPpePage(ppePageSigs, 2, 2, opts));
+const overflowSigs = sigs.slice(ppePageSigCount);
+const sigChunks = [];
+for (let i = 0; i < overflowSigs.length; i += 32) sigChunks.push(overflowSigs.slice(i, i + 32));
+const totalPages = 1 + hazardContSlices.length + 1 + sigChunks.length;
+const pagesHtml = [buildA4Page1Html([], sigs.length, totalPages, { photoHeight: 0, compact: false }, { mode: 'hazards-only', hLimit: p1HmCount, mLimit: p1HmCount })];
+let pageCursor = 2;
+hazardContSlices.forEach((sl) => {
+pagesHtml.push(buildA4HazardContinuationPageHtml(hazards.slice(sl.start, sl.start + sl.count), sl.start, measures.slice(sl.start, sl.start + sl.count), sl.start, hazards.length, measures.length, pageCursor++, totalPages));
+});
+pagesHtml.push(renderPpePage(ppePageSigs, pageCursor++, totalPages, ppePhotoOpts));
+let runningStart = ppePageSigCount;
 sigChunks.forEach((chunk) => {
 pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, pageCursor++, totalPages, sigs.length));
 runningStart += chunk.length;
