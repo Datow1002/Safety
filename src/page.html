@@ -412,24 +412,38 @@
                 <section id="tabPanel-2" class="hidden space-y-5 animate-fadeIn">
 
                     <div class="saas-card sign-intro">
-                        <div class="sign-intro-head"><div><p class="overline">現場簽到</p><h2 id="signMeetingTitle"></h2></div>
-                        <button class="action-gold" type="button" onclick="openSoloFullscreenSignature()"><i class="fa-solid fa-signature"></i> 全螢幕簽名</button></div>
+                        <div>
+                            <p class="overline">現場簽到</p>
+                            <h2 id="signMeetingTitle"></h2>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5 pt-1">
+                            <button type="button" onclick="openSoloFullscreenSignature()" class="bg-slate-900 hover:bg-slate-800 text-white rounded-xl px-3.5 py-3 shadow-sm transition flex items-center justify-center gap-2.5">
+                                <i class="fa-solid fa-signature text-amber-400 text-lg shrink-0"></i>
+                                <span class="text-left leading-tight">
+                                    <span class="block text-sm font-extrabold">本機簽名</span>
+                                    <span class="block text-[0.72rem] text-slate-300 font-medium mt-0.5">全螢幕手寫</span>
+                                </span>
+                            </button>
+                            <button type="button" onclick="openGuestQrModal()" class="bg-teal-700 hover:bg-teal-600 text-white rounded-xl px-3.5 py-3 shadow-sm transition flex items-center justify-center gap-2.5">
+                                <i class="fa-solid fa-qrcode text-amber-300 text-lg shrink-0"></i>
+                                <span class="text-left leading-tight">
+                                    <span class="block text-sm font-extrabold">廠商掃碼簽名</span>
+                                    <span class="block text-[0.72rem] text-teal-100 font-medium mt-0.5">手機掃 QR Code</span>
+                                </span>
+                            </button>
+                        </div>
                         <div id="signMeetingSummary"></div>
                         <details id="signReadback"><summary>查看本次危害、防範對策與現場叮嚀</summary><div id="readbackBody"></div></details>
-                        <button type="button" onclick="openVoiceBriefingModal()" class="text-sm font-bold text-left text-teal-800"><i class="fa-solid fa-volume-high"></i> 語音宣讀本次作業</button>
+                        <button type="button" onclick="openVoiceBriefingModal()" class="inline-flex items-center gap-1.5 text-sm font-bold text-left text-teal-800 hover:text-teal-900"><i class="fa-solid fa-volume-high"></i><span>語音宣讀本次作業</span></button>
                         <div id="signWarning"></div>
                     </div>
                     <div class="saas-card sign-tools">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <button type="button" onclick="openGuestQrModal()" class="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-white font-bold px-3.5 py-2 rounded-lg text-xs shadow-sm transition">
-                                <i class="fa-solid fa-qrcode text-amber-400"></i>
-                                <span>工班掃碼簽名 QR</span>
-                            </button>
-                            <button type="button" onclick="openPassAroundModal()" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-3 py-2 rounded-lg text-xs transition">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button type="button" onclick="openPassAroundModal()" class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-3 py-2.5 rounded-xl text-xs sm:text-sm transition">
                                 <i class="fa-solid fa-earth-asia text-slate-500"></i>
                                 <span>多語聲明</span>
                             </button>
-                            <button type="button" onclick="openRosterModal()" class="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-3 py-2 rounded-lg text-xs transition">
+                            <button type="button" onclick="openRosterModal()" class="inline-flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-semibold px-3 py-2.5 rounded-xl text-xs sm:text-sm transition">
                                 <i class="fa-solid fa-address-book text-slate-500"></i>
                                 <span>管理名冊</span>
                             </button>
