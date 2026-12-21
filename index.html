@@ -7617,6 +7617,7 @@ function getRememberedGoogleProfile() {
 function saveGoogleAuthPersistence() {
   try {
     sessionStorage.setItem(STORAGE_KEYS.GOOGLE_AUTH, JSON.stringify(window.googleAuthState));
+    localStorage.setItem(STORAGE_KEYS.GOOGLE_AUTH, JSON.stringify(window.googleAuthState));
     if (window.googleAuthState.user?.email) {
       localStorage.setItem(
         STORAGE_KEYS.GOOGLE_PROFILE,
@@ -7634,8 +7635,7 @@ function saveGoogleAuthPersistence() {
 }
 function restoreGoogleAuthFromStorage() {
   try {
-    localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
-    const raw = sessionStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH);
+    const raw = sessionStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH) || localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.accessToken && Date.now() < parsed.expiresAt - 15000) {
