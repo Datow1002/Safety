@@ -295,11 +295,7 @@
     if (isArchived(p)) return showToast('此專案已結案封存，無法送交新紀錄；如需補件請由負責人重新啟用專案。', 'error');
     if (!m?.docNo) return showToast('目前沒有可送交的會議紀錄', 'error');
     try {
-      const recRef = db.collection('projects').doc(p.id).collection('records').doc(m.docNo);
-      const existingRec = await recRef.get();
-      if (existingRec.exists && existingRec.data()?.status === 'approved') {
-        return showToast('此單號已完成核備歸檔，不可覆蓋原紀錄；如需補件請使用「複製為今日」另開新單。', 'error');
-      }
+        const recRef = db.collection('projects').doc(p.id).collection('records').doc(m.docNo);
       const snap = JSON.parse(JSON.stringify(m));
       let photosOmitted = false;
       if (JSON.stringify(snap).length > 750000 && Array.isArray(snap.photos) && snap.photos.length) {
@@ -309,23 +305,36 @@
       if (JSON.stringify(snap).length > 950000) {
         return showToast('此筆紀錄資料量超過雲端單檔上限（1MB），請改以 PDF 匯出歸檔。', 'error');
       }
-      await db.collection('projects').doc(p.id).collection('records').doc(m.docNo).set({
+      const recPayload = {
         docNo: m.docNo, displayDocNo: typeof formatDisplayDocNo === 'function' ? formatDisplayDocNo(m.docNo) : m.docNo,
         date: m.date || '', time: m.time || '', projectName: m.projectName || p.name, contractor: m.contractor || '',
         workSummary: m.workSummary || '工具箱會議紀錄', signersCount: (m.signatures || []).length,
         sha256: typeof computeMeetingIntegrityCode === 'function' ? computeMeetingIntegrityCode(m) : '',
         submittedBy: ent.user.name, submittedByEmail: ent.user.email, submittedAt: nowStr(),
         status: 'pending', approvedBy: '', approvedAt: '', payload: snap,
+      };
+      await db.runTransaction(async (tx) => {
+        const existingRec = await tx.get(recRef);
+        if (existingRec.exists && existingRec.data()?.status === 'approved') {
+          throw new Error('APPROVED_LOCKED');
+        }
+        tx.set(recRef, recPayload);
       });
       await loadDetails(); renderEnterpriseWorkspace();
       showToast(photosOmitted ? `已送交「${p.name}」檔案室（因容量上限未附照片，建議同步匯出 PDF 歸檔）` : `已送交「${p.name}」檔案室，待 ${p.pmName} 覆核！`, photosOmitted ? 'info' : 'success');
-    } catch (e) { showToast('送交失敗：' + (e.message || e), 'error'); }
+    } catch (e) {
+      if (e?.message === 'APPROVED_LOCKED') showToast('此單號已完成核備歸檔，不可覆蓋原紀錄；如需補件請使用「複製為今日」另開新單。', 'error');
+      else showToast('送交失敗：' + (e.message || e), 'error');
+    }
   };
 
   window.openEnterpriseRecordInViewer = function (recId) {
     const r = ent.records.find((x) => x.id === recId);
     if (!r?.payload) return showToast('此筆紀錄缺少完整內容', 'error');
-    window.currentMeeting = JSON.parse(JSON.stringify(r.payload));
+      if (typeof persistAllStateImmediately === 'function' && window.currentMeeting && !window.currentMeeting.isDefaultUnmodified) {
+      persistAllStateImmediately(false);
+    }
+  window.currentMeeting = JSON.parse(JSON.stringify(r.payload));
     if (typeof syncFormFromCurrentMeeting === 'function') syncFormFromCurrentMeeting();
     if (typeof switchTab === 'function') switchTab(3);
     showToast(`已載入 ${r.displayDocNo || r.docNo}`, 'success');
