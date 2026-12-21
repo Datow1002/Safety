@@ -4980,13 +4980,26 @@ body.kb-open #hostMobileBottomNav{
                 </div>
 
                 <!-- Allow Guest Roster Pick Toggle -->
-                <label class="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 cursor-pointer select-none">
-                    <div class="min-w-0">
-                        <div class="text-xs font-bold text-slate-800">開放掃碼頁依廠商快速點名</div>
-                        <div class="text-[0.72rem] text-slate-500">開啟後，持有本次連結的人可看見常用名冊的姓名、廠商與工種。</div>
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl px-3.5 py-2.5 space-y-2">
+                    <label class="flex items-center justify-between gap-3 cursor-pointer select-none">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-slate-800">開放掃碼頁依廠商快速點名</div>
+                            <div class="text-[0.72rem] text-slate-500">可只勾選單一或特定廠商，避免無關名單被其他廠商看到。</div>
+                        </div>
+                        <input id="allowGuestRosterPickToggle" type="checkbox" onchange="onToggleAllowGuestRosterPick()" class="w-4 h-4 rounded border-slate-300 text-slate-900 shrink-0">
+                    </label>
+                    <div id="guestRosterContractorsWrap" class="hidden pt-2 border-t border-slate-200 space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[0.72rem] font-bold text-slate-700">勾選要開放的廠商</span>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="setAllGuestRosterContractors(true)" class="text-[0.7rem] font-semibold text-teal-700 hover:underline">全選</button>
+                                <span class="text-slate-300">|</span>
+                                <button type="button" onclick="setAllGuestRosterContractors(false)" class="text-[0.7rem] font-semibold text-slate-500 hover:underline">清空</button>
+                            </div>
+                        </div>
+                        <div id="guestRosterContractorsList" class="flex flex-wrap gap-1.5"></div>
                     </div>
-                    <input id="allowGuestRosterPickToggle" type="checkbox" onchange="onToggleAllowGuestRosterPick()" class="w-4 h-4 rounded border-slate-300 text-slate-900 shrink-0">
-                </label>
+                </div>
 
                 <!-- Live Received Signatures -->
                 <div class="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2">
