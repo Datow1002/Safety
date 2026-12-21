@@ -12911,6 +12911,37 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
   };
 
+  window.signInEnterpriseWithApple = async function () {
+    if (ent.signingIn) return;
+    ent.signingIn = true;
+    renderEnterpriseWorkspace();
+    try {
+      if (!(await ensureFb())) {
+        showToast('目前為離線環境，無法連線企業雲端檔案室。', 'error');
+        return;
+      }
+      const p = new window.firebase.auth.OAuthProvider('apple.com');
+      p.addScope('email');
+      p.addScope('name');
+      await window.firebase.auth().signInWithPopup(p);
+      showToast('已透過 Apple 帳號登入企業專案檔案室！', 'success');
+    } catch (e) {
+      if (e?.code === 'auth/popup-blocked') {
+        const p2 = new window.firebase.auth.OAuthProvider('apple.com');
+        p2.addScope('email');
+        p2.addScope('name');
+        await window.firebase.auth().signInWithRedirect(p2);
+      } else if (e?.code === 'auth/operation-not-allowed') {
+        showToast('後台尚未啟用 Apple 登入，請先使用 Google 登入，或改用「分享／存到檔案」保存至 iCloud。', 'info');
+      } else if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
+        showToast('Apple 登入失敗：' + (e.message || e.code), 'error');
+      }
+    } finally {
+      ent.signingIn = false;
+      renderEnterpriseWorkspace();
+    }
+  };
+
   window.signOutEnterpriseAccount = async function () {
     if (window.firebase?.apps.length) { await window.firebase.auth().signOut(); showToast('已登出企業專案檔案室', 'info'); }
   };
