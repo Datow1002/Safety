@@ -1,6 +1,6 @@
 {
-  "name": "SafeSite TBM｜工安危害告知與工具箱會議系統",
-  "short_name": "SafeSite TBM",
+  "name": "工安簽TBM｜工安危害告知與工具箱會議系統",
+  "short_name": "工安簽TBM",
   "description": "專為工地現場打造的離線危害告知、工具箱會議、加密掃碼簽名與單頁 ISO A4 報表系統。",
   "start_url": "./",
   "scope": "./",
