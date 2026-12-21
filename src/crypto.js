@@ -808,6 +808,32 @@ async function cleanupExpiredRemoteRelays() {
   for (const m of targets.slice(0, 8)) {
     const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
     try {
+      const checkRes = await fetch(`${url}/tbm_sigs/${docKey}.json`, { cache: 'no-store' });
+      if (!checkRes.ok) continue;
+      const remoteSigs = await checkRes.json();
+      const entries = Object.values(remoteSigs || {});
+      if (entries.length) {
+        if (!m.relayKey || !isWebCryptoAvailable()) continue;
+        let decryptFailed = false;
+        let added = 0;
+        if (!Array.isArray(m.signatures)) m.signatures = [];
+        const existingIds = new Set(m.signatures.map((s) => s && s.id).filter(Boolean));
+        for (const rawSig of entries) {
+          if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct) continue;
+          const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
+          if (!plain) { decryptFailed = true; continue; }
+          const sig = { ...rawSig, ...plain };
+          if (sig.id && !existingIds.has(sig.id)) {
+            m.signatures.push(sig);
+            existingIds.add(sig.id);
+            added++;
+          }
+        }
+        if (decryptFailed) continue;
+        if (added > 0 && typeof persistAllStateImmediately === 'function') {
+          persistAllStateImmediately(false);
+        }
+      }
       const [bRes, sRes] = await Promise.all([
         fetch(`${url}/tbm_briefs/${docKey}.json`, { method: 'DELETE' }),
         fetch(`${url}/tbm_sigs/${docKey}.json`, { method: 'DELETE' }),
