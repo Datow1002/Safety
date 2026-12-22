@@ -248,7 +248,8 @@ function meetingAudit(m) {
   const incomplete = DEFAULT_PRE_CHECKS.filter((c) => !checkValue(m, c));
   const hazardMissing = !m.hazards.some((h) => h.trim()),
     measureMissing = !m.measures.some((h) => h.trim());
-  const validSigs = m.signatures.filter((s) => s.name?.trim() && imageSource(s.signatureDataUrl)).length;
+  const sigsList = (m.signatures || []).filter(Boolean);
+  const validSigs = sigsList.filter((s) => s?.name?.trim() && imageSource(s.signatureDataUrl)).length;
   const items = [
     {
       key: 'basic',
@@ -282,8 +283,8 @@ function meetingAudit(m) {
       key: 'signatures',
       title: '人員簽名',
       label: `已簽 ${validSigs} 人`,
-      ok: validSigs > 0 && validSigs === m.signatures.length,
-      detail: validSigs !== m.signatures.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
+      ok: validSigs > 0 && validSigs === sigsList.length,
+      detail: validSigs !== sigsList.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
     },
     {
       key: 'photos',
