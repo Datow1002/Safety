@@ -15082,12 +15082,14 @@ const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())}
 const attRows = (summary.contractors || []).length
 ? summary.contractors.map((c) => `<tr><td style="border:1px solid #0f172a; padding:4px 8px; font-weight:700;">${escapeHtml(c.name)}</td><td style="border:1px solid #0f172a; padding:4px 8px; text-align:center;">${Number.isSafeInteger(c.visits) ? c.visits : '—'}</td><td style="border:1px solid #0f172a; padding:4px 8px; font-size:9.5px; color:#334155;">${escapeHtml((c.names || []).join('、') || '（無姓名資料）')}</td></tr>`).join('')
 : `<tr><td colspan="3" style="border:1px solid #0f172a; padding:6px 8px; text-align:center; color:#64748b;">當日尚無 TBM 簽到紀錄</td></tr>`;
-const photoGrid = photos.length
-? `<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${photos.slice(0, 4).map((ph, i) => `<div style="border:1px solid #0f172a; padding:4px; background:#fafafa; text-align:center;"><img src="${imageSource(ph.dataUrl)}" alt="" style="width:100%; height:148px; object-fit:cover; display:block;"><div style="font-size:8.5px; color:#334155; margin-top:2px;">圖 ${i + 1}${ph.caption ? '：' + escapeHtml(ph.caption) : ''}</div></div>`).join('')}</div>`
-: `<div style="border:1px dashed #cbd5e1; padding:22px; text-align:center; font-size:10.5px; color:#64748b;">（當日未附施工照片）</div>`;
+const hasPhotos = photos.length > 0;
+const totalPages = hasPhotos ? 2 : 1;
+const photoGrid = hasPhotos
+? `<div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">${photos.slice(0, 4).map((ph, i) => `<div style="border:1px solid #0f172a; padding:6px; background:#fafafa; text-align:center;"><img src="${imageSource(ph.dataUrl)}" alt="" style="width:100%; height:340px; object-fit:cover; display:block;"><div style="font-size:10px; color:#334155; margin-top:4px; font-weight:700;">圖 ${i + 1}${ph.caption ? '：' + escapeHtml(ph.caption) : ''}</div></div>`).join('')}</div>`
+: '';
 const stage = document.createElement('div');
 stage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#fff; z-index:-1;';
-stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:26px 30px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;">
+stage.innerHTML = `<div class="dl-pdf-page" style="width:794px; min-height:1123px; padding:26px 30px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;">
       <div style="display:flex; flex-direction:column; gap:8px;">
         <table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;">
           <colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup>
@@ -15137,10 +15139,7 @@ stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:26px 30px
           <tr><td style="border:1px solid #0f172a; padding:6px 10px; min-height:46px; white-space:pre-line; line-height:1.55;">${escapeHtml([equipment && `機具／材料：${equipment}`, notes && `重要事項：${notes}`].filter(Boolean).join('\n') || '無')}</td></tr>
         </table>
 
-        <div>
-          <div style="background:#0f2933; color:#fff; font-size:10.5px; font-weight:700; padding:4px 8px; border:1px solid #0f172a; border-bottom:none;">四、現場施工照片紀錄</div>
-          <div style="border:1px solid #0f172a; padding:7px;">${photoGrid}</div>
-        </div>
+        ${hasPhotos ? `<div style="font-size:10px; color:#334155; border:1px dashed #94a3b8; padding:8px 10px; background:#f8fafc;"><strong>四、現場施工照片紀錄：</strong>詳見附頁（第 2 頁，共 ${Math.min(photos.length, 4)} 張施工照片）。</div>` : `<div style="font-size:10px; color:#64748b; border:1px dashed #cbd5e1; padding:12px; text-align:center;">四、現場施工照片紀錄：（當日未附施工照片）</div>`}
       </div>
 
       <div>
@@ -15159,17 +15158,41 @@ stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:26px 30px
         </table>
         <div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:3px; font-family:monospace;">
           <span>${escapeHtml(p.name || '')} ｜ ${escapeHtml(dateStr)} 施工日誌</span>
-          <span>產出 ${stamp} ｜ 工安簽TBM</span>
+          <span>第 1 / ${totalPages} 頁 ｜ 產出 ${stamp} ｜ 工安簽TBM</span>
         </div>
       </div>
-    </div>`;
+    </div>
+    ${hasPhotos ? `<div class="dl-pdf-page" style="width:794px; min-height:1123px; padding:26px 30px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;">
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;">
+          <colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup>
+          <tr>
+            <td rowspan="2" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:5px;">${logoHtml}</td>
+            <td rowspan="2" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">
+              <div style="font-size:17px; font-weight:900; letter-spacing:1px;">每日施工日誌 — 現場施工照片附頁</div>
+              <div style="font-size:10px; color:#475569; margin-top:2px;">${escapeHtml(p.name || '')} ｜ ${escapeHtml(dateStr)}</div>
+            </td>
+            <td style="border:1px solid #0f172a; font-size:9.5px; padding:3px 7px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-LOG</td>
+          </tr>
+          <tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:3px 7px; background:#f8fafc;"><strong>照片張數：</strong>${Math.min(photos.length, 4)} 張</td></tr>
+        </table>
+        ${photoGrid}
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:6px; font-family:monospace;">
+        <span>${escapeHtml(p.name || '')} ｜ ${escapeHtml(dateStr)} 施工日誌附頁</span>
+        <span>第 2 / 2 頁 ｜ 產出 ${stamp} ｜ 工安簽TBM</span>
+      </div>
+    </div>` : ''}`;
 document.body.appendChild(stage);
 try {
-const sheet = stage.firstElementChild;
-await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
-const canvas = await html2canvas(sheet, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+const pages = [...stage.querySelectorAll('.dl-pdf-page')];
+await Promise.all([...stage.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
 const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+for (let i = 0; i < pages.length; i++) {
+const canvas = await html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+if (i > 0) pdf.addPage();
 pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297);
+}
 const blob = pdf.output('blob');
 const safeP = String(p.name || '專案').replace(/[\/:*?"<>|]/g, '').slice(0, 20);
       const filename = `${dateStr}_${safeP}_每日施工日誌.pdf`;
