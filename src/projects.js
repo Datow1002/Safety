@@ -366,19 +366,23 @@
     );
   };
 
+  const getEnterpriseMeetingData = (r) => r?.payload || r?.meetingData || {};
   async function loadDetails() {
     const db = getDb(), p = getProj();
     if (!db || !p) { ent.records = []; ent.handoverLogs = []; ent.inspections = [];ent.dailyLogs = [];  return; }
+    const targetId = p.id;
     try {
       const [rS, lS] = await Promise.all([
         db.collection('projects').doc(p.id).collection('records').orderBy('submittedAt', 'desc').limit(50).get(),
         db.collection('projects').doc(p.id).collection('handoverLogs').orderBy('at', 'desc').limit(30).get(),
       ]);
+      if (ent.selectedProjectId !== targetId) return;
       ent.records = rS.docs.map((d) => ({ id: d.id, ...d.data() }));
       ent.handoverLogs = lS.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (e) { console.warn(e); }
     try {
       const iS = await db.collection('projects').doc(p.id).collection('inspections').orderBy('createdAtMs', 'desc').limit(80).get();
+      if (ent.selectedProjectId !== targetId) return;
       ent.inspections = iS.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (e) {
       ent.inspections = [];
@@ -386,6 +390,7 @@
     }
     try {
       const dlS = await db.collection('projects').doc(p.id).collection('dailyLogs').orderBy('date', 'desc').limit(60).get();
+      if (ent.selectedProjectId !== targetId) return;
       ent.dailyLogs = dlS.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (e) {
       ent.dailyLogs = [];
@@ -420,7 +425,7 @@
     finally { ent.busy = false; renderEnterpriseWorkspace(); }
   };
 
-  window.selectEnterpriseProject = async (id) => { ent.selectedProjectId = id; try { localStorage.setItem(ACTIVE_KEY, id); } catch (_) {} await loadDetails(); renderEnterpriseWorkspace(); };
+  window.selectEnterpriseProject = async (id) => { ent.selectedProjectId = id; try { localStorage.setItem(ACTIVE_KEY, id); } catch (_) {} ent.records = []; ent.handoverLogs = []; ent.inspections = []; ent.dailyLogs = []; ent.dailyLogPhotos = []; ent.inspDraftPhoto = ''; await loadDetails(); renderEnterpriseWorkspace(); };
   window.setEnterpriseSubTab = (t) => { ent.activeSubTab = t; renderEnterpriseWorkspace(); };
   window.setEnterpriseArchiveFilter = (f) => { ent.archiveFilter = f; renderEnterpriseWorkspace(); };
 
@@ -778,7 +783,7 @@
       const todayCnt = ent.records.filter((r) => String(r.date || '') === todayStr).length;
       const approvedCnt = ent.records.length - pend;
       const missingPhotoCnt = ent.records.filter((r) => {
-        const photos = r.meetingData?.photos;
+        const photos = getEnterpriseMeetingData(r).photos;
         const cnt = Array.isArray(photos) ? photos.length : (typeof r.photosCount === 'number' ? r.photosCount : 0);
         return cnt === 0;
       }).length;
@@ -1129,7 +1134,7 @@
     let totalHeadcount = 0;
     let weather = '';
     recs.forEach((r) => {
-      const md = r.meetingData || {};
+      const md = getEnterpriseMeetingData(r);
       if (!weather && md.weather) weather = md.weather;
       const sigs = Array.isArray(md.signatures) ? md.signatures.filter(Boolean) : [];
       if (sigs.length) {
@@ -1397,7 +1402,7 @@
     const header = ['單號', '會議日期', '時間', '工程名稱', '作業地點', '承攬商', '主持人', '危害數', '對策數', '照片數', '實到簽名數', '審核狀態', '送件人', '核備人'];
     const lines = [header.map(esc).join(',')];
     ent.records.forEach((r) => {
-      const d = r.meetingData || {};
+      const d = getEnterpriseMeetingData(r);
       const hazardsCnt = Array.isArray(d.hazards) ? d.hazards.length : (r.hazardsCount ?? '');
       const measuresCnt = Array.isArray(d.measures) ? d.measures.length : (r.measuresCount ?? '');
       const photosCnt = Array.isArray(d.photos) ? d.photos.length : (r.photosCount ?? 0);
