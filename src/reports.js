@@ -58,7 +58,7 @@ function computeMeetingIntegrityCode(m) {
     hz: m?.hazards || [],
     ms: m?.measures || [],
     pp: m?.ppe || [],
-    sg: (m?.signatures || []).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
+    sg: (m?.signatures || []).filter(Boolean).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
   });
   const hex = sha256HexSync(payload).slice(0, 12).toUpperCase();
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
@@ -66,7 +66,7 @@ function computeMeetingIntegrityCode(m) {
 
 function buildReportIntegrityFooterHtml(m) {
   const code = computeMeetingIntegrityCode(m);
-  const sigs = Array.isArray(m?.signatures) ? m.signatures : [];
+  const sigs = Array.isArray(m?.signatures) ? m.signatures.filter(Boolean) : [];
   const qrCnt = sigs.filter((s) => /^gsig_/.test(String(s?.id || ''))).length;
 const localCnt = sigs.length - qrCnt;
 const srcText = sigs.length ? `簽署來源：本機 ${localCnt}／掃碼 ${qrCnt}` : '紙本空白簽到表';
@@ -174,8 +174,11 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
 
   const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
 
-  const sigHeaderSuffix =
-    page1Sigs.length < totalSigsCount
+  const sigHeaderSuffix = m.isBlankSheet
+    ? page1Sigs.length < totalSigsCount
+      ? `<span style="color:#fbbf24;">空白簽名欄：共 ${totalSigsCount} 位（本頁 ${page1Sigs.length} 位，續下頁）</span>`
+      : `<span style="color:#fbbf24;">空白簽名欄：共 ${totalSigsCount} 位</span>`
+    : page1Sigs.length < totalSigsCount
       ? `<span style="color:#fbbf24;">實到總人數：共 ${totalSigsCount} 人（本頁 ${page1Sigs.length} 人，續下頁）</span>`
       : `<span style="color:#fbbf24;">實到簽名人數：共 ${totalSigsCount} 人</span>`;
 
@@ -350,7 +353,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
           <th colspan="10" style="background-color:#0f172a; color:#ffffff; text-align:left; padding:5px 8px 7px 8px;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <span>【續頁簽名確認】本人已清楚了解第 1 頁所述危害與防範對策並承諾確實遵守</span>
-              <span style="color:#fbbf24;">第 ${startIdx + 1}～${startIdx + sliceSigs.length} 位（全案共 ${totalSigsCount} 人）</span>
+              <span style="color:#fbbf24;">第 ${startIdx + 1}～${startIdx + sliceSigs.length} 位（${m.isBlankSheet ? '空白簽名欄共' : '全案共'} ${totalSigsCount} ${m.isBlankSheet ? '位' : '人'}）</span>
             </div>
           </th>
         </tr>
@@ -695,14 +698,18 @@ async function downloadReportPng() {
 async function downloadBlankPaperSheetPdf() {
   const orig = window.currentMeeting;
   if (!orig) return;
-  showToast('正在產生空白紙本簽到表…', 'info');
+  const input = window.prompt('請輸入空白紙本簽到表需簽署的人員數（2～100 人，預設 16 人）：', '16');
+  if (input === null) return;
+  const parsed = parseInt(String(input).trim(), 10);
+  const count = Number.isFinite(parsed) ? Math.min(100, Math.max(2, parsed)) : 16;
+  showToast(`正在產生 ${count} 人空白紙本簽到表…`, 'info');
   try {
     const project = (orig.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
-    const filename = `${formatDisplayDocNo(orig.docNo)}_${project}_空白簽到表.pdf`;
-    window.currentMeeting = { ...orig, signatures: [] };
+    const filename = `${formatDisplayDocNo(orig.docNo)}_${project}_空白簽到表_${count}人.pdf`;
+    window.currentMeeting = { ...orig, isBlankSheet: true, signatures: Array.from({ length: count }, () => null) };
     const blob = await generateSinglePagePdfBlob();
     triggerBlobDownload(blob, filename);
-    showToast('已產生空白紙本簽到表 PDF！', 'success');
+    showToast(`已產生 ${count} 人空白紙本簽到表 PDF！`, 'success');
   } catch (e) {
     showToast('產生失敗，請稍後再試：' + (e.message || e), 'error');
   } finally {
