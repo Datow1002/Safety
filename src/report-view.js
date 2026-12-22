@@ -65,7 +65,8 @@ async function exportAndUploadPdfToDrive() {
       throw Error('會議內容有變更，請重新確認報表。');
     if (isPersonalDriveConnected()) {
       await uploadPdfToPersonalDriveOAuth(pdfBlob, filename);
-      await syncDatabaseToCloud(true);
+      const synced=await syncDatabaseToCloud(true);
+      if (!synced) return showToast('PDF 已上傳，會議資料同步未確認。請保留本機紀錄並核對雲端版本。','error');
       await listPersonalDrivePdfFiles();
       showToast(`☁️ 已歸檔至您的個人 Google 雲端硬碟：${filename}`, 'success');
       return;

@@ -205,7 +205,9 @@ function acceptIncomingGuestSignature(sig, silent = false) {
   )
     return false;
   if (m.deletedSignatureIds?.includes(sig.id)) return 'deleted';
-  if (m.signatures.some((s) => s.id === sig.id)) return 'duplicate';
+  const prior=m.signatures.find(s=>s.id===sig.id);
+  if (prior) return prior.name===sig.name.trim() && prior.signatureDataUrl===sig.signatureDataUrl &&
+    prior.contractor===(sig.contractor||m.contractor||'-') ? 'duplicate' : false;
   const person = {
     name: sig.name.trim(),
     contractor: sig.contractor || m.contractor || '-',

@@ -579,6 +579,10 @@ async function restoreAllLocalState() {
   const idbBundle = await readIdbValue('tbm_bundle_v5');
   if (idbBundle && (idbBundle.savedAt || 0) > (bestBundle?.savedAt || 0)) bestBundle = idbBundle;
 
+  if (bestBundle?.rosterOwner && bestBundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) {
+    showToast('本機快照屬於其他帳號，已略過。','info');
+    bestBundle=null;
+  }
   if (bestBundle) {
     lastSaveTime = bestBundle.savedAt || 0;
     if (!validMeeting(bestBundle.currentMeeting)) bestBundle.currentMeeting = null;
@@ -839,8 +843,15 @@ function confirmCreateNewMeeting() {
 }
 
 function deleteSavedMeeting(docNo) {
+  const target=window.savedMeetings.find(m=>m.docNo===docNo);
+  if (!target) return;
+  const basis=JSON.stringify(target);
   openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, () => {
-    (window.docRemovals ||= new Map()).set(generateMeetingKey(),docNo);
+    const latest=window.savedMeetings.find(m=>m.docNo===docNo);
+    if (JSON.stringify(latest)!==basis) return showToast('會議已更新，請重新確認後再刪除。','info');
+    (window.docRemovals ||= new Map()).set(generateMeetingKey(),{
+      docNo,updatedAt:Number(latest.updatedAt||0),seen:(latest.signatures||[]).map(signatureSyncId)
+    });
     window.savedMeetings = window.savedMeetings.filter((m) => m.docNo !== docNo);
     if (window.currentMeeting.docNo === docNo) {
       window.currentMeeting =

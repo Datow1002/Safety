@@ -774,6 +774,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   byId('guestSuccessCard').scrollIntoView({ block: 'center' });
 }
 function resetGuestForNextWorker() {
+  selectedGuestWorkerId='';
   hideOfflineCode();
   byId('guestInputContractor').value = guestPageParams?.contractor || '';
   byId('guestInputRole').value = '施工人員';

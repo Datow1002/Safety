@@ -110,7 +110,21 @@ function showSaveStatus(label, failed = false) {
 function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) {
   const m = window.currentMeeting;
   if (!m) return;
+  if (window.__tbmWipingLocalData) return Promise.resolve(false);
+  if (window.switchingWorkspace || (rosterOwner!==null && rosterOwner!==getLocalWorkspaceOwnerEmail())) {
+    showSaveStatus('帳號已切換，請重整',true);
+    return Promise.resolve(false);
+  }
   if (!workspaceOnly && m.relayRevision && m.relayBasis && m.relayBasis !== briefingKey(m)) {
+    if (m.relayKey && m.relayPublished!==false) {
+      const previous=window.savedMeetings.find(x=>x.docNo===m.docNo && x.relayRevision===m.relayRevision && briefingKey(x)===m.relayBasis);
+      if (previous) {
+        window.currentMeeting=structuredClone(previous);
+        syncFormFromCurrentMeeting();
+      }
+      showToast('掃碼收件中，請先結束收件再修改，或另開新單。','error');
+      return Promise.resolve(false);
+    }
     showToast('告知內容已變更，請重新發佈並使用新的掃碼連結。', 'info');
     delete m.relayRevision;
     delete m.relayBasis;
@@ -146,6 +160,7 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) 
   showSaveStatus('儲存中…');
   const token = ++pendingSave;
   const saveResult = saveQueue.then(async () => {
+    if (window.__tbmWipingLocalData || window.switchingWorkspace || bundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) return false;
     if (token !== pendingSave) return localOk;
     let committed = false;
     try {

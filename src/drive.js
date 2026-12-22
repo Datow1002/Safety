@@ -93,14 +93,15 @@ function setLocalWorkspaceOwnerEmail(email) {
   } catch (e) {}
 }
 
-function hasLocalWorkspaceUserData() {
-  const hasSaved = Array.isArray(window.savedMeetings) && window.savedMeetings.length > 0;
-  const hasCurrent = Boolean(window.currentMeeting && !window.currentMeeting.isDefaultUnmodified);
-  const hasRoster = Array.isArray(window.workerRoster) && window.workerRoster.length > 0;
-  return hasSaved || hasCurrent || hasRoster;
-}
-
 async function resetLocalWorkspaceForAccountSwitch() {
+  if (window.switchingWorkspace) return false;
+  window.switchingWorkspace=true;
+  try {
+    if (typeof saveQueue!=='undefined') await saveQueue;
+    return await clearPreviousWorkspace();
+  } finally {window.switchingWorkspace=false;}
+}
+async function clearPreviousWorkspace() {
   if (typeof cloudAutoSyncDebounce !== 'undefined') clearTimeout(cloudAutoSyncDebounce);
   if (typeof openTbmIndexedDb === 'function') {
     try {
@@ -127,12 +128,20 @@ async function resetLocalWorkspaceForAccountSwitch() {
     }
   }
   try {
-    [STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE, 'tbm_snapshot_v6', 'tbm_enterprise_active_project_v1'].forEach((k) => {
+    [STORAGE_KEYS.BRAND, STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE, 'tbm_snapshot_v6', 'tbm_enterprise_active_project_v1'].forEach((k) => {
       if (k) localStorage.removeItem(k);
     });
     if (window.enterpriseState) window.enterpriseState.selectedProjectId = '';
   } catch (e) {
     return false;
+  }
+  window.cloudDrivePdfFiles=[];
+  window.cloudDriveProjectFiles=[];
+  window._pendingCloudAction=window._pendingCloudDoc=null;
+  window.selectedSignerId='';
+  if (typeof DEFAULT_BRAND_PROFILE!=='undefined') {
+    window.brandProfile={...DEFAULT_BRAND_PROFILE};
+    applyBrandProfileToUi();
   }
   window.savedMeetings = [];
   window.docRemovals=new Map();
@@ -140,6 +149,7 @@ async function resetLocalWorkspaceForAccountSwitch() {
   resetRosterWorkspace();
   if (typeof createDefaultMeeting === 'function') {
     window.currentMeeting = createDefaultMeeting(true);
+    syncFormFromCurrentMeeting();
   }
   return true;
 }
@@ -161,13 +171,18 @@ async function finalizeGoogleAccountSignIn(user, accessToken, expiresAt, silentM
     window.syncEnterpriseAuthFromGoogleToken(accessToken, user?.email).catch(() => {});
   }
   await pullFromCloudNow(silentMode);
+  if (window.googleAuthState.user?.email!==user.email) return;
   if (!silentMode) showToast(`✅ 歡迎 ${window.googleAuthState.user?.name || ''}！已連結個人雲端硬碟`, 'success');
   const pending = window._pendingCloudAction;
   window._pendingCloudAction = null;
   if (window._pendingCloudDoc && window._pendingCloudDoc !== window.currentMeeting.docNo) return;
   window._pendingCloudDoc = null;
-  if (pending === 'uploadPdf') setTimeout(() => exportAndUploadPdfToDrive(), 250);
-  else if (pending === 'saveProject') setTimeout(() => saveCurrentProjectToDrive(), 250);
+  const expected=window.currentMeeting;
+  if (pending) setTimeout(()=>{
+    if (expected!==window.currentMeeting || user.email!==window.googleAuthState.user?.email) return;
+    if (pending==='uploadPdf') exportAndUploadPdfToDrive();
+    else if (pending==='saveProject') saveCurrentProjectToDrive();
+  },250);
 }
 
 function createGoogleTokenClient(clientId, silentMode) {
@@ -198,7 +213,7 @@ function createGoogleTokenClient(clientId, silentMode) {
       }
       const prevOwner = getLocalWorkspaceOwnerEmail();
       const nextEmail = user.email.trim().toLowerCase();
-      if (prevOwner && prevOwner !== nextEmail && hasLocalWorkspaceUserData()) {
+      if (prevOwner && prevOwner !== nextEmail) {
         if (silentMode) return;
         openConfirmDialog(
           '偵測到切換 Google 帳號',
@@ -357,11 +372,14 @@ function updateGoogleAccountUi() {
 
 async function driveApiFetch(url, options = {}) {
   const token = window.googleAuthState.accessToken;
+  const owner=window.googleAuthState.user?.email?.trim().toLowerCase();
+  if (window.switchingWorkspace || !owner || owner!==getLocalWorkspaceOwnerEmail()) throw Error('帳號已切換，請重新整理。');
   if (!token) throw new Error('尚未登入 Google 帳號');
   const res = await fetch(
     url,
     Object.assign({}, options, { headers: Object.assign({ Authorization: `Bearer ${token}` }, options.headers || {}) })
   );
+  if (window.switchingWorkspace || owner!==window.googleAuthState.user?.email?.trim().toLowerCase() || owner!==getLocalWorkspaceOwnerEmail() || token!==window.googleAuthState.accessToken) throw Error('登入狀態變更，請重新整理。');
   if (res.status === 401) {
     window.googleAuthState.accessToken = null;
     saveGoogleAuthPersistence();
@@ -374,6 +392,8 @@ async function driveApiFetch(url, options = {}) {
 }
 
 async function ensurePersonalDriveFolder() {
+  const owner=window.googleAuthState.user?.email;
+  const check=()=>{if (!owner || owner!==window.googleAuthState.user?.email) throw Error('登入帳號已切換。');};
   if (window.googleAuthState.folderId) return window.googleAuthState.folderId;
   const q = encodeURIComponent(
     `mimeType='application/vnd.google-apps.folder' and name='${PERSONAL_DRIVE_FOLDER_NAME}' and trashed=false`
@@ -381,6 +401,7 @@ async function ensurePersonalDriveFolder() {
   const sd = await (
     await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)`)
   ).json();
+  check();
   if (sd.files?.length > 0) {
     window.googleAuthState.folderId = sd.files[0].id;
     window.googleAuthState.folderUrl =
@@ -396,6 +417,7 @@ async function ensurePersonalDriveFolder() {
       body: JSON.stringify({ name: PERSONAL_DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
     })
   ).json();
+  check();
   window.googleAuthState.folderId = created.id;
   window.googleAuthState.folderUrl = created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`;
   saveGoogleAuthPersistence();
@@ -429,7 +451,9 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false,
   docNo: String(window.currentMeeting?.docNo || ''),
   contentRevision: computePdfArchiveRevision(window.currentMeeting),
 }) {
+  const owner=window.googleAuthState.user?.email;
   const folderId = await ensurePersonalDriveFolder();
+  if(owner!==window.googleAuthState.user?.email) throw Error('已切換帳號，請重新匯出。');
   const mp = buildMultipartRelatedBody(
       {
       name: filename,
@@ -465,11 +489,13 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false,
 let cloudWriteQueue = Promise.resolve();
 async function syncDatabaseToCloud(silent = true) {
   const owner = window.googleAuthState.user?.email;
-  cloudWriteQueue = cloudWriteQueue.catch(()=>{}).then(()=>writeWorkspace(owner,silent));
+  const write=()=>writeWorkspace(owner,silent);
+  cloudWriteQueue = cloudWriteQueue.catch(()=>{}).then(()=>globalThis.navigator?.locks?.request
+    ? navigator.locks.request('tbm-workspace-'+owner,write) : write());
   return cloudWriteQueue;
 }
 async function writeWorkspace(owner,silent) {
-  const same = () => owner && window.googleAuthState.user?.email===owner && getLocalWorkspaceOwnerEmail()===owner.trim().toLowerCase();
+  const same = () => !window.switchingWorkspace && owner && window.googleAuthState.user?.email===owner && getLocalWorkspaceOwnerEmail()===owner.trim().toLowerCase();
   if (!same()) return;
   try {
     if (isPersonalDriveConnected()) {
@@ -514,14 +540,16 @@ async function writeWorkspace(owner,silent) {
         brandProfile:window.brandProfile || DEFAULT_BRAND_PROFILE, updatedAt:Date.now()};
       const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
       if (window.googleAuthState.dbFileId) {
-        await driveApiFetch(
-          `https://www.googleapis.com/upload/drive/v3/files/${window.googleAuthState.dbFileId}?uploadType=media`,
+        const receipt=await driveApiFetch(
+          `https://www.googleapis.com/upload/drive/v3/files/${file}?uploadType=media&fields=id,version`,
           {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', ...(tag && !tag.startsWith('W/') ? {'If-Match':tag} : {}) },
             body: jsonBlob,
           }
         );
+        if (!same()) return;
+        await verifyDriveWrite(receipt,base);
       } else {
         const mp = buildMultipartRelatedBody(
           { name: PERSONAL_DB_FILENAME, parents: [folderId], mimeType: 'application/json' },
@@ -542,14 +570,18 @@ async function writeWorkspace(owner,silent) {
           saveGoogleAuthPersistence();
         }
       }
-      if (same() && !silent) showToast('☁️ 已同步至個人雲端硬碟', 'success');
+      if (!same()) return false;
+      if (!silent) showToast('☁️ 已同步至個人雲端硬碟', 'success');
+      return true;
     }
   } catch (e) {
     showToast('雲端同步失敗，請確認本機存檔。' + e.message, 'error');
+    return false;
   }
 }
 
 async function listPersonalDrivePdfFiles() {
+  const owner=window.googleAuthState.user?.email;
   if (!isPersonalDriveConnected()) return;
   const folderId = await ensurePersonalDriveFolder();
   const q = encodeURIComponent(`'${folderId}' in parents and mimeType='application/pdf' and trashed=false`);
@@ -558,11 +590,13 @@ async function listPersonalDrivePdfFiles() {
       `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=30&fields=files(id,name,modifiedTime,webViewLink,size,appProperties)`
     )
   ).json();
+  if (owner!==window.googleAuthState.user?.email) return;
   window.cloudDrivePdfFiles = data.files || [];
   renderDrivePdfFilesList();
 }
 
 async function listPersonalDriveProjectFiles() {
+  const owner=window.googleAuthState.user?.email;
   if (!isPersonalDriveConnected()) return [];
   const folderId = await ensurePersonalDriveFolder();
   const q = encodeURIComponent(`'${folderId}' in parents and name contains '${PROJECT_FILE_PREFIX}' and trashed=false`);
@@ -571,6 +605,7 @@ async function listPersonalDriveProjectFiles() {
       `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&pageSize=50&fields=files(id,name,modifiedTime,webViewLink,appProperties)`
     )
   ).json();
+  if (owner!==window.googleAuthState.user?.email) return;
   window.cloudDriveProjectFiles = data.files || [];
   renderDriveProjectFilesList();
   return window.cloudDriveProjectFiles;
@@ -595,7 +630,7 @@ async function writeDriveProject() {
   const m = window.currentMeeting;
   if (!m) return;
   m.isDefaultUnmodified = false;
-  m.updatedAt = Date.now();
+  if (!m.updatedAt) m.updatedAt = Date.now();
   persistAllStateImmediately(false);
   if (!isPersonalDriveConnected() && !isGasNativeMode()) {
     window._pendingCloudDoc = m.docNo;
@@ -633,22 +668,41 @@ async function writeDriveProject() {
         fileId=matches.files[0].id;
       }
     }
+    let tag,base;
+    if (fileId) {
+      const url='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(fileId);
+      const version=async()=> (await (await driveApiFetch(url+'?fields=version')).json()).version;
+      base=await version();
+      if (!base || owner!==window.googleAuthState.user?.email) throw Error('無法確認專案版本。');
+      const response=await driveApiFetch(url+'?alt=media');
+      const data=await response.json();
+      tag=response.headers?.get('ETag');
+      if (owner!==window.googleAuthState.user?.email || base!==await version()) throw Error('雲端專案已更新，請重新載入。');
+      if (owner!==window.googleAuthState.user?.email || m!==window.currentMeeting) return;
+      const remote=data?.meeting || data;
+      if (!validMeeting(remote) || remote.docNo!==m.docNo || Number(remote.updatedAt||0)>Number(m.updatedAt||0))
+        throw Error('雲端專案較新或單號不符，請先載入專案核對。');
+      payload.meeting=mergeMeetingPair(m,remote);
+      for (const key of ['workerRoster','deletedWorkerKeys','rosterRemoved','rosterOwner']) delete payload.meeting[key];
+    }
+    if (m!==window.currentMeeting || owner!==window.googleAuthState.user?.email) return;
     const appProps = buildSafeDriveAppProperties({
       docNo: m.docNo,
       projectName: m.projectName || '未命名工程',
       date: m.date,
       location: m.location,
-      signedCount: String((m.signatures || []).length),
+      signedCount: String((payload.meeting.signatures || []).length),
     });
     const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
     let savedFile = null;
     if (fileId) {
       const mp = buildMultipartRelatedBody({ name: filename, appProperties: appProps }, jsonBlob, 'application/json');
       const ur = await driveApiFetch(
-        `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,name`,
-        { method: 'PATCH', headers: { 'Content-Type': mp.contentType }, body: mp.body }
+        `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,name,version`,
+        { method: 'PATCH', headers: { 'Content-Type': mp.contentType,...(tag && !tag.startsWith('W/')?{'If-Match':tag}:{}) }, body: mp.body }
       );
-      if (ur.ok) savedFile = await ur.json();
+      if (!ur.ok) throw Error('原專案已移除或無法更新，請重新整理雲端清單。');
+      savedFile = await verifyDriveWrite(ur,base);
       if (owner!==window.googleAuthState.user?.email) return;
     }
     if (!savedFile) {
@@ -665,8 +719,15 @@ async function writeDriveProject() {
       savedFile = await cr.json();
     }
     if (owner!==window.googleAuthState.user?.email) return;
+    if (!savedFile?.id) throw Error('未取得檔案 ID，請核對雲端清單。');
+    if (window.currentMeeting!==m) return;
     m.cloudProjectFileId = savedFile.id;
-    persistAllStateImmediately(false);
+    const merged=mergeMeetingPair(payload.meeting,m);
+    m.signatures=merged.signatures;
+    m.deletedSignatureIds=merged.deletedSignatureIds;
+    renderSignedWorkersList();
+    renderRosterChips();
+    if (await persistAllStateImmediately(false)===false) throw Error('已上傳，本機存檔失敗，請檢查剩餘空間。');
     await listPersonalDriveProjectFiles();
     renderCloudProjectsModalList();
     showToast(`☁️ 專案「${m.projectName || formatDisplayDocNo(m.docNo)}」已存入雲端！`, 'success');
@@ -682,15 +743,30 @@ async function loadCloudProjectByFileId(fileId, goToSignTab = false) {
     const res = await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
     const data = await res.json();
     if (account!==window.googleAuthState.user?.email) return;
-    const meeting = data?.meeting || (data?.docNo ? data : null);
+    let meeting = data?.meeting || (data?.docNo ? data : null);
     if (!validMeeting(meeting)) throw new Error('此檔案缺少必要欄位或格式無法辨識');
+    const before=window.currentMeeting;
     upsertCurrentIntoSavedList();
+    const saved=window.savedMeetings;
+    const local=saved.find(item=>item.docNo===meeting.docNo);
+    if (local) meeting=mergeMeetingPair(meeting,local);
+    const removed=[...(window.docRemovals||[])].filter(([id,entry])=>removalDoc(entry)===meeting.docNo && !window.docRestores?.has(id));
+    if (removed.length && !confirm('這筆會議曾經刪除。確定從雲端專案還原？')) return;
+    for (const [id] of removed) (window.docRestores ||= new Set()).add(id);
     for (const key of ['workerRoster','deletedWorkerKeys','rosterRemoved','rosterOwner']) delete meeting[key];
     meeting.cloudProjectFileId = fileId;
     meeting.isDefaultUnmodified = false;
     window.currentMeeting = meeting;
     syncFormFromCurrentMeeting();
-    persistAllStateImmediately(false);
+    const ok=await persistAllStateImmediately(false);
+    if (account!==window.googleAuthState.user?.email || window.currentMeeting!==meeting) return;
+    if (ok===false) {
+      window.currentMeeting=before;
+      window.savedMeetings=saved;
+      for (const [id] of removed) window.docRestores.delete(id);
+      syncFormFromCurrentMeeting();
+      throw Error('本機存檔失敗，已返回原會議。');
+    }
     closeCloudProjectsModal();
     switchTab(goToSignTab ? 2 : 1);
     showToast(`✅ 已載入專案：${meeting.projectName || formatDisplayDocNo(meeting.docNo)}`, 'success');
@@ -827,33 +903,66 @@ async function pullFromCloudNow(silent = false) {
 function signatureSyncId(sig) {
   return sig.id || 'legacy-'+sha256HexSync(JSON.stringify([sig.name,sig.contractor,sig.time,sig.signatureDataUrl]));
 }
+async function verifyDriveWrite(response,base) {
+  const result=await response.json();
+  if (!result?.id || !/^\d+$/.test(String(result.version)) || !/^\d+$/.test(String(base)))
+    throw Error('雲端寫入結果無法確認，請先核對雲端版本。');
+  if (BigInt(result.version)!==BigInt(base)+1n)
+    throw Error('雲端版本衝突，可能有裝置同時寫入。請保留本機紀錄並核對雲端版本。');
+  return result;
+}
+function removalDoc(value) { return typeof value==='string'?value:value.docNo; }
+function mergeMeetingPair(prev,m) {
+  prev=structuredClone(prev);
+  m=structuredClone(m);
+  if (!validMeeting(prev) || !validMeeting(m) || prev.docNo!==m.docNo) throw Error('專案單號或資料不符，已停止覆寫。');
+  const [old,next]=Number(prev.updatedAt||0)>Number(m.updatedAt||0)?[m,prev]:[prev,m];
+  const deleted=new Set([...(old.deletedSignatureIds||[]),...(next.deletedSignatureIds||[])]);
+  const signatures=new Map();
+  const conflict=()=>{throw Error('單號 '+m.docNo+' 的告知內容或簽名有衝突，已暫停同步。請先保留兩端紀錄並核對。')};
+  if (old.relayKey && old.relayPublished!==false && next.relayKey && (old.relayKey!==next.relayKey || old.relayRevision!==next.relayRevision)) conflict();
+  if (briefingKey(old)!==briefingKey(next) &&
+      ((old.updatedAt||0)===(next.updatedAt||0) || (old.relayKey && old.relayPublished!==false) || (old.signatures||[]).some(s=>!deleted.has(signatureSyncId(s))))) conflict();
+  for (const sig of [...(old.signatures||[]),...(next.signatures||[])]) {
+    const id=signatureSyncId(sig);
+    if (deleted.has(id)) continue;
+    const prior=signatures.get(id);
+    if (prior && (prior.signatureDataUrl!==sig.signatureDataUrl || prior.name!==sig.name || prior.contractor!==sig.contractor || (prior.workerId && sig.workerId && prior.workerId!==sig.workerId))) conflict();
+    signatures.set(id,prior?.workerId && !sig.workerId ? {...sig,workerId:prior.workerId} : sig);
+  }
+  const result={...next,signatures:[...signatures.values()],deletedSignatureIds:[...deleted]};
+  if (old.relayKey && old.relayPublished!==false && !next.relayKey && next.relayPublished===undefined) {
+    for (const k of ['relayKey','relayRevision','relayExpiresAt','relayBasis','relayPublished']) result[k]=old[k];
+  }
+  return result;
+}
 function reconcileWorkspace(data) {
   if (!data || data.meeting || data.docNo || !Array.isArray(data.savedMeetings) ||
       (data.rosterOwner && data.rosterOwner!==getLocalWorkspaceOwnerEmail()) ||
       !data.savedMeetings.every(validMeeting)) throw Error('雲端資料格式或帳號不符，已停止寫入。');
   const removals=new Map([...(window.docRemovals||[]),...(data.docRemovals||[])]);
   const restores=new Set([...(window.docRestores||[]),...(data.docRestores||[])]);
-  const removed=new Set([...removals].filter(([id])=>!restores.has(id)).map(([,doc])=>doc));
+  const removed=new Set();
+  const candidates=[...window.savedMeetings,...data.savedMeetings];
+  for (const [id,entry] of removals) {
+    if (restores.has(id)) continue;
+    const doc=removalDoc(entry);
+    const changed=candidates.some(m=>m.docNo===doc && (
+      (typeof entry!=='string' && Number(m.updatedAt||0)>entry.updatedAt) ||
+      (m.signatures||[]).some(sig=>!entry.seen?.includes(signatureSyncId(sig)))
+    ));
+    if (changed) {
+      restores.add(id);
+      showToast('單號 '+doc+' 有其他裝置的更新，已保留會議，請重新確認。','info');
+    } else removed.add(doc);
+  }
   const rows=new Map();
   for (const m of [...structuredClone(window.savedMeetings),...data.savedMeetings]) {
     if (!validMeeting(m)) throw Error("本機會議格式不符，已停止同步。");
     if (removed.has(m.docNo)) continue;
     const prev=rows.get(m.docNo);
     if (!prev) {rows.set(m.docNo,m); continue;}
-    const [old,next]=Number(prev.updatedAt||0)>Number(m.updatedAt||0)?[m,prev]:[prev,m];
-    const deleted=new Set([...(old.deletedSignatureIds||[]),...(next.deletedSignatureIds||[])]);
-    const signatures=new Map();
-    const conflict=()=>{throw Error('單號 '+m.docNo+' 的告知內容或簽名有衝突，已暫停同步。請先保留兩端紀錄並核對。')};
-    if (briefingKey(old)!==briefingKey(next) &&
-        ((old.updatedAt||0)===(next.updatedAt||0) || (old.signatures||[]).some(s=>!deleted.has(signatureSyncId(s))))) conflict();
-    for (const sig of [...(old.signatures||[]),...(next.signatures||[])]) {
-      const id=signatureSyncId(sig);
-      if (deleted.has(id)) continue;
-      const prior=signatures.get(id);
-      if (prior && (prior.signatureDataUrl!==sig.signatureDataUrl || prior.name!==sig.name || prior.contractor!==sig.contractor || (prior.workerId && sig.workerId && prior.workerId!==sig.workerId))) conflict();
-      signatures.set(id,prior?.workerId && !sig.workerId ? {...sig,workerId:prior.workerId} : sig);
-    }
-    rows.set(m.docNo,{...next,signatures:[...signatures.values()],deletedSignatureIds:[...deleted]});
+    rows.set(m.docNo,mergeMeetingPair(prev,m));
   }
   const current=window.currentMeeting;
   window.docRemovals=removals;
@@ -880,7 +989,7 @@ async function restoreMissingMeetings() {
   if (!confirm('從本機上一版雲端備份補回 '+missing.length+' 筆缺少的會議？含已刪除的紀錄，不覆蓋現有會議，下次同步會一併上傳。')) return;
   for (const m of missing) {
     for (const [id,doc] of window.docRemovals||[]) {
-      if (doc===m.docNo) (window.docRestores ||= new Set()).add(id);
+      if (removalDoc(doc)===m.docNo) (window.docRestores ||= new Set()).add(id);
     }
     window.savedMeetings.push(m);
   }
@@ -1009,7 +1118,7 @@ window.syncGoogleDriveFromFirebaseResult = async function (fbResult) {
       return;
     }
     const prevOwner = getLocalWorkspaceOwnerEmail();
-    if (prevOwner && prevOwner !== nextEmail && hasLocalWorkspaceUserData()) {
+    if (prevOwner && prevOwner !== nextEmail) {
       return;
     }
     const user = {
