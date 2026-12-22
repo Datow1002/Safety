@@ -10149,14 +10149,20 @@ h: m?.host || '',
 hz: m?.hazards || [],
 ms: m?.measures || [],
 pp: m?.ppe || [],
-sg: (m?.signatures || []).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.img || '').length]),
+sg: (m?.signatures || []).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
 });
 const hex = sha256HexSync(payload).slice(0, 12).toUpperCase();
 return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
 }
 function buildReportIntegrityFooterHtml(m) {
 const code = computeMeetingIntegrityCode(m);
-return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5px; color:#64748b; margin-top:3px; padding:0 2px; font-family:monospace;"><span>電子紀錄檢核碼 (SHA-256)：${code}</span><span>SafeSite TBM</span></div>`;
+const sigs = Array.isArray(m?.signatures) ? m.signatures : [];
+const qrCnt = sigs.filter((s) => /^gsig_/.test(String(s?.id || ''))).length;
+const localCnt = sigs.length - qrCnt;
+const srcText = sigs.length ? `簽署來源：本機 ${localCnt}／掃碼 ${qrCnt}` : '紙本空白簽到表';
+const now = new Date(), z = (n) => String(n).padStart(2, '0');
+const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
+return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5px; color:#64748b; margin-top:3px; padding:0 2px; font-family:monospace;"><span>檢核碼 (SHA-256)：${code} ｜ ${srcText}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div>`;
 }
 function buildSignatureTableRowsHtml(sliceSigs, startIdx, minRows, sigRowHeight) {
 const totalRowsNeeded = Math.max(minRows, Math.ceil(sliceSigs.length / 2));
@@ -10744,246 +10750,257 @@ async function downloadReportPng() {
     showToast('圖片產生失敗。' + e.message, 'error');
   }
 }
-
-function renderA4PagesIntoMount(mountEl, plan) {
-  if (!mountEl) return;
-  mountEl.className = 'a4-pages-stack';
-  mountEl.innerHTML = plan.pagesHtml
-    .map((inner) => `<div class="a4-paper ${plan.densityClass}">${inner}</div>`)
-    .join('');
-}
-
-function renderA4Report() {
-  const plan = buildA4PagesPlan();
-  renderA4PagesIntoMount(document.getElementById('a4ReportSheet'), plan);
-  if (window.isPcSplitMode) renderA4PagesIntoMount(document.getElementById('pcSplitPreviewMount'), plan);
-  renderAuditChecklist();
-  requestAnimationFrame(fitA4PreviewToScreen);
-}
-
-function fitA4PreviewToScreen() {
-  const scaleTarget = (wrapperId, sheetId) => {
-    const wrapper = document.getElementById(wrapperId);
-    const sheet = document.getElementById(sheetId);
-    if (!wrapper || !sheet || wrapper.clientWidth < 50) return;
-    const availW = Math.max(200, wrapper.clientWidth - 8);
-    const scale = Math.min(1, availW / 794);
-    const pageCount = Math.max(1, sheet.querySelectorAll('.a4-paper').length);
-    const totalUnscaledH = 1123 * pageCount + (pageCount - 1) * 16;
-    sheet.style.transformOrigin = 'top center';
-    sheet.style.transform = `scale(${scale})`;
-    wrapper.style.height = `${Math.ceil(totalUnscaledH * scale) + 16}px`;
-  };
-  scaleTarget('a4ReportScaleWrapper', 'a4ReportSheet');
-  if (window.isPcSplitMode) scaleTarget('pcSplitScaleWrapper', 'pcSplitPreviewMount');
-}
-
-async function exportAndUploadPdfToDrive() {
-  if (!meetingAudit(window.currentMeeting).ready) {
-    showToast('尚缺資料，請先補齊。草稿可下載 PDF 或列印。', 'error');
-    return;
-  }
-  if (
-    !isPersonalDriveConnected() &&
-    !isGasNativeMode() &&
-    getConfiguredOAuthClientId() &&
-    window.location.protocol !== 'file:'
-  ) {
-    window._pendingCloudDoc = window.currentMeeting.docNo;
-    window._pendingCloudAction = 'uploadPdf';
-    showToast('🔐 請完成 Google 登入，登入後將自動歸檔 PDF', 'info');
-    signInWithGoogleAccount(false);
-    return;
-  }
-
-  const btn = document.getElementById('btnUploadDrivePdf');
-  if (btn) btn.disabled = true;
-  showToast('⏳ 正在產出 A4 PDF...', 'info');
+async function downloadBlankPaperSheetPdf() {
+  const orig = window.currentMeeting;
+  if (!orig) return;
+  showToast('正在產生空白紙本簽到表…', 'info');
   try {
-    const meeting = window.currentMeeting;
-    const stamp = meeting.updatedAt;
-    const filename = buildExportFilename('pdf');
-    const pdfBlob = await generateSinglePagePdfBlob();
-    if (meeting !== window.currentMeeting || stamp !== meeting.updatedAt)
-      throw Error('會議內容有變更，請重新確認報表。');
-    if (isPersonalDriveConnected()) {
-      await uploadPdfToPersonalDriveOAuth(pdfBlob, filename);
-      await syncDatabaseToCloud(true);
-      await listPersonalDrivePdfFiles();
-      showToast(`☁️ 已歸檔至您的個人 Google 雲端硬碟：${filename}`, 'success');
-      return;
-    }
-    if (isGasNativeMode()) {
-      await callGasNativeServer('uploadPersonalPdf', { filename, base64: await blobToBase64(pdfBlob) });
-      await syncDatabaseToCloud(true);
-      showToast(`☁️ 已歸檔至個人雲端硬碟：${filename}`, 'success');
-      return;
-    }
-    triggerBlobDownload(pdfBlob, filename);
-    showToast('已下載 A4 PDF！', 'info');
-  } catch (e) {
-    if (e.name !== 'AbortError') showToast('上傳發生異常：' + (e.message || e), 'error');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
+    const project = (orig.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
+const filename = `${formatDisplayDocNo(orig.docNo)}_${project}_空白簽到表.pdf`;
+window.currentMeeting = { ...orig, signatures: [] };
+const blob = await generateSinglePagePdfBlob();
+triggerBlobDownload(blob, filename);
+showToast('已產生空白紙本簽到表 PDF！', 'success');
+} catch (e) {
+showToast('產生失敗，請稍後再試：' + (e.message || e), 'error');
+} finally {
+window.currentMeeting = orig;
 }
-
+}
+window.downloadBlankPaperSheetPdf = downloadBlankPaperSheetPdf;
+function renderA4PagesIntoMount(mountEl, plan) {
+if (!mountEl) return;
+mountEl.className = 'a4-pages-stack';
+mountEl.innerHTML = plan.pagesHtml
+.map((inner) => `<div class="a4-paper ${plan.densityClass}">${inner}</div>`)
+.join('');
+}
+function renderA4Report() {
+const plan = buildA4PagesPlan();
+renderA4PagesIntoMount(document.getElementById('a4ReportSheet'), plan);
+if (window.isPcSplitMode) renderA4PagesIntoMount(document.getElementById('pcSplitPreviewMount'), plan);
+renderAuditChecklist();
+requestAnimationFrame(fitA4PreviewToScreen);
+}
+function fitA4PreviewToScreen() {
+const scaleTarget = (wrapperId, sheetId) => {
+const wrapper = document.getElementById(wrapperId);
+const sheet = document.getElementById(sheetId);
+if (!wrapper || !sheet || wrapper.clientWidth < 50) return;
+const availW = Math.max(200, wrapper.clientWidth - 8);
+const scale = Math.min(1, availW / 794);
+const pageCount = Math.max(1, sheet.querySelectorAll('.a4-paper').length);
+const totalUnscaledH = 1123 * pageCount + (pageCount - 1) * 16;
+sheet.style.transformOrigin = 'top center';
+sheet.style.transform = `scale(${scale})`;
+wrapper.style.height = `${Math.ceil(totalUnscaledH * scale) + 16}px`;
+};
+scaleTarget('a4ReportScaleWrapper', 'a4ReportSheet');
+if (window.isPcSplitMode) scaleTarget('pcSplitScaleWrapper', 'pcSplitPreviewMount');
+}
+async function exportAndUploadPdfToDrive() {
+if (!meetingAudit(window.currentMeeting).ready) {
+showToast('尚缺資料，請先補齊。草稿可下載 PDF 或列印。', 'error');
+return;
+}
+if (
+!isPersonalDriveConnected() &&
+!isGasNativeMode() &&
+getConfiguredOAuthClientId() &&
+window.location.protocol !== 'file:'
+) {
+window._pendingCloudDoc = window.currentMeeting.docNo;
+window._pendingCloudAction = 'uploadPdf';
+showToast('🔐 請完成 Google 登入，登入後將自動歸檔 PDF', 'info');
+signInWithGoogleAccount(false);
+return;
+}
+const btn = document.getElementById('btnUploadDrivePdf');
+if (btn) btn.disabled = true;
+showToast('⏳ 正在產出 A4 PDF...', 'info');
+try {
+const meeting = window.currentMeeting;
+const stamp = meeting.updatedAt;
+const filename = buildExportFilename('pdf');
+const pdfBlob = await generateSinglePagePdfBlob();
+if (meeting !== window.currentMeeting || stamp !== meeting.updatedAt)
+throw Error('會議內容有變更，請重新確認報表。');
+if (isPersonalDriveConnected()) {
+await uploadPdfToPersonalDriveOAuth(pdfBlob, filename);
+await syncDatabaseToCloud(true);
+await listPersonalDrivePdfFiles();
+showToast(`☁️ 已歸檔至您的個人 Google 雲端硬碟：${filename}`, 'success');
+return;
+}
+if (isGasNativeMode()) {
+await callGasNativeServer('uploadPersonalPdf', { filename, base64: await blobToBase64(pdfBlob) });
+await syncDatabaseToCloud(true);
+showToast(`☁️ 已歸檔至個人雲端硬碟：${filename}`, 'success');
+return;
+}
+triggerBlobDownload(pdfBlob, filename);
+showToast('已下載 A4 PDF！', 'info');
+} catch (e) {
+if (e.name !== 'AbortError') showToast('上傳發生異常：' + (e.message || e), 'error');
+} finally {
+if (btn) btn.disabled = false;
+}
+}
 function blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onloadend = () => resolve(String(r.result).split(',')[1]);
-    r.onerror = reject;
-    r.readAsDataURL(blob);
-  });
+return new Promise((resolve, reject) => {
+const r = new FileReader();
+r.onloadend = () => resolve(String(r.result).split(',')[1]);
+r.onerror = reject;
+r.readAsDataURL(blob);
+});
 }
 async function sharePdfWithSystemSheet() {
-  const btn = document.getElementById('btnSharePdfNative');
-  if (btn) btn.disabled = true;
-  showToast('⏳ 正在準備 A4 PDF 分享檔...', 'info');
-  try {
-    const filename = buildExportFilename('pdf');
-    const pdfBlob = await generateSinglePagePdfBlob();
-    const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [pdfFile] }) && typeof navigator.share === 'function') {
-      await navigator.share({
-        title: filename.replace(/\.pdf$/i, ''),
-        files: [pdfFile],
-      });
-      showToast('已開啟系統分享選單', 'success');
-      return;
-    }
-    triggerBlobDownload(pdfBlob, filename);
-    showToast('此裝置不支援直接分享檔案，已改為下載 A4 PDF。', 'info');
-  } catch (e) {
-    if (e?.name !== 'AbortError') showToast('分享失敗：' + (e.message || e), 'error');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
+const btn = document.getElementById('btnSharePdfNative');
+if (btn) btn.disabled = true;
+showToast('⏳ 正在準備 A4 PDF 分享檔...', 'info');
+try {
+const filename = buildExportFilename('pdf');
+const pdfBlob = await generateSinglePagePdfBlob();
+const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
+if (navigator.canShare && navigator.canShare({ files: [pdfFile] }) && typeof navigator.share === 'function') {
+await navigator.share({
+title: filename.replace(/\.pdf$/i, ''),
+files: [pdfFile],
+});
+showToast('已開啟系統分享選單', 'success');
+return;
+}
+triggerBlobDownload(pdfBlob, filename);
+showToast('此裝置不支援直接分享檔案，已改為下載 A4 PDF。', 'info');
+} catch (e) {
+if (e?.name !== 'AbortError') showToast('分享失敗：' + (e.message || e), 'error');
+} finally {
+if (btn) btn.disabled = false;
+}
 }
 window.sharePdfWithSystemSheet = sharePdfWithSystemSheet;
-
 let relayAttempt = 0,
-  relayReady = false;
+relayReady = false;
 function relayEndpoint() {
-  return normalizeRemoteRelayUrl(EMBEDDED_REMOTE_RELAY_URL);
+return normalizeRemoteRelayUrl(EMBEDDED_REMOTE_RELAY_URL);
 }
 function setConnection(prefix, text, state) {
-  byId(prefix + 'Text').textContent = text;
-  byId(prefix === 'guestConn' ? 'guestConnBanner' : 'qrRelayStatusBanner').dataset.state = state;
+byId(prefix + 'Text').textContent = text;
+byId(prefix === 'guestConn' ? 'guestConnBanner' : 'qrRelayStatusBanner').dataset.state = state;
 }
 function allowGuestLinks(enabled) {
-  relayReady = enabled;
-  for (const btn of document.querySelectorAll('#guestQrModal [onclick^="copyGuest"]')) btn.disabled = !enabled;
+relayReady = enabled;
+for (const btn of document.querySelectorAll('#guestQrModal [onclick^="copyGuest"]')) btn.disabled = !enabled;
 }
 function briefingKey(m) {
-  return JSON.stringify([
-    m.projectName,
-    m.location,
-    m.date,
-    m.time,
-    m.weather,
-    m.contractor,
-    m.host,
-    m.workSummary,
-    m.hazards,
-    m.measures,
-    m.ppe,
-    m.notes,
-    m.preChecks,
-    m.notApplicable || [],
-  ]);
+return JSON.stringify([
+m.projectName,
+m.location,
+m.date,
+m.time,
+m.weather,
+m.contractor,
+m.host,
+m.workSummary,
+m.hazards,
+m.measures,
+m.ppe,
+m.notes,
+m.preChecks,
+m.notApplicable || [],
+]);
 }
 function openGuestQrModal() {
-  const m = window.currentMeeting;
-  const issue = meetingAudit(m).briefing;
-  if (issue) {
-    jumpToAuditTarget(issue.key);
-    return showToast(issue.detail, 'error');
-  }
-  byId('allowGuestRosterPickToggle').checked = !!m.shareRoster;
-  renderGuestRosterContractorFilters();
-  byId('guestQrModal').classList.remove('hidden');
-  byId('guestQrModal').classList.add('flex');
-  publishBrief();
+const m = window.currentMeeting;
+const issue = meetingAudit(m).briefing;
+if (issue) {
+jumpToAuditTarget(issue.key);
+return showToast(issue.detail, 'error');
+}
+byId('allowGuestRosterPickToggle').checked = !!m.shareRoster;
+renderGuestRosterContractorFilters();
+byId('guestQrModal').classList.remove('hidden');
+byId('guestQrModal').classList.add('flex');
+publishBrief();
 }
 async function publishBrief() {
-  const m = window.currentMeeting;
-  const attempt = ++relayAttempt;
-  allowGuestLinks(false);
-  clearInterval(hostRemotePollTimer);
-  byId('qrProjectTitle').textContent = m.projectName;
-  byId('qrDocNoTag').textContent = m.docNo;
-  renderQrModalSignedChips();
-  const box = byId('guestQrCodeBox');
-  box.textContent = '正在準備簽名連結…';
-  setConnection('qrRelayStatus', '正在確認雲端收件…', 'waiting');
-  const unavailable = (message) => {
-    box.textContent = message;
-    setConnection('qrRelayStatus', '尚未連線，請用本機簽名', 'error');
-  };
-  if (!/^https?:$/.test(location.protocol)) return unavailable('請從正式網站開啟，才能使用跨裝置掃碼。');
-  if (!m.relayRevision || m.relayBasis !== briefingKey(m)) {
-    m.relayRevision = generateMeetingKey();
-    m.relayBasis = briefingKey(m);
-  }
-  m.shareRoster = byId('allowGuestRosterPickToggle').checked;
-  persistAllStateImmediately(true);
-  const rosterSwitch = byId('allowGuestRosterPickToggle');
-  rosterSwitch.disabled = true;
-  const ok = await pushMeetingBriefToRemote(relayEndpoint());
-  rosterSwitch.disabled = false;
-  if (attempt !== relayAttempt || m !== window.currentMeeting) return;
-  if (!ok) return unavailable('發佈失敗。請檢查網路與資料庫權限，按同步重試。');
-  const result = await pullGuestSigsFromRemote(true);
-  if (attempt !== relayAttempt || m !== window.currentMeeting) return;
-  if (result === null) return unavailable('無法讀取工班簽名，請按同步重試。');
-  try {
-    renderGuestQrCodeNow();
-    allowGuestLinks(true);
-    setConnection('qrRelayStatus', '會議已發佈，正在收件', 'ok');
-    hostRemotePollTimer = setInterval(() => pullGuestSigsFromRemote(true), 5000);
-  } catch {
-    unavailable('無法產生 QR Code，請改用現場連簽。');
-  }
+const m = window.currentMeeting;
+const attempt = ++relayAttempt;
+allowGuestLinks(false);
+clearInterval(hostRemotePollTimer);
+byId('qrProjectTitle').textContent = m.projectName;
+byId('qrDocNoTag').textContent = m.docNo;
+renderQrModalSignedChips();
+const box = byId('guestQrCodeBox');
+box.textContent = '正在準備簽名連結…';
+setConnection('qrRelayStatus', '正在確認雲端收件…', 'waiting');
+const unavailable = (message) => {
+box.textContent = message;
+setConnection('qrRelayStatus', '尚未連線，請用本機簽名', 'error');
+};
+if (!/^https?:$/.test(location.protocol)) return unavailable('請從正式網站開啟，才能使用跨裝置掃碼。');
+if (!m.relayRevision || m.relayBasis !== briefingKey(m)) {
+m.relayRevision = generateMeetingKey();
+m.relayBasis = briefingKey(m);
+}
+m.shareRoster = byId('allowGuestRosterPickToggle').checked;
+persistAllStateImmediately(true);
+const rosterSwitch = byId('allowGuestRosterPickToggle');
+rosterSwitch.disabled = true;
+const ok = await pushMeetingBriefToRemote(relayEndpoint());
+rosterSwitch.disabled = false;
+if (attempt !== relayAttempt || m !== window.currentMeeting) return;
+if (!ok) return unavailable('發佈失敗。請檢查網路與資料庫權限，按同步重試。');
+const result = await pullGuestSigsFromRemote(true);
+if (attempt !== relayAttempt || m !== window.currentMeeting) return;
+if (result === null) return unavailable('無法讀取工班簽名，請按同步重試。');
+try {
+renderGuestQrCodeNow();
+allowGuestLinks(true);
+setConnection('qrRelayStatus', '會議已發佈，正在收件', 'ok');
+hostRemotePollTimer = setInterval(() => pullGuestSigsFromRemote(true), 5000);
+} catch {
+unavailable('無法產生 QR Code，請改用現場連簽。');
+}
 }
 function getAvailableRosterContractors() {
-  const m = window.currentMeeting || {};
-  const list = (window.workerRoster || [])
-    .map((w) => String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商')
-    .filter(Boolean);
-  return Array.from(new Set(list));
+const m = window.currentMeeting || {};
+const list = (window.workerRoster || [])
+.map((w) => String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商')
+.filter(Boolean);
+return Array.from(new Set(list));
 }
 function renderGuestRosterContractorFilters() {
-  const wrap = byId('guestRosterContractorsWrap');
-  const box = byId('guestRosterContractorsList');
-  const toggle = byId('allowGuestRosterPickToggle');
-  if (!wrap || !box || !toggle) return;
-  if (!toggle.checked) {
-    wrap.classList.add('hidden');
-    return;
-  }
-  const m = window.currentMeeting || {};
-  const contractors = getAvailableRosterContractors();
-  wrap.classList.remove('hidden');
-  if (!contractors.length) {
-    box.innerHTML = '<span class="text-[0.72rem] text-slate-400">目前名冊尚無人員資料</span>';
-    return;
-  }
-  if (!Array.isArray(m.shareRosterContractors)) {
-    const curC = String(m.contractor || '').trim();
-    m.shareRosterContractors = curC && contractors.includes(curC) ? [curC] : contractors.slice();
-  }
-  const selectedSet = new Set(m.shareRosterContractors);
-  box.innerHTML = contractors
-    .map((name) => {
-      const checked = selectedSet.has(name);
-      const count = (window.workerRoster || []).filter(
-        (w) => (String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商') === name
-      ).length;
-      const safeAttr = typeof eventArg === 'function' ? eventArg(name) : String(name).replace(/'/g, "\\'");
+const wrap = byId('guestRosterContractorsWrap');
+const box = byId('guestRosterContractorsList');
+const toggle = byId('allowGuestRosterPickToggle');
+if (!wrap || !box || !toggle) return;
+if (!toggle.checked) {
+wrap.classList.add('hidden');
+return;
+}
+const m = window.currentMeeting || {};
+const contractors = getAvailableRosterContractors();
+wrap.classList.remove('hidden');
+if (!contractors.length) {
+box.innerHTML = '<span class="text-[0.72rem] text-slate-400">目前名冊尚無人員資料</span>';
+return;
+}
+if (!Array.isArray(m.shareRosterContractors)) {
+const curC = String(m.contractor || '').trim();
+m.shareRosterContractors = curC && contractors.includes(curC) ? [curC] : contractors.slice();
+}
+const selectedSet = new Set(m.shareRosterContractors);
+box.innerHTML = contractors
+.map((name) => {
+const checked = selectedSet.has(name);
+const count = (window.workerRoster || []).filter(
+(w) => (String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商') === name
+).length;
+const safeAttr = typeof eventArg === 'function' ? eventArg(name) : String(name).replace(/'/g, "\\'");
       return `<label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[0.72rem] font-semibold cursor-pointer transition ${
-        checked ? 'bg-teal-50 border-teal-600 text-teal-900' : 'bg-white border-slate-200 text-slate-600'
-      }"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGuestRosterContractor('${safeAttr}', this.checked)" class="rounded border-slate-300 text-teal-700 w-3.5 h-3.5"><span>${escapeHtml(name)}</span><span class="text-[0.68rem] opacity-70">(${count})</span></label>`;
+checked ? 'bg-teal-50 border-teal-600 text-teal-900' : 'bg-white border-slate-200 text-slate-600'
+}"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGuestRosterContractor('${safeAttr}', this.checked)" class="rounded border-slate-300 text-teal-700 w-3.5 h-3.5"><span>${escapeHtml(name)}</span><span class="text-[0.68rem] opacity-70">(${count})</span></label>`;
     })
     .join('');
 }
@@ -11531,10 +11548,10 @@ function renderGuestSelfProfiles() {
       const safeRole = eventArg(p.role || '施工人員');
       return `
             <div class="inline-flex items-center rounded-lg border text-xs overflow-hidden transition ${
-              active
-                ? 'bg-slate-900 border-slate-900 text-white'
-                : 'bg-white border-amber-300 text-slate-800 hover:border-slate-500'
-            }">
+active
+? 'bg-slate-900 border-slate-900 text-white'
+: 'bg-white border-amber-300 text-slate-800 hover:border-slate-500'
+}">
                 <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','local')" class="px-2.5 py-1.5 font-bold flex items-center gap-1">
                     <span>${escapeHtml(p.name)}</span>
                     ${p.contractor ? `<span class="text-[0.7rem] opacity-70 font-medium">${escapeHtml(p.contractor)}</span>` : ''}
@@ -11591,17 +11608,17 @@ function renderGuestRosterPicker() {
     tabsEl.classList.remove('hidden');
     tabsEl.innerHTML = `
             <button type="button" onclick="setGuestRosterContractorFilter('__ALL__')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-bold transition ${
-              guestActiveContractorFilter === '__ALL__'
-                ? 'bg-slate-900 text-white'
-                : 'bg-white border border-slate-200 text-slate-600'
-            }">全部 (${guestRemoteRoster.length})</button>
+guestActiveContractorFilter === '__ALL__'
+? 'bg-slate-900 text-white'
+: 'bg-white border border-slate-200 text-slate-600'
+}">全部 (${guestRemoteRoster.length})</button>
             ${groupNames
               .map((g) => {
                 const safeG = eventArg(g);
                 const active = guestActiveContractorFilter === g;
                 return `<button type="button" onclick="setGuestRosterContractorFilter('${safeG}')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-semibold transition ${
-                  active ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600'
-                }">${escapeHtml(g)} (${groups.get(g).length})</button>`;
+active ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600'
+}">${escapeHtml(g)} (${groups.get(g).length})</button>`;
               })
               .join('')}
         `;
