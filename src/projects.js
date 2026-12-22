@@ -18,7 +18,7 @@
   });
   // --- Plan & Entitlements Skeleton (Scheme A) ---
   // Flip PLAN_LIMITS_ENFORCED to true after seeding your own UID in Firestore `entitlements/{uid}`.
-  const PLAN_LIMITS_ENFORCED = false;
+  const PLAN_LIMITS_ENFORCED = true;
   window.FREE_PLAN_LIMITS = {
     maxLocalRetentionDays: 30,
     maxQrRosterCount: 20,
