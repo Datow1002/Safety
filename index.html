@@ -1019,6 +1019,9 @@ img,video{
   --tw-border-opacity:1;
   border-color:rgb(253 164 175 / var(--tw-border-opacity, 1));
 }
+.border-rose-400\/30{
+  border-color:rgb(251 113 133 / 0.3);
+}
 .border-rose-500{
   --tw-border-opacity:1;
   border-color:rgb(244 63 94 / var(--tw-border-opacity, 1));
@@ -1176,6 +1179,9 @@ img,video{
 }
 .bg-rose-50\/70{
   background-color:rgb(255 241 242 / 0.7);
+}
+.bg-rose-500\/20{
+  background-color:rgb(244 63 94 / 0.2);
 }
 .bg-rose-600{
   --tw-bg-opacity:1;
@@ -1610,6 +1616,10 @@ img,video{
   --tw-text-opacity:1;
   color:rgb(6 78 59 / var(--tw-text-opacity, 1));
 }
+.text-rose-100{
+  --tw-text-opacity:1;
+  color:rgb(255 228 230 / var(--tw-text-opacity, 1));
+}
 .text-rose-500{
   --tw-text-opacity:1;
   color:rgb(244 63 94 / var(--tw-text-opacity, 1));
@@ -1841,6 +1851,9 @@ img,video{
 .hover\:bg-rose-50:hover{
   --tw-bg-opacity:1;
   background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1));
+}
+.hover\:bg-rose-500\/35:hover{
+  background-color:rgb(244 63 94 / 0.35);
 }
 .hover\:bg-rose-600:hover{
   --tw-bg-opacity:1;
@@ -13065,6 +13078,44 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (window.firebase?.apps.length) { await window.firebase.auth().signOut(); showToast('已登出企業專案檔案室', 'info'); }
   };
 
+  window.deleteEnterpriseAccount = function () {
+    const auth = window.firebase?.apps?.length ? window.firebase.auth() : null;
+    const user = auth?.currentUser;
+    if (!user) {
+      showToast('目前尚未登入企業專案帳號，若需清除本機資料請使用「清除本機資料」功能。', 'info');
+      return;
+    }
+    const email = user.email || '';
+    askEnterpriseConfirm(
+      '永久刪除登入帳號',
+      `確定要永久刪除帳號「${email}」嗎？\n\n此操作會立即移除您的 Firebase 登入帳號並清除本機暫存登入憑證，且無法復原。\n（註：個人 Google 雲端硬碟檔案不會被刪除；已核備的企業專案歷史紀錄仍歸屬所屬專案團隊保存。）`,
+      async () => {
+        ent.busy = true;
+        renderEnterpriseWorkspace();
+        try {
+          await user.delete();
+          try {
+            localStorage.removeItem('tbm_enterprise_active_project_v1');
+          } catch (_) {}
+          if (typeof window.signOutGoogleAccount === 'function') {
+            try { await window.signOutGoogleAccount(true); } catch (_) {}
+          }
+          showToast('已永久刪除您的帳號並登出。', 'success');
+        } catch (err) {
+          const code = err?.code || '';
+          if (code === 'auth/requires-recent-login') {
+            showToast('基於安全考量，請先登出並重新登入後，再執行一次「刪除帳號」。', 'warning');
+          } else {
+            showToast('刪除帳號失敗：' + (err?.message || err), 'error');
+          }
+        } finally {
+          ent.busy = false;
+          renderEnterpriseWorkspace();
+        }
+      }
+    );
+  };
+
   async function loadDetails() {
     const db = getDb(), p = getProj();
     if (!db || !p) { ent.records = []; ent.handoverLogs = []; return; }
@@ -13465,7 +13516,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限建案初始管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
-    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）</p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
+    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）</p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
   }
   window.renderEnterpriseWorkspace = renderEnterpriseWorkspace;
 
