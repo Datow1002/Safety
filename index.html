@@ -12958,6 +12958,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     return PLAN_LIMITS_ENFORCED && window.getAccountPlan() === 'free';
   };
 
+  window.isEnterprisePlanActive = function () {
+    const ov = getPlanOverride();
+    if (ov === 'enterprise') return true;
+    if (ov === 'free' || ov === 'pro') return false;
+    if (!PLAN_LIMITS_ENFORCED) return true;
+    return window.getAccountPlan() === 'enterprise';
+  };
+
   window.isMeetingExpiredForFree = function (m) {
     if (!m || !window.isFreePlanActive()) return false;
     const raw = m.date || m.updatedAt || m.createdAt || '';
@@ -13371,6 +13379,10 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
 
   window.submitCurrentMeetingToProjectArchive = async function () {
+    if (!window.isEnterprisePlanActive()) {
+      showToast('「送交專案檔案室」為企業版專屬功能，請升級企業版。', 'warning');
+      return;
+    }
     const db = getDb(), p = getProj(), m = window.currentMeeting;
     if (!ent.user || !p) { showToast('請先至「專案紀錄」登入並選擇專案', 'info'); if (typeof switchTab === 'function') switchTab(4); return; }
     if (isArchived(p)) return showToast('此專案已結案封存，無法送交新紀錄；如需補件請由負責人重新啟用專案。', 'error');
@@ -13613,8 +13625,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.78rem] text-slate-300 mt-0.5">現場結案自動歸檔給專案負責人，人員調動可一鍵移交整案紀錄</p></div>${btnHtml}</div></div>`;
       return;
     }
-    if (window.isFreePlanActive()) {
-      mount.innerHTML = `<div class="saas-card overflow-hidden border border-slate-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-slate-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.72rem] text-slate-300 flex items-center gap-1.5 flex-wrap">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）<span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div><div class="p-6 text-center bg-slate-50/80 space-y-2"><div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-100 text-amber-700"><i class="fa-solid fa-lock"></i></div><h3 class="text-sm font-bold text-slate-900">此功能為企業版專屬</h3><p class="text-xs text-slate-600 max-w-md mx-auto">免費版提供本機離線簽到（30 天保留）、基本 QR 掃碼點名（上限 20 人）與含浮水印 A4 PDF 匯出。升級企業版即可解鎖多人協作、PM 審核鎖定、負責人移交與雲端永久封存。</p></div></div>`;
+    if (!window.isEnterprisePlanActive()) {
+      const desc = window.isFreePlanActive()
+        ? '免費版提供本機離線簽到（30 天保留）、基本 QR 掃碼點名（上限 20 人）與含浮水印 A4 PDF 匯出。升級企業版即可解鎖多人協作、PM 審核鎖定、負責人移交與雲端永久封存。'
+        : '您目前為專業版 Pro，已享有去浮水印、無限歷史紀錄與個人 Google 雲端硬碟歸檔。升級企業版即可解鎖多人協作專案室、PM 審核鎖定與負責人移交。';
+      mount.innerHTML = `<div class="saas-card overflow-hidden border border-slate-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-slate-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.72rem] text-slate-300 flex items-center gap-1.5 flex-wrap">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）<span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div><div class="p-6 text-center bg-slate-50/80 space-y-2"><div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-100 text-amber-700"><i class="fa-solid fa-lock"></i></div><h3 class="text-sm font-bold text-slate-900">此功能為企業版專屬</h3><p class="text-xs text-slate-600 max-w-md mx-auto">${desc}</p></div></div>`;
       window.renderAccountPlanBadges();
       return;
     }
