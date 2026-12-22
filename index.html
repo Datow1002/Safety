@@ -12903,6 +12903,63 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     selectedProjectId: '', activeSubTab: 'archive', archiveFilter: 'all',
     records: [], handoverLogs: [], pendingJoinCode: '',
   });
+  
+  
+  const PLAN_LIMITS_ENFORCED = false;
+  window.FREE_PLAN_LIMITS = {
+    maxLocalRetentionDays: 30,
+    maxQrRosterCount: 20,
+    watermarkText: '工安簽TBM 免費版',
+  };
+
+  function getPlanOverride() {
+    try {
+      const v = String(localStorage.getItem('tbm_plan_override_v1') || '').trim().toLowerCase();
+      return v === 'free' || v === 'pro' || v === 'enterprise' ? v : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  window.getAccountPlan = function () {
+    const ov = getPlanOverride();
+    if (ov) return ov;
+    const p = String(ent.plan || '').toLowerCase();
+    return p === 'pro' || p === 'enterprise' ? p : 'free';
+  };
+
+  window.isFreePlanActive = function () {
+    const ov = getPlanOverride();
+    if (ov === 'free') return true;
+    if (ov === 'pro' || ov === 'enterprise') return false;
+    return PLAN_LIMITS_ENFORCED && window.getAccountPlan() === 'free';
+  };
+
+  window.isMeetingExpiredForFree = function (m) {
+    if (!m || !window.isFreePlanActive()) return false;
+    const raw = m.date || m.updatedAt || m.createdAt || '';
+    const t = Date.parse(String(raw).replace(/\//g, '-'));
+    if (!Number.isFinite(t)) return false;
+    const ageDays = (Date.now() - t) / 86400000;
+    return ageDays > window.FREE_PLAN_LIMITS.maxLocalRetentionDays;
+  };
+
+  async function loadUserEntitlement(uid) {
+    if (!uid || !window.firebase?.apps?.length) { ent.plan = 'free'; return 'free'; }
+    try {
+      const snap = await window.firebase.firestore().collection('entitlements').doc(uid).get();
+      if (!snap.exists) { ent.plan = 'free'; return 'free'; }
+      const data = snap.data() || {};
+      const rawPlan = String(data.plan || 'free').toLowerCase();
+      const exp = data.expiresAt ? (typeof data.expiresAt.toMillis === 'function' ? data.expiresAt.toMillis() : Date.parse(data.expiresAt)) : 0;
+      if (exp && Number.isFinite(exp) && exp < Date.now()) { ent.plan = 'free'; return 'free'; }
+      ent.plan = rawPlan === 'pro' || rawPlan === 'enterprise' ? rawPlan : 'free';
+      return ent.plan;
+    } catch (_) {
+      ent.plan = 'free';
+      return 'free';
+    }
+  }
   let fbReadyPromise = null;
   try { ent.selectedProjectId = localStorage.getItem(ACTIVE_KEY) || ''; } catch (_) {}
 
@@ -12956,9 +13013,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           ent.authChecking = false;
           ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
           if (ent.user) {
+            await loadUserEntitlement(ent.user.uid);
+            if (typeof renderReport === 'function') renderReport();
             if (ent.pendingJoinCode) { const c = ent.pendingJoinCode; ent.pendingJoinCode = ''; await window.joinEnterpriseProjectByCode(c); }
             else await window.refreshEnterpriseProjects();
           } else {
+            ent.plan = 'free';
             ent.projects = []; ent.records = []; ent.handoverLogs = [];
             renderEnterpriseWorkspace();
             const tok = window.googleAuthState?.accessToken;
