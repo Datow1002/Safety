@@ -417,7 +417,10 @@ function buildMultipartRelatedBody(metadataObj, fileBlob, fileMimeType) {
   };
 }
 
-async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false) {
+async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false, report = {
+  docNo: String(window.currentMeeting?.docNo || ''),
+  contentRevision: computePdfArchiveRevision(window.currentMeeting),
+}) {
   const folderId = await ensurePersonalDriveFolder();
   const mp = buildMultipartRelatedBody(
       {
@@ -425,8 +428,8 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false)
       parents: [folderId],
       mimeType: 'application/pdf',
       appProperties: {
-        docNo: String(window.currentMeeting?.docNo || ''),
-        contentRevision: typeof computePdfArchiveRevision === 'function' && window.currentMeeting ? String(computePdfArchiveRevision(window.currentMeeting) || '') : String(window.currentMeeting?.updatedAt || ''),
+        docNo: report.docNo,
+        contentRevision: report.contentRevision,
         reportType: 'tbm-a4-pdf',
       },
     },
@@ -445,7 +448,7 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false)
     window.googleAuthState.folderId = null;
     window.googleAuthState.folderUrl = null;
     saveGoogleAuthPersistence();
-    return await uploadPdfToPersonalDriveOAuth(pdfBlob, filename, true);
+    return await uploadPdfToPersonalDriveOAuth(pdfBlob, filename, true, report);
   }
   if (!res.ok) throw new Error(`上傳 PDF 失敗 (HTTP ${res.status})`);
   return await res.json();

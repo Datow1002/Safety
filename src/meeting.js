@@ -178,17 +178,14 @@ function persistAllStateImmediately(triggerCloud = true) {
 
 function computePdfArchiveRevision(m) {
   if (!m) return '';
-  const photosSig = (m.photos || []).map((p) => {
-    const s = String(p || '');
-    return `${s.length}:${s.slice(0, 24)}:${s.slice(-24)}`;
-  });
+  const photosSig = (m.photos || []).map((photo) => sha256HexSync(photo));
   const sigsSig = (m.signatures || []).map((s) => ({
     id: s?.id || '',
     name: s?.name || '',
     contractor: s?.contractor || '',
     role: s?.role || '',
     time: s?.time || '',
-    inkLen: String(s?.signatureDataUrl || '').length,
+    ink: sha256HexSync(s?.signatureDataUrl || ''),
   }));
   const bp = window.brandProfile || {};
   const payload = JSON.stringify({
@@ -205,25 +202,22 @@ function computePdfArchiveRevision(m) {
     safetyNotes: m.safetyNotes || '',
     customNotes: m.customNotes || '',
     hazards: m.hazards || [],
+    measures: m.measures || [],
     controls: m.controls || [],
     ppe: m.ppe || [],
     customHazards: m.customHazards || '',
     customControls: m.customControls || '',
     customPpe: m.customPpe || '',
     checks: m.checks || m.checklist || m.checkStates || null,
+    preChecks: m.preChecks || [],
+    notApplicable: m.notApplicable || [],
     naChecks: m.naChecks || [],
     photos: photosSig,
     signatures: sigsSig,
-    brand: { company: bp.companyName || '', title: bp.reportTitle || '', logoLen: String(bp.logoDataUrl || '').length },
+    watermark: !!window.isFreePlanActive?.(),
+    brand: { name: bp.name || '', company: bp.companyName || '', title: bp.reportTitle || '', logo: sha256HexSync(bp.logoDataUrl || '') },
   });
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < payload.length; i++) {
-    const c = payload.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b);
-  }
-  return 'v2-' + (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+  return 'v3-' + sha256HexSync(payload);
 }
 window.computePdfArchiveRevision = computePdfArchiveRevision;
 
@@ -356,7 +350,7 @@ function updateStorageArchiveBadges() {
     const docNo = String(m.docNo || '').trim();
     const escapedDoc = docNo.replace(/[.*+?^${}()|[\]\\]/g, '\\\$&');
     const docRe = docNo ? new RegExp(`(?:^|[^A-Za-z0-9-])${escapedDoc}(?:$|[^A-Za-z0-9-])`) : null;
-  const curRev = computePdfArchiveRevision(m);
+    const curRev = connected ? computePdfArchiveRevision(m) : null;
     const matchedPdfs =
       Array.isArray(window.cloudDrivePdfFiles) && !!docNo
         ? window.cloudDrivePdfFiles.filter((f) => {

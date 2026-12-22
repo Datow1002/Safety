@@ -58,10 +58,10 @@ async function exportAndUploadPdfToDrive() {
   showToast('⏳ 正在產出 A4 PDF...', 'info');
   try {
     const meeting = window.currentMeeting;
-    const stamp = meeting.updatedAt;
+    const stamp = computePdfArchiveRevision(meeting);
     const filename = buildExportFilename('pdf');
     const pdfBlob = await generateSinglePagePdfBlob();
-    if (meeting !== window.currentMeeting || stamp !== meeting.updatedAt)
+    if (meeting !== window.currentMeeting || stamp !== computePdfArchiveRevision(meeting))
       throw Error('會議內容有變更，請重新確認報表。');
     if (isPersonalDriveConnected()) {
       await uploadPdfToPersonalDriveOAuth(pdfBlob, filename);

@@ -116,7 +116,8 @@ async function publishBrief() {
   if (!m.relayKey) m.relayKey = generateRelayKey();
   m.relayExpiresAt = Date.now() + RELAY_TTL_MS;
   m.shareRoster = byId('allowGuestRosterPickToggle').checked;
-  persistAllStateImmediately(true);
+  if (!(await persistAllStateImmediately(true))) return unavailable('無法保存本機收件資料，請確認裝置儲存空間後重試。');
+  if (attempt !== relayAttempt || m !== window.currentMeeting) return;
   const rosterSwitch = byId('allowGuestRosterPickToggle');
   rosterSwitch.disabled = true;
   const ok = await pushMeetingBriefToRemote(relayEndpoint());
@@ -268,9 +269,13 @@ function buildGuestSigningUrl() {
   return `${url.toString()}?${params.toString()}${hashPart}`;
 }
 
-async function pullGuestSigsFromRemote(silent = false) {
+const pendingRelaySaves = new WeakSet();
+async function pullGuestSigsFromRemote(silent = false, finalCheck = false) {
   const m = window.currentMeeting;
   const revision = m?.relayRevision;
+  const key = m?.relayKey;
+  const stillCurrent = () => window.currentMeeting === m && m.docNo === docNo &&
+    m.relayRevision === revision && m.relayKey === key;
   const docNo = m?.docNo;
   const url = relayEndpoint();
   if (!docNo || !url || (m.relayBasis && m.relayBasis !== briefingKey(m))) {
@@ -288,24 +293,45 @@ async function pullGuestSigsFromRemote(silent = false) {
     let count = 0;
     let failedDecrypt = 0;
     for (const rawSig of Object.values(data || {})) {
-      if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct || !m.relayKey) continue;
-      const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
-      if (!plain){
-  failedDecrypt++;
-   continue;
+      if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct || !key) {
+        failedDecrypt++;
+        continue;
       }
-      const sig = { ...rawSig, ...plain };
-      if (acceptIncomingGuestSignature(sig, true) === 'added') count++;
+      const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, key);
+      if (!stillCurrent()) return null;
+      if (!plain) {
+        failedDecrypt++;
+        continue;
+      }
+      const result = acceptIncomingGuestSignature({ ...rawSig, ...plain }, true);
+      if (result === 'added') count++;
+      else if (!result) failedDecrypt++;
     }
     if (count) {
       renderRosterChips();
       renderSignedWorkersList();
       renderQrModalSignedChips();
-      persistAllStateImmediately(true);
+    }
+    // A previous write can fail even though the signatures are in memory.
+    // Always retry on close, including when every received ID is a duplicate.
+    if (count || finalCheck || pendingRelaySaves.has(m)) {
+      pendingRelaySaves.add(m);
+      const saved = await persistAllStateImmediately(true);
+      if (!stillCurrent()) return null;
+      if (!saved) {
+        setConnection('qrRelayStatus', '本機未存檔，請確認儲存空間後重試', 'error');
+        showToast('簽名尚未存妥，已保留雲端暫存及金鑰。', 'error');
+        return null;
+      }
+      pendingRelaySaves.delete(m);
+    }
+    if (failedDecrypt) {
+      setConnection('qrRelayStatus', '有簽名未能核對，暫停清除', 'error');
+      if (!silent || finalCheck) showToast('有簽名未能核對，已保留雲端暫存與金鑰。', 'error');
+      return null;
     }
     if (relayReady) setConnection('qrRelayStatus', '加密收件正常 · ' + getLocalTimeString(), 'ok');
     if (count || !silent) showToast(`新增 ${count} 筆工班簽名，共 ${m.signatures.length} 筆。`, 'success');
-        window.__tbmLastPullFailedCount = failedDecrypt;
     return count;
   } catch {
     if (relayReady) setConnection('qrRelayStatus', '收件中斷，正在重試', 'error');
@@ -545,13 +571,21 @@ if (_origPersistAllStateImmediately) {
 
 async function closeAndRevokeGuestSession() {
   const m = window.currentMeeting;
-  if (!m) return;
+  if (!m?.relayKey || !m.relayRevision) return showToast('目前沒有可結束的掃碼連結。', 'info');
+  const { docNo, relayKey, relayRevision } = m;
+  const sameSession = () => window.currentMeeting === m && m.docNo === docNo &&
+    m.relayKey === relayKey && m.relayRevision === relayRevision;
   openConfirmDialog(
     '結束收件並作廢此連結',
     '確定要立即停用本次掃碼連結並清除雲端暫存內容嗎？（系統會先確認最後一批簽名已接收，再作廢連結並清除雲端簽名暫存）',
     async () => {
       const url = relayEndpoint();
-      if (url && detectRemoteRelayType(url) === 'firebase' && m.docNo) {
+      if (!sameSession() || !docNo || detectRemoteRelayType(url) !== 'firebase') return;
+      clearInterval(hostRemotePollTimer);
+      hostRemotePollTimer = null;
+      allowGuestLinks(false);
+      byId('guestQrCodeBox').textContent = '正在結束收件。若未成功，請再次按「結束收件」重試。';
+      {
         const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
         try {
           const res = await fetch(`${url}/tbm_briefs/${docKey}.json`, {
@@ -572,7 +606,8 @@ async function closeAndRevokeGuestSession() {
         }
         let pulled = null;
         try {
-          pulled = await pullGuestSigsFromRemote(true);
+          if (!sameSession()) return;
+          pulled = await pullGuestSigsFromRemote(true, true);
         } catch (e) {
           pulled = null;
         }
@@ -580,10 +615,7 @@ async function closeAndRevokeGuestSession() {
           showToast('雲端連結已停用，但最後一批簽名尚未確認收齊，已保留金鑰，請於網路恢復後重試。', 'error');
           return;
         }
-        if (window.__tbmLastPullFailedCount > 0) {
-          showToast(`偵測到 ${window.__tbmLastPullFailedCount} 筆簽名無法解密，為避免遺失資料已保留雲端暫存與金鑰，請先確認後再重試。`, 'error');
-          return;
-        }
+        if (!sameSession()) return;
         try {
           const delRes = await fetch(`${url}/tbm_sigs/${docKey}.json`, {
             method: 'DELETE',
@@ -595,15 +627,13 @@ async function closeAndRevokeGuestSession() {
           return;
         }
       }
-      if (typeof hostRemotePollTimer !== 'undefined' && hostRemotePollTimer) {
-        clearInterval(hostRemotePollTimer);
-        hostRemotePollTimer = null;
-      }
+      if (!sameSession()) return;
       m.relayRevision = '';
       m.relayKey = '';
       m.relayExpiresAt = 0;
-      persistAllStateImmediately(true);
+      const saved = await persistAllStateImmediately(true);
       closeGuestQrModal();
+      if (!saved) return showToast('簽名已存妥，連結已停用，但本機結案狀態未存檔。', 'error');
       showToast('已停用連結、收齊簽名並確認清除雲端暫存。', 'success');
     }
   );
@@ -867,7 +897,8 @@ async function cleanupExpiredRemoteRelays() {
           }
         }
         if (hasUnresolvedRemote) continue;
-        if (added > 0) {
+        // Retry a previously failed write even when this pass found only duplicates.
+        {
           try {
             if (isCur && typeof renderSignedWorkersList === 'function') renderSignedWorkersList();
            const savedOk =
