@@ -102,6 +102,10 @@ function getCurrentMeetingBriefObject() {
   const m = window.currentMeeting || {};
   const allowRoster = getAllowGuestRosterPick();
   const allowedContractors = Array.isArray(m.shareRosterContractors) ? new Set(m.shareRosterContractors) : null;
+  const rosterLimit =
+    typeof window.isFreePlanActive === 'function' && window.isFreePlanActive()
+      ? (window.FREE_PLAN_LIMITS?.maxQrRosterCount || 20)
+      : 500;
   const roster = allowRoster
     ? (window.workerRoster || [])
         .slice(0, 500)
@@ -111,6 +115,7 @@ function getCurrentMeetingBriefObject() {
           role: String(w?.role || '施工人員').trim(),
         }))
         .filter((w) => w.name && (!allowedContractors || allowedContractors.has(w.contractor)))
+        .slice(0, rosterLimit)
     : [];
   const allowedNames = new Set(roster.map((w) => w.name));
   const signedNames = allowRoster
