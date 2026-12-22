@@ -428,3 +428,132 @@ test('enterprise dashboard highlights unresolved critical items and provides bot
   assert.match(mount.innerHTML,/exportWorkMonth\('pdf'\)/);
   assert.match(mount.innerHTML,/exportWorkMonth\('csv'\)/);
 });
+
+function roleFixture(){
+  const old='old@example.com', next='next@example.com';
+  const project={id:'p',name:'工地 A',pmEmail:old,pmName:'甲',status:'active',
+    adminEmails:[old],memberEmails:[old,next],members:[{email:old,role:'pm',title:'專案負責人 (PM)'},{email:next,name:'乙',role:'member'}]};
+  const live=structuredClone(project), messages=[],logs=[];
+  const fields={entHandoverNewEmail:next,entHandoverOldAction:'remove'};
+  let callback,deleted=0;
+  const user={uid:'u',email:old,delete:async()=>{deleted++}};
+  const auth={currentUser:user};
+  const db={collection:()=>db,doc:()=>db,
+    where:(key,op,value)=>({get:async opts=>{
+      assert.equal(opts.source,'server');
+      if(db.failed)throw Error('offline');
+      const matched=(db.projects || [live]).filter(p=>op==='=='?p[key]===value:p[key]?.includes(value));
+      return {metadata:{fromCache:!!db.cached},docs:matched.map(p=>({id:p.id,data:()=>structuredClone(p)}))};
+    }}),
+    runTransaction:async fn=>{
+      const writes=[];
+      await fn({get:async()=>({data:()=>structuredClone(live)}),update:(_,v)=>writes.push(()=>Object.assign(live,v)),
+        set:(_,v)=>writes.push(()=>logs.push(v))});
+      if(db.denied)throw Error('denied');
+      for(const write of writes)write();
+    }};
+  const c={addEventListener:noop,byId:key=>key in fields?{value:fields[key]}:null,showToast:v=>messages.push(v),
+    openConfirmDialog:(t,m,fn)=>{messages.push(t+' '+m);callback=fn},firebase:{apps:[{}],auth:()=>auth,firestore:()=>db}};
+  c.window=c;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  c.refreshEnterpriseProjects=async()=>{};
+  Object.assign(c.enterpriseState,{user:{uid:'u',email:old,name:'甲'},projects:[project],selectedProjectId:'p'});
+  return {c,live,project,fields,db,auth,logs,messages,old,next,deleted:()=>deleted,
+    accept:async()=>{const fn=callback;callback=null;if(fn)await fn()}};
+}
+test('removing a PM who is also admin transfers that role in the same transaction',async()=>{
+  const f=roleFixture();
+  await f.c.executeEnterpriseHandover();await f.accept();
+  assert.deepEqual([...f.live.adminEmails],[f.next]);
+  assert.deepEqual([...f.live.memberEmails],[f.next]);
+  assert.equal(f.live.pmEmail,f.next);
+  assert.equal(f.logs.length,1);
+});
+test('deleting the only admin account is blocked even for archived, unloaded projects',async()=>{
+  const f=roleFixture();
+  f.live.status='archived';f.live.pmEmail=f.next;f.c.enterpriseState.projects=[];
+  f.c.deleteEnterpriseAccount();await f.accept();
+  assert.equal(f.deleted(),0);
+  assert.match(f.messages.join(' '),/工地 A/);
+});
+test('PM transfer preserves an explicit admin choice, other admins and concurrently added members',async()=>{
+  for (const choice of ['keep','retain','remove']) {
+    const f=roleFixture();
+    f.fields.entHandoverOldAction=choice;
+    await f.c.executeEnterpriseHandover();
+    assert.equal(f.logs.length,0);
+    f.live.adminEmails.push('other@example.com');
+    f.live.memberEmails.push('added@example.com');
+    f.live.members.push({email:'added@example.com'});
+    await f.accept();
+    assert.equal(f.live.pmEmail,f.next);
+    assert.ok(f.live.memberEmails.includes('added@example.com'));
+    assert.ok(f.live.adminEmails.includes('other@example.com'));
+    assert.equal(f.live.adminEmails.includes(f.old),choice==='retain');
+    assert.equal(f.live.adminEmails.includes(f.next),choice!=='retain');
+    assert.equal(f.live.members.some(m=>m.email===f.old),choice!=='remove');
+    assert.equal(f.live.members.filter(m=>m.role==='pm').length,1);
+    assert.equal(f.logs.length,1);
+  }
+});
+test('non-admin PM cannot award admin privileges by handing over',async()=>{
+  const f=roleFixture();
+  f.project.adminEmails=f.live.adminEmails=['owner@example.com'];
+  await f.c.executeEnterpriseHandover();await f.accept();
+  assert.equal(f.live.pmEmail,f.next);
+  assert.deepEqual(f.live.adminEmails,['owner@example.com']);
+});
+test('previous manager can relinquish leftover admin role to existing PM',async()=>{
+  const f=roleFixture();
+  f.project.pmEmail=f.live.pmEmail=f.next;
+  f.project.pmName=f.live.pmName='乙';
+  f.live.memberEmails=[f.next];f.live.members=[{email:f.next,role:'pm'}];
+  await f.c.executeEnterpriseHandover(true);await f.accept();
+  assert.equal(f.live.pmEmail,f.next);
+  assert.deepEqual([...f.live.adminEmails],[f.next]);
+  assert.equal(f.logs.length,1);
+});
+test('stale handover, unjoined recipient, identity change and denied write leave no partial updates',async()=>{
+  for(const scenario of ['newPM','newRole','recipientLeft','denied','differentUser','differentProject']){
+    const f=roleFixture();
+    await f.c.executeEnterpriseHandover();
+    if(scenario==='newPM')f.live.pmEmail='else@example.com';
+    if(scenario==='newRole')f.live.adminEmails=['other@example.com'];
+    if(scenario==='recipientLeft')f.live.memberEmails=[f.old];
+    if(scenario==='denied')f.db.denied=true;
+    if(scenario==='differentUser')f.auth.currentUser={uid:'other'};
+    if(scenario==='differentProject')f.c.enterpriseState.selectedProjectId='other';
+    const before=structuredClone(f.live);
+    await f.accept();
+    assert.deepEqual(f.live,before,scenario);
+    assert.equal(f.logs.length,0,scenario);
+  }
+});
+test('delete account checks the server after confirmation and fails closed on stale identity, cache and read errors',async()=>{
+  for(const scenario of ['pm','admin','cache','offline','changed','none']){
+    const f=roleFixture();
+    f.db.projects=[];
+    f.c.deleteEnterpriseAccount();
+    if(scenario==='pm')f.db.projects=[{...f.live,adminEmails:[f.next]}];
+    if(scenario==='admin')f.db.projects=[{...f.live,pmEmail:f.next,adminEmails:[f.old,f.next]}];
+    if(scenario==='cache')f.db.cached=true;
+    if(scenario==='offline')f.db.failed=true;
+    if(scenario==='changed')f.auth.currentUser={uid:'other'};
+    await f.accept();
+    assert.equal(f.deleted(),scenario==='none'?1:0,scenario);
+    assert.equal(f.c.enterpriseState.busy,false);
+  }
+});
+test('handover page explains admin transfer and shows a separate exit for a former PM',()=>{
+  const f=roleFixture(),mount={};
+  f.fields.enterpriseProjectsMount=null;
+  f.c.byId=id=>id==='enterpriseProjectsMount'?mount:null;
+  f.c.escapeHtml=String;f.c.isEnterprisePlanActive=()=>true;f.c.renderAccountPlanBadges=noop;
+  f.c.enterpriseState.activeSubTab='handover';
+  f.c.renderEnterpriseWorkspace();
+  assert.match(mount.innerHTML,/原負責人保留管理權/);
+  assert.match(mount.innerHTML,/移交管理權，原負責人退出專案/);
+  f.project.pmEmail=f.next;
+  f.c.renderEnterpriseWorkspace();
+  assert.match(mount.innerHTML,/executeEnterpriseHandover\(true\)/);
+});

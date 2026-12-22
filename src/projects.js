@@ -156,7 +156,9 @@
   const isGuest = () => { const s = new URLSearchParams(location.search); return s.has('g') || s.has('guest'); };
   const getDb = () => (window.firebase && window.firebase.apps.length ? window.firebase.firestore() : null);
   const getProj = () => ent.projects.find((p) => p.id === ent.selectedProjectId) || ent.projects[0] || null;
-  const isAdmin = (p) => !!(p && ent.user && (p.adminEmails || []).some((x) => String(x || '').toLowerCase() === ent.user.email));
+  const roleEmail = value => String(value || '').trim().toLowerCase();
+  const normalizedEmails = values => [...new Set((values || []).map(roleEmail).filter(Boolean))];
+  const isAdmin = p => !!(p && ent.user && normalizedEmails(p.adminEmails).includes(ent.user.email));
   const isPmOrAdmin = (p) => !!(p && ent.user && (ent.user.email === String(p.pmEmail || '').toLowerCase() || isAdmin(p)));
   const isArchived = (p) => !!(p && p.status === 'archived');
   const nowStr = () => {
@@ -336,7 +338,29 @@
     if (window.firebase?.apps.length) { await window.firebase.auth().signOut(); showToast('已登出企業專案檔案室', 'info'); }
   };
 
+  let deletingAccount = false;
+  async function checkAccountProjects(user) {
+    const email = roleEmail(user.email), db = getDb();
+    if (!db || !email || !user.uid || ent.user?.uid !== user.uid || ent.user?.email !== email)
+      throw Error('無法確認登入身分，請重新登入');
+    const projects = db.collection('projects');
+    const snapshots = await Promise.all([
+      projects.where('adminEmails','array-contains',email).get({source:'server'}),
+      projects.where('pmEmail','==',email).get({source:'server'})
+    ]);
+    const blockers = new Map();
+    for (const snap of snapshots) {
+      if (snap.metadata?.fromCache || snap.metadata?.hasPendingWrites) throw Error('請等候專案權限同步完成');
+      for (const doc of snap.docs) {
+        const p = doc.data(), admins = normalizedEmails(p.adminEmails);
+        const role = admins.includes(email) ? (admins.length===1 ? '唯一管理員' : '管理員') : '負責人';
+        blockers.set(doc.id, (p.name || doc.id) + '（' + role + (isArchived(p)?'，已封存':'') + '）');
+      }
+    }
+    return [...blockers.values()];
+  }
   window.deleteEnterpriseAccount = function () {
+    if (deletingAccount || handoverBusy) return;
     const auth = window.firebase?.apps?.length ? window.firebase.auth() : null;
     const user = auth?.currentUser;
     if (!user) {
@@ -348,9 +372,21 @@
       '永久刪除登入帳號',
       `確定要永久刪除帳號「${email}」嗎？\n\n此操作會立即移除您的 Firebase 登入帳號並清除本機暫存登入憑證，且無法復原。\n（註：個人 Google 雲端硬碟檔案不會被刪除；已核備的企業專案歷史紀錄仍歸屬所屬專案團隊保存。）`,
       async () => {
+        if (deletingAccount || handoverBusy) return;
+        deletingAccount = true;
         ent.busy = true;
         renderEnterpriseWorkspace();
         try {
+          const blockers = await checkAccountProjects(user);
+          if (auth.currentUser?.uid !== user.uid || ent.user?.uid !== user.uid)
+            throw Error('登入身分已變更，已取消刪除');
+          if (blockers.length) {
+            askEnterpriseConfirm('已停止刪帳，請先移交專案',
+              `您仍負責或管理 ${blockers.length} 個專案。請至「負責人移交」處理後再刪帳，封存專案也需交接。
+${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
+              () => window.setEnterpriseSubTab('handover'));
+            return;
+          }
           await user.delete();
           try {
             localStorage.removeItem('tbm_enterprise_active_project_v1');
@@ -367,6 +403,7 @@
             showToast('刪除帳號失敗：' + (err?.message || err), 'error');
           }
         } finally {
+          deletingAccount = false;
           ent.busy = false;
           renderEnterpriseWorkspace();
         }
@@ -666,32 +703,91 @@
     } catch (e) { showToast('核備失敗：' + (e.message || e), 'error'); }
   };
 
-  window.executeEnterpriseHandover = async function () {
-    const db = getDb(), p = getProj();
-    if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可移交', 'error');
-    const newEmail = (byId('entHandoverNewEmail')?.value || '').trim().toLowerCase();
-    const newName = (byId('entHandoverNewName')?.value || '').trim() || newEmail;
-    const oldAction = byId('entHandoverOldAction')?.value || 'keep';
-    const note = (byId('entHandoverNote')?.value || '').trim() || '專案負責人交接移轉，檔案室與權限已完整移植。';
-    if (!newEmail.includes('@')) return showToast('請填寫新任負責人的 Google 信箱', 'error');
-    if (newEmail === (p.pmEmail || '').toLowerCase()) return showToast('新任負責人信箱與現任相同', 'error');
-    try {
-      const oldEm = (p.pmEmail || '').toLowerCase(), oldName = p.pmName || oldEm;
-      let members = (p.members || []).map((m) => (m.email.toLowerCase() === oldEm ? { ...m, role: 'member' } : m));
-      let emails = [...(p.memberEmails || [])];
-      if (oldAction === 'remove') { members = members.filter((m) => m.email.toLowerCase() !== oldEm); emails = emails.filter((x) => x.toLowerCase() !== oldEm); }
-      const ex = members.find((m) => m.email.toLowerCase() === newEmail);
-      if (ex) { ex.role = 'pm'; ex.title = '專案負責人 (PM)'; if (newName !== newEmail) ex.name = newName; }
-      else members.push({ email: newEmail, name: newName, title: '專案負責人 (PM)', role: 'pm', joinedAt: nowStr() });
-      if (!emails.some((x) => x.toLowerCase() === newEmail)) emails.push(newEmail);
-      const ref = db.collection('projects').doc(p.id);
-      await withProject(db, p, tx => {
-        tx.set(ref.collection('handoverLogs').doc(), { at: nowStr(), fromName: oldName, fromEmail: oldEm, toName: newName, toEmail: newEmail, operator: ent.user.name, note });
-        tx.update(ref, { pmEmail: newEmail, pmName: newName, members, memberEmails: emails, updatedAt: nowStr() });
-      }, true);
-      await window.refreshEnterpriseProjects();
-      showToast(`已將專案完整移交給 ${newName}！`, 'success');
-    } catch (e) { showToast('移交失敗：' + (e.message || e), 'error'); }
+  let handoverBusy = false;
+  function transferPatch(live, oldEmail, next, newName, action, adminOnly) {
+    const before = normalizedEmails(live.adminEmails);
+    const transferring = before.includes(oldEmail) && action !== 'retain';
+    const emails = normalizedEmails(live.memberEmails);
+    const members = (live.members || []).map(m => ({...m,email:roleEmail(m.email)}));
+    if (transferring && !emails.includes(next))
+      throw Error('管理權只能交給已加入專案的成員，請先邀請對方加入。');
+    if (transferring && !isAdmin(live)) throw Error('只有管理員可以移交管理權');
+    const patch = {};
+    if (transferring) {
+      patch.adminEmails = normalizedEmails([...before.filter(e=>e!==oldEmail),next]);
+    }
+    if (action === 'remove') {
+      patch.memberEmails = emails.filter(e=>e!==oldEmail);
+      patch.members = members.filter(m=>m.email!==oldEmail);
+    } else {
+      patch.memberEmails = emails;
+      patch.members = members.map(m=>m.email===oldEmail
+        ? {...m,role:'member',title:action==='retain'?'專案管理員':'專案成員'} : m);
+    }
+    if (!adminOnly) {
+      const ex = patch.members.find(m=>m.email===next);
+      const name = newName || ex?.name || next;
+      patch.pmEmail=next;
+      patch.pmName=name;
+      if (!patch.memberEmails.includes(next)) patch.memberEmails.push(next);
+      patch.members = patch.members.filter(m=>m.email!==next);
+      patch.members.push({...ex,email:next,name,role:'pm',title:'專案負責人 (PM)',joinedAt:ex?.joinedAt || nowStr()});
+    }
+    return patch;
+  }
+
+  window.executeEnterpriseHandover = async function (adminOnly = false) {
+    const db = getDb(), p = getProj(), actor = ent.user;
+    if (handoverBusy || deletingAccount) return;
+    if (!db || !p || !actor || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可移交', 'error');
+    const pm = roleEmail(p.pmEmail), old = adminOnly ? actor.email : pm;
+    const next = adminOnly ? pm : roleEmail(byId('entHandoverNewEmail')?.value);
+    const newName = adminOnly ? p.pmName : (byId('entHandoverNewName')?.value || '').trim();
+    const action = adminOnly ? 'remove' : byId('entHandoverOldAction')?.value;
+    const note = adminOnly ? '' : (byId('entHandoverNote')?.value || '').trim();
+    const oldAdmin = normalizedEmails(p.adminEmails).includes(old);
+    if (adminOnly && !isAdmin(p)) return showToast('僅管理員可移交管理權','error');
+    if (!old || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next) || next===old)
+      return showToast('請確認接任者信箱正確，且與原負責人不同。','error');
+    if (!['keep','remove','retain'].includes(action) || (action==='retain' && !oldAdmin)) return;
+    const transfer = oldAdmin && action!=='retain';
+    if (transfer && !normalizedEmails(p.memberEmails).includes(next))
+      return showToast('管理權只能交給已加入專案的成員。請先邀請對方加入並重新整理。','warning');
+    const result = action==='retain' ? '保留管理權' : action==='remove' ? '移除全部專案權限' : '保留為一般成員';
+    const summary = (adminOnly ? '移交管理權並退出' : transfer ? '移交負責人及管理權' : '移交負責人') + '，原任' + result;
+    askEnterpriseConfirm('確認專案移交', `「${p.name}」\n${old} → ${next}\n${summary}。\n請確認接任者信箱。`, async () => {
+      if (handoverBusy || deletingAccount) return;
+      const same = () => ent.user?.uid===actor.uid && db && window.firebase.auth().currentUser?.uid===actor.uid &&
+        ent.selectedProjectId===p.id;
+      if (!same()) return showToast('帳號或專案已變更，已取消移交。','warning');
+      handoverBusy=true;
+      try {
+        await withProject(db, p, (tx,ref,live)=>{
+          if (!same() || !isPmOrAdmin(live) || (adminOnly && !isAdmin(live)) ||
+              roleEmail(live.pmEmail)!==pm || normalizedEmails(live.adminEmails).includes(old)!==oldAdmin)
+            throw Error('負責人或權限已變更，請重新整理');
+          const patch = transferPatch(live,old,next,newName,action,adminOnly);
+          const at=nowStr();
+          tx.update(ref,{...patch,updatedAt:at});
+          tx.set(ref.collection('handoverLogs').doc(),{
+            at,fromName:adminOnly?actor.name:live.pmName||old,fromEmail:old,
+            toName:patch.pmName||live.pmName||next,toEmail:next,operator:actor.name,
+            note:[summary,note].filter(Boolean).join('。')
+          });
+        },true);
+        if (ent.user?.uid!==actor.uid) return;
+        if (action==='remove' && old===actor.email) {
+          ent.projects=ent.projects.filter(x=>x.id!==p.id);
+          if (ent.selectedProjectId===p.id) {
+            clearProjectDetails();
+            ent.selectedProjectId='';
+          }
+        }
+        await window.refreshEnterpriseProjects();
+        showToast(`已完成移交給 ${next}。原任${result}。`,'success');
+      } catch(e) {showToast('移交失敗：'+(e.message||e),'error');}
+      finally {handoverBusy=false;}
+    });
   };
 
   window.saveEnterpriseProjectSettings = async function () {
@@ -937,7 +1033,7 @@
   window.deleteEnterpriseProject = function () {
     const db = getDb(), p = getProj();
     if (!db || !p) return;
-    if (!isAdmin(p)) return showToast('僅建案初始管理員可永久刪除專案；負責人可使用「結案封存」保留紀錄。', 'error');
+    if (!isAdmin(p)) return showToast('僅專案管理員可永久刪除專案；負責人可使用「結案封存」保留紀錄。', 'error');
     if (!isArchived(p)) return showToast('請先結案封存', 'warning');
     const uid = ent.user.uid;
     const typed = (byId('entDeleteConfirmName')?.value || '').trim();
@@ -1405,8 +1501,14 @@
       const mHtml = (p.members || []).map((m) => `<div class="bg-white rounded-xl border ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? 'border-teal-400' : 'border-slate-200'} px-3 py-2 flex items-center justify-between"><div><div class="text-xs font-bold">${escapeHtml(m.name)} ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[0.65rem]">負責人</span>' : ''}</div><div class="text-[0.72rem] text-slate-500">${escapeHtml(m.title || '成員')} ・ ${escapeHtml(m.email)}</div></div></div>`).join('');
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="space-y-2"><div class="text-xs font-extrabold">工程小組成員（${(p.members || []).length} 人）</div>${mHtml}</div><div class="space-y-3"><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="text-xs font-extrabold">邀請碼：${escapeHtml(p.inviteCode)}</div><button type="button" onclick="copyEnterpriseInviteLink()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">複製邀請連結（貼到 LINE）</button></div><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="flex gap-2"><input id="entJoinCodeInput" placeholder="邀請碼" class="flex-1 h-9 px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="px-3 bg-teal-600 text-white font-bold rounded-lg text-xs">加入</button></div><input id="entNewProjName" placeholder="或輸入新專案名稱" class="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" class="w-full bg-slate-100 font-bold py-2 rounded-lg text-xs">＋ 建立新專案</button></div></div></div>`;
     } else if (ent.activeSubTab === 'handover') {
+      const pmAdmin = normalizedEmails(p.adminEmails).includes(roleEmail(p.pmEmail));
+      const choices = pmAdmin
+        ? '<option value="retain">原負責人保留管理權，僅移交負責人</option><option value="keep">移交管理權，原負責人改為一般成員</option><option value="remove">移交管理權，原負責人退出專案</option>'
+        : '<option value="keep">原負責人保留為一般成員</option><option value="remove">原負責人移除本專案權限</option>';
+      const release = isAdm && roleEmail(p.pmEmail)!==ent.user.email
+        ? '<button type="button" onclick="executeEnterpriseHandover(true)" class="w-full py-2 border rounded-lg text-xs text-rose-800">將我的管理權交給現任負責人並退出專案</button>' : '';
       const lHtml = ent.handoverLogs.map((l) => `<div class="text-xs bg-white rounded-lg border border-slate-200 p-2.5"><div class="font-mono text-[0.7rem] text-slate-400">${escapeHtml(l.at)} ・ ${escapeHtml(l.operator)}</div><div class="font-bold">${escapeHtml(l.fromName)} → ${escapeHtml(l.toName)}</div><div class="text-slate-600">${escapeHtml(l.note)}</div></div>`).join('') || '<div class="text-xs text-slate-400">尚無移交紀錄</div>';
-      body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><div class="text-xs font-extrabold">專案負責人移交（完整移植）</div><div class="text-[0.75rem] text-slate-500">現任：<strong>${escapeHtml(p.pmName)}</strong>（${escapeHtml(p.pmEmail)}）</div>${isPm ? '<input id="entHandoverNewEmail" type="email" placeholder="新任負責人 Google 信箱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entHandoverNewName" placeholder="新任負責人姓名（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><select id="entHandoverOldAction" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg bg-white"><option value="keep">原負責人保留為一般成員</option><option value="remove">原負責人移除本專案權限</option></select><input id="entHandoverNote" placeholder="交接備註" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="executeEnterpriseHandover()" class="w-full bg-slate-900 text-white font-bold py-2.5 rounded-lg text-xs">確認移交專案負責人</button>' : '<div class="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg">僅現任專案負責人或管理員可移交。</div>'}</div><div class="space-y-2"><div class="text-xs font-extrabold">移交稽核軌跡</div>${lHtml}</div></div>`;
+      body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><div class="text-xs font-extrabold">專案負責人與管理權移交</div><div class="text-[0.75rem] text-slate-500">現任：<strong>${escapeHtml(p.pmName)}</strong>（${escapeHtml(p.pmEmail)}）</div><p class="text-xs text-slate-600">管理員：${escapeHtml(normalizedEmails(p.adminEmails).join('、') || '未設定')}。移交管理權前，請先邀請接任者加入。</p>${release}${isPm ? '<input id="entHandoverNewEmail"  type="email" placeholder="新任負責人 Google 信箱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entHandoverNewName" placeholder="新任負責人姓名（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><select id="entHandoverOldAction" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg bg-white">' + choices + '</select><input id="entHandoverNote" placeholder="交接備註" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="executeEnterpriseHandover()" class="w-full bg-slate-900 text-white font-bold py-2.5 rounded-lg text-xs">確認移交專案負責人</button>' : '<div class="text-xs text-slate-500 bg-slate-50 p-3 rounded-lg">僅現任專案負責人或管理員可移交。</div>'}</div><div class="space-y-2"><div class="text-xs font-extrabold">移交稽核軌跡</div>${lHtml}</div></div>`;
     } else {
       const contractorsStr = (p.contractors || []).join('、');
       const editCard = isPm
@@ -1415,7 +1517,7 @@
       const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">匯出完整備份</button></div></div>`;
       const deleteCard = isAdm && !arch ? `<p class="text-xs text-slate-600">永久刪除前請先結案封存，並另存所需文件。</p>` : isAdm
         ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、照片與邀請碼，刪除後無法復原。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
-        : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限建案初始管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
+        : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限專案管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
     const info = p?.deleting ? '專案清除尚未完成。請由管理員至專案設定，使用原備份繼續清除。' : ent.loadingDetails ? '正在載入專案紀錄…' :
