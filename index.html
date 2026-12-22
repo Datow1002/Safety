@@ -12995,6 +12995,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function getPlanOverride() {
     try {
+      const isLocal = /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '');
+      if (!isLocal) return '';
       const qs = new URLSearchParams(window.location.search || '');
       const qp = String(qs.get('plan') || '').trim().toLowerCase();
       if (qp === 'reset') {
@@ -13880,9 +13882,9 @@ ${phHtml ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">${phHtml}</d
     { top: true, label: '未繫安全帶', desc: '高處作業人員未確實佩帶安全帶或未確實掛鉤於安全母索。', reg: '營造安全衛生設施標準 §19', kw: '高處 安全帶 母索 墜落 屋頂 鋼梁 掛鉤' },
     { top: true, label: '開口無護欄', desc: '高度二公尺以上開口部分、邊緣未設置護欄、護蓋或安全網。', reg: '營造安全衛生設施標準 §19、§20', kw: '開口 護欄 護蓋 安全網 邊緣 樓板 腳趾板 墜落' },
     { top: true, label: '施工架缺失', desc: '高度二公尺以上施工架工作臺寬度不足、踏板未舖滿或未綁結固定。', reg: '營造安全衛生設施標準 §48', kw: '施工架 鷹架 踏板 工作台 護欄 固定 縫隙' },
-    { top: true, label: '未戴防護具', desc: '進入作業區人員未依規定佩戴安全帽或必要個人防護具。', reg: '職業安全衛生設施規則 §281', kw: '安全帽 防護具 護目鏡 耳塞 手套 防塵口罩' },
+    { top: true, label: '未戴防護具', desc: '進入作業區人員未依規定佩戴安全帽或必要個人防護具。', reg: '營造安全衛生設施標準 §11-1（進場安全帽）／職業安全衛生設施規則 §281（高處作業）', kw: '安全帽 防護具 護目鏡 耳塞 手套 防塵口罩' },
     { top: true, label: '臨時用電風險', desc: '臨時用電設備未設置高敏感度高速型漏電斷路器或電線破損。', reg: '職業安全衛生設施規則 §243', kw: '用電 漏電 斷路器 感電 電線 配電盤 臨時' },
-    { top: true, label: '動火無滅火器', desc: '動火／焊接作業周邊未配置滅火器或未隔離易燃物。', reg: '職業安全衛生設施規則 §171', kw: '動火 焊接 電焊 切割 滅火器 防火 易燃' },
+    { top: true, label: '動火無滅火器', desc: '動火／焊接作業周邊未配置滅火器或未隔離易燃物。', reg: '職業安全衛生設施規則 §171（火災爆炸危險場所適用）／營造安全衛生設施標準 §8（防火管理）', kw: '動火 焊接 電焊 切割 滅火器 防火 易燃' },
     { label: '施工架用合梯', desc: '於施工架上使用梯子、合梯或踏凳從事作業。', reg: '營造安全衛生設施標準 §47', kw: '施工架 鷹架 合梯 梯子 踏凳' },
     { label: '合梯規定不符', desc: '合梯角度超過75度、未以金屬硬質繫材扣牢或站立於頂板作業。', reg: '職業安全衛生設施規則 §230', kw: '合梯 A字梯 頂板 繫材 梯腳 防滑 75度' },
     { label: '移動梯規定不符', desc: '移動梯構造損傷、寬度未達30公分或無防止滑溜／轉動措施。', reg: '職業安全衛生設施規則 §229', kw: '移動梯 單梯 伸縮梯 滑溜 梯子 30公分 沒人扶' },
