@@ -577,7 +577,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
 
   window.createEnterpriseProjectPrompt = async function () {
-    const db = getDb();
+    const db = getDb(); if (ent.creatingProject || ent.busy) return;
     if (!db || !ent.user) return showToast('請先登入企業專案帳號', 'error');
     const name = (byId('entNewProjName')?.value || '').trim();
     if (!name) return showToast('請輸入工程專案名稱', 'error');
@@ -585,7 +585,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const client = (byId('entNewProjClient')?.value || '').trim() || '業主單位';
     const contractor = (byId('entNewProjContractor')?.value || '').trim() || '主要承攬商';
     const inviteCode = 'TBM-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-    const ts = nowStr();
+    const ts = nowStr(); ent.creatingProject = true; ent.busy = true;
     try {
       const ref = await db.collection('projects').add({
         code, name, client, contractors: [contractor], status: 'active',
@@ -598,8 +598,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       ent.selectedProjectId = ref.id;
       ent.activeSubTab = 'archive';
       await window.refreshEnterpriseProjects();
-      showToast(`已建立專案「${name}」！`, 'success');
-    } catch (e) { showToast('建立失敗：' + (e.message || e), 'error'); }
+      showToast(`已建立專案「${name}」！`, 'success'); const inp = byId('entNewProjName'); if (inp) inp.value = '';
+    } catch (e) { showToast('建立失敗：' + (e.message || e), 'error'); } finally { ent.creatingProject = false; ent.busy = false; renderEnterpriseWorkspace(); }
   };
 
   window.joinEnterpriseProjectByCode = async function (raw) {
@@ -1373,7 +1373,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const opts = ent.projects.map((x) => `<option value="${escapeHtml(x.id)}" ${p && x.id === p.id ? 'selected' : ''}>${x.status === 'archived' ? '[已封存] ' : ''}${escapeHtml(x.code)} ｜ ${escapeHtml(x.name)}</option>`).join('');
     let body = '';
     if (!p) {
-      body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">建立第一個工程專案（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
+      body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">建立第一個工程專案（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" ${ent.busy ? 'disabled' : ''} class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs disabled:opacity-60">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
     } else if (ent.activeSubTab === 'archive') {
       const list = ent.records.filter((r) => ent.archiveFilter === 'all' || r.status === ent.archiveFilter);
       const nowD = new Date(), z2 = (n) => String(n).padStart(2, '0');
@@ -1499,7 +1499,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       </div>`;
     } else if (ent.activeSubTab === 'team') {
       const mHtml = (p.members || []).map((m) => `<div class="bg-white rounded-xl border ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? 'border-teal-400' : 'border-slate-200'} px-3 py-2 flex items-center justify-between"><div><div class="text-xs font-bold">${escapeHtml(m.name)} ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[0.65rem]">負責人</span>' : ''}</div><div class="text-[0.72rem] text-slate-500">${escapeHtml(m.title || '成員')} ・ ${escapeHtml(m.email)}</div></div></div>`).join('');
-      body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="space-y-2"><div class="text-xs font-extrabold">工程小組成員（${(p.members || []).length} 人）</div>${mHtml}</div><div class="space-y-3"><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="text-xs font-extrabold">邀請碼：${escapeHtml(p.inviteCode)}</div><button type="button" onclick="copyEnterpriseInviteLink()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">複製邀請連結（貼到 LINE）</button></div><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="flex gap-2"><input id="entJoinCodeInput" placeholder="邀請碼" class="flex-1 h-9 px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="px-3 bg-teal-600 text-white font-bold rounded-lg text-xs">加入</button></div><input id="entNewProjName" placeholder="或輸入新專案名稱" class="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" class="w-full bg-slate-100 font-bold py-2 rounded-lg text-xs">＋ 建立新專案</button></div></div></div>`;
+      body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="space-y-2"><div class="text-xs font-extrabold">工程小組成員（${(p.members || []).length} 人）</div>${mHtml}</div><div class="space-y-3"><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="text-xs font-extrabold">邀請碼：${escapeHtml(p.inviteCode)}</div><button type="button" onclick="copyEnterpriseInviteLink()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">複製邀請連結（貼到 LINE）</button></div><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="flex gap-2"><input id="entJoinCodeInput" placeholder="邀請碼" class="flex-1 h-9 px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="px-3 bg-teal-600 text-white font-bold rounded-lg text-xs">加入</button></div><input id="entNewProjName" placeholder="或輸入新專案名稱" class="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" ${ent.busy ? 'disabled' : ''} class="w-full bg-slate-100 font-bold py-2 rounded-lg text-xs disabled:opacity-60">＋ 建立新專案</button></div></div></div>`;
     } else if (ent.activeSubTab === 'handover') {
       const pmAdmin = normalizedEmails(p.adminEmails).includes(roleEmail(p.pmEmail));
       const choices = pmAdmin
