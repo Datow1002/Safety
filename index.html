@@ -1072,6 +1072,10 @@ img,video{
   --tw-border-opacity:1;
   border-color:rgb(45 212 191 / var(--tw-border-opacity, 1));
 }
+.border-teal-600{
+  --tw-border-opacity:1;
+  border-color:rgb(13 148 136 / var(--tw-border-opacity, 1));
+}
 .border-teal-700{
   --tw-border-opacity:1;
   border-color:rgb(15 118 110 / var(--tw-border-opacity, 1));
@@ -1245,6 +1249,10 @@ img,video{
 .bg-teal-100{
   --tw-bg-opacity:1;
   background-color:rgb(204 251 241 / var(--tw-bg-opacity, 1));
+}
+.bg-teal-50{
+  --tw-bg-opacity:1;
+  background-color:rgb(240 253 250 / var(--tw-bg-opacity, 1));
 }
 .bg-teal-50\/80{
   background-color:rgb(240 253 250 / 0.8);
@@ -10893,6 +10901,7 @@ function openGuestQrModal() {
     return showToast(issue.detail, 'error');
   }
   byId('allowGuestRosterPickToggle').checked = !!m.shareRoster;
+  renderGuestRosterContractorFilters();
   byId('guestQrModal').classList.remove('hidden');
   byId('guestQrModal').classList.add('flex');
   publishBrief();
@@ -10937,7 +10946,67 @@ async function publishBrief() {
     unavailable('無法產生 QR Code，請改用現場連簽。');
   }
 }
+function getAvailableRosterContractors() {
+  const m = window.currentMeeting || {};
+  const list = (window.workerRoster || [])
+    .map((w) => String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商')
+    .filter(Boolean);
+  return Array.from(new Set(list));
+}
+function renderGuestRosterContractorFilters() {
+  const wrap = byId('guestRosterContractorsWrap');
+  const box = byId('guestRosterContractorsList');
+  const toggle = byId('allowGuestRosterPickToggle');
+  if (!wrap || !box || !toggle) return;
+  if (!toggle.checked) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  const m = window.currentMeeting || {};
+  const contractors = getAvailableRosterContractors();
+  wrap.classList.remove('hidden');
+  if (!contractors.length) {
+    box.innerHTML = '<span class="text-[0.72rem] text-slate-400">目前名冊尚無人員資料</span>';
+    return;
+  }
+  if (!Array.isArray(m.shareRosterContractors)) {
+    const curC = String(m.contractor || '').trim();
+    m.shareRosterContractors = curC && contractors.includes(curC) ? [curC] : contractors.slice();
+  }
+  const selectedSet = new Set(m.shareRosterContractors);
+  box.innerHTML = contractors
+    .map((name) => {
+      const checked = selectedSet.has(name);
+      const count = (window.workerRoster || []).filter(
+        (w) => (String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商') === name
+      ).length;
+      const safeAttr = typeof eventArg === 'function' ? eventArg(name) : String(name).replace(/'/g, "\\'");
+      return `<label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[0.72rem] font-semibold cursor-pointer transition ${
+        checked ? 'bg-teal-50 border-teal-600 text-teal-900' : 'bg-white border-slate-200 text-slate-600'
+      }"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGuestRosterContractor('${safeAttr}', this.checked)" class="rounded border-slate-300 text-teal-700 w-3.5 h-3.5"><span>${escapeHtml(name)}</span><span class="text-[0.68rem] opacity-70">(${count})</span></label>`;
+    })
+    .join('');
+}
+function toggleGuestRosterContractor(name, checked) {
+  const m = window.currentMeeting;
+  if (!m) return;
+  const contractors = getAvailableRosterContractors();
+  const next = new Set(Array.isArray(m.shareRosterContractors) ? m.shareRosterContractors : contractors);
+  if (checked) next.add(name);
+  else next.delete(name);
+  m.shareRosterContractors = Array.from(next);
+  renderGuestRosterContractorFilters();
+  publishBrief();
+}
+function setAllGuestRosterContractors(selectAll) {
+  const m = window.currentMeeting;
+  if (!m) return;
+  m.shareRosterContractors = selectAll ? getAvailableRosterContractors() : [];
+  renderGuestRosterContractorFilters();
+  publishBrief();
+}
 function onToggleAllowGuestRosterPick() {
+  renderGuestRosterContractorFilters();
   publishBrief();
 }
 function getAllowGuestRosterPick() {
@@ -11460,10 +11529,10 @@ function renderGuestSelfProfiles() {
       const safeRole = eventArg(p.role || '施工人員');
       return `
             <div class="inline-flex items-center rounded-lg border text-xs overflow-hidden transition ${
-active
-? 'bg-slate-900 border-slate-900 text-white'
-: 'bg-white border-amber-300 text-slate-800 hover:border-slate-500'
-}">
+              active
+                ? 'bg-slate-900 border-slate-900 text-white'
+                : 'bg-white border-amber-300 text-slate-800 hover:border-slate-500'
+            }">
                 <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','local')" class="px-2.5 py-1.5 font-bold flex items-center gap-1">
                     <span>${escapeHtml(p.name)}</span>
                     ${p.contractor ? `<span class="text-[0.7rem] opacity-70 font-medium">${escapeHtml(p.contractor)}</span>` : ''}
@@ -11520,17 +11589,17 @@ function renderGuestRosterPicker() {
     tabsEl.classList.remove('hidden');
     tabsEl.innerHTML = `
             <button type="button" onclick="setGuestRosterContractorFilter('__ALL__')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-bold transition ${
-guestActiveContractorFilter === '__ALL__'
-? 'bg-slate-900 text-white'
-: 'bg-white border border-slate-200 text-slate-600'
-}">全部 (${guestRemoteRoster.length})</button>
+              guestActiveContractorFilter === '__ALL__'
+                ? 'bg-slate-900 text-white'
+                : 'bg-white border border-slate-200 text-slate-600'
+            }">全部 (${guestRemoteRoster.length})</button>
             ${groupNames
               .map((g) => {
                 const safeG = eventArg(g);
                 const active = guestActiveContractorFilter === g;
                 return `<button type="button" onclick="setGuestRosterContractorFilter('${safeG}')" class="px-2.5 py-1 rounded-full text-[0.72rem] font-semibold transition ${
-active ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600'
-}">${escapeHtml(g)} (${groups.get(g).length})</button>`;
+                  active ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white border border-slate-200 text-slate-600'
+                }">${escapeHtml(g)} (${groups.get(g).length})</button>`;
               })
               .join('')}
         `;
