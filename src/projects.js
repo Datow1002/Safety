@@ -782,7 +782,7 @@
     } else if (ent.activeSubTab === 'inspections') {
       const f = ent.inspectionFilter || 'all';
       const inspList = (ent.inspections || []).filter((x) => f === 'all' || (f === 'open' ? x.status !== 'closed' : x.status === 'closed'));
-      const presetBtns = INSPECTION_PRESETS.map((it, idx) => `<button type="button" onclick="applyInspectionPreset(${idx})" class="px-2 py-1 rounded-lg text-[0.7rem] font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200">${escapeHtml(it.label)}</button>`).join('');
+      const presetBtns = INSPECTION_PRESETS.map((it, idx) => it.top ? `<button type="button" onclick="applyInspectionPreset(${idx})" class="px-2 py-1 rounded-lg text-[0.7rem] font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200">${escapeHtml(it.label)}</button>` : '').join('');
       const d0 = new Date(), z0 = (n) => String(n).padStart(2, '0');
       const defDue = `${d0.getFullYear()}-${z0(d0.getMonth() + 1)}-${z0(d0.getDate())}`;
       const formCard = arch
@@ -793,8 +793,9 @@
               <span class="text-[0.68rem] text-slate-500">拍照自動壓縮</span>
             </div>
             <div class="flex flex-wrap gap-1.5">${presetBtns}</div>
-            <textarea id="entInspDesc" rows="2" placeholder="輸入缺失內容，或點上方常見缺失快速帶入..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg"></textarea>
-            <input id="entInspReg" placeholder="違反職安法規條文（例：營造安全衛生設施標準 §19）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg">
+            <textarea id="entInspDesc" rows="2" oninput="updateInspectionRegSuggestions()" placeholder="輸入缺失內容，或點上方常見缺失快速帶入..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg"></textarea>
+            <input id="entInspReg" oninput="updateInspectionRegSuggestions()" placeholder="違反職安法規條文（例：營造安全衛生設施標準 §19）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg">
+            <div id="entInspRegSuggest" class="flex flex-wrap items-center gap-1.5 empty:hidden"></div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <input id="entInspContractor" value="${escapeHtml(p.contractor || '')}" placeholder="責任承攬商" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
               <input id="entInspLocation" placeholder="稽查位置／樓層" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
@@ -858,12 +859,32 @@
     window.renderAccountPlanBadges();
   }
   const INSPECTION_PRESETS = [
-    { label: '未繫安全帶', desc: '高處作業人員未確實佩帶安全帶或未確實掛鉤於安全母索。', reg: '營造安全衛生設施標準 §19' },
-    { label: '開口無護欄', desc: '樓板開口、施工邊緣未設置護欄、防護蓋或安全網。', reg: '營造安全衛生設施標準 §21' },
-    { label: '施工架缺失', desc: '施工架護欄、中欄杆、交叉拉桿或踢腳板缺損。', reg: '營造安全衛生設施標準 §41、§59' },
-    { label: '未戴防護具', desc: '進入作業區人員未依規定佩戴安全帽或必要個人防護具。', reg: '職業安全衛生設施規則 §281' },
-    { label: '臨時用電風險', desc: '臨時用電線材破損、未架高或未裝設漏電斷路器。', reg: '職業安全衛生設施規則 §243' },
-    { label: '動火無滅火器', desc: '動火／焊接作業周邊未配置滅火器或未隔離易燃物。', reg: '職業安全衛生設施規則 §171' },
+    { top: true, label: '未繫安全帶', desc: '高處作業人員未確實佩帶安全帶或未確實掛鉤於安全母索。', reg: '營造安全衛生設施標準 §19', kw: '高處 安全帶 母索 墜落 屋頂 鋼梁 掛鉤' },
+    { top: true, label: '開口無護欄', desc: '高度二公尺以上開口部分、邊緣未設置護欄、護蓋或安全網。', reg: '營造安全衛生設施標準 §19、§20', kw: '開口 護欄 護蓋 安全網 邊緣 樓板 腳趾板 墜落' },
+    { top: true, label: '施工架缺失', desc: '高度二公尺以上施工架工作臺寬度不足、踏板未舖滿或未綁結固定。', reg: '營造安全衛生設施標準 §48', kw: '施工架 鷹架 踏板 工作台 護欄 固定 縫隙' },
+    { top: true, label: '未戴防護具', desc: '進入作業區人員未依規定佩戴安全帽或必要個人防護具。', reg: '職業安全衛生設施規則 §281', kw: '安全帽 防護具 護目鏡 耳塞 手套 防塵口罩' },
+    { top: true, label: '臨時用電風險', desc: '臨時用電設備未設置高敏感度高速型漏電斷路器或電線破損。', reg: '職業安全衛生設施規則 §243', kw: '用電 漏電 斷路器 感電 電線 配電盤 臨時' },
+    { top: true, label: '動火無滅火器', desc: '動火／焊接作業周邊未配置滅火器或未隔離易燃物。', reg: '職業安全衛生設施規則 §171', kw: '動火 焊接 電焊 切割 滅火器 防火 易燃' },
+    { label: '施工架用合梯', desc: '於施工架上使用梯子、合梯或踏凳從事作業。', reg: '營造安全衛生設施標準 §47', kw: '施工架 鷹架 合梯 梯子 踏凳' },
+    { label: '合梯規定不符', desc: '合梯角度超過75度、未以金屬硬質繫材扣牢或站立於頂板作業。', reg: '職業安全衛生設施規則 §230', kw: '合梯 A字梯 頂板 繫材 梯腳 防滑 75度' },
+    { label: '移動梯規定不符', desc: '移動梯構造損傷、寬度未達30公分或無防止滑溜／轉動措施。', reg: '職業安全衛生設施規則 §229', kw: '移動梯 單梯 伸縮梯 滑溜 梯子 30公分 沒人扶' },
+    { label: '未設工作臺', desc: '高度二公尺以上作業勞工有墜落之虞，未架設施工架或設置工作臺。', reg: '職業安全衛生設施規則 §225', kw: '2公尺 二公尺 高處 工作台 高空車 墜落' },
+    { label: '缺圍籬警示', desc: '工作場所周圍未設置適當圍籬、警示帶或警告標示。', reg: '營造安全衛生設施標準 §8', kw: '圍籬 警示 警告 標示 警示帶 非工作人員' },
+    { label: '物料堆放過高', desc: '磚瓦鋼筋管料堆放超過1.8公尺，或距離開口不足2公尺。', reg: '營造安全衛生設施標準 §35', kw: '物料 堆放 鋼筋 管料 1.8 開口 倒塌' },
+    { label: '移動電線壓損', desc: '移動電線未架高或絕緣被破壞、遭梯腳／機具壓踩有感電之虞。', reg: '職業安全衛生設施規則 §246', kw: '電線 延長線 壓線 絕緣 破損 拖地 感電' },
+    { label: '設備未接地', desc: '電氣設備非帶電金屬部分未施行接地。', reg: '職業安全衛生設施規則 §239-1', kw: '接地 電氣 金屬 漏電 感電' },
+    { label: '未斷電檢修', desc: '電氣設備或線路修繕調整有感電之虞，未先停止送電。', reg: '職業安全衛生設施規則 §276', kw: '活線 斷電 送電 停電 檢修 上鎖 感電' },
+    { label: '高壓鋼瓶未固定', desc: '氧氣／乙炔等高壓氣體容器使用時未加固定或標示不明。', reg: '職業安全衛生設施規則 §106', kw: '氧氣 乙炔 鋼瓶 高壓氣體 固定 倒塌 氣瓶' },
+    { label: '氧乙炔導管缺失', desc: '氧乙炔熔接裝置導管破損、未設防回火／背壓防護設施。', reg: '職業安全衛生設施規則 §203', kw: '氧乙炔 導管 回火 熔接 壓力表 管線' },
+    { label: '吊掛物下方進入', desc: '起重機具運轉時吊掛物通過人員上方或人員進入吊掛物下方。', reg: '職業安全衛生設施規則 §92', kw: '吊掛 吊車 起重 下方 禁止進入 飛落' },
+    { label: '吊掛缺指揮人員', desc: '吊掛作業未設置指揮人員或未依荷重形狀選用適當吊具。', reg: '起重升降機具安全規則 §63', kw: '吊掛 指揮 手勢 吊具 起重機 吊帶' },
+    { label: '鋼索損傷變形', desc: '吊掛鋼索一撚間素線截斷逾10%、直徑減少逾7%、變形或扭結。', reg: '起重升降機具安全規則 §68', kw: '鋼索 斷絲 扭結 變形 腐蝕 吊索' },
+    { label: '迴轉體缺護罩', desc: '砂輪機、圓鋸機等高速迴轉機械未裝設護罩或護蓋。', reg: '職業安全衛生設施規則 §63', kw: '砂輪機 圓鋸 切割 護罩 護蓋 迴轉 捲夾' },
+    { label: '缺氧未測濃度', desc: '局限空間作業前未測定氧氣及危害物質濃度，或作業中未連續測定。', reg: '職業安全衛生設施規則 §29-4', kw: '局限空間 缺氧 氣體 濃度 測定 地下室 人孔' },
+    { label: '局限未通風換氣', desc: '局限空間未設置適當通風換氣設備或未連續有效運轉。', reg: '職業安全衛生設施規則 §29-5', kw: '局限空間 通風 換氣 抽風 送風 缺氧 中毒' },
+    { label: '鄰路缺交管設施', desc: '使用或鄰接道路作業未設置交通管制器具、警示標誌或交管人員。', reg: '職業安全衛生設施規則 §21-1', kw: '道路 交管 交通錐 連桿 義交 警示燈 路面' },
+    { label: '危險機械無合格證', desc: '危險性機械或設備未經檢查合格即擅自使用。', reg: '職業安全衛生法 §16', kw: '合格證 起重機 吊車 檢查 危險機械' },
+    { label: '操作員無資格證', desc: '危險性機械／設備未僱用合格訓練或技能檢定人員操作。', reg: '職業安全衛生法 §24', kw: '證照 執照 操作員 資格 吊車 堆高機' },
   ];
 
   function compressInspectionPhoto(file) {
@@ -894,13 +915,35 @@
     renderEnterpriseWorkspace();
   };
 
-  window.applyInspectionPreset = function (idx) {
+  window.applyInspectionPreset = function (idx, keepDesc = false) {
     const item = INSPECTION_PRESETS[idx];
     if (!item) return;
     const dEl = byId('entInspDesc'), rEl = byId('entInspReg');
-    if (dEl) dEl.value = item.desc;
+    if (dEl && (!keepDesc || !dEl.value.trim())) dEl.value = item.desc;
     if (rEl) rEl.value = item.reg;
     showToast(`已帶入法規：${item.reg}`, 'info');
+  };
+
+  window.updateInspectionRegSuggestions = function () {
+    const box = byId('entInspRegSuggest');
+    if (!box) return;
+    const raw = `${byId('entInspDesc')?.value || ''} ${byId('entInspReg')?.value || ''}`.trim().toLowerCase();
+    if (!raw) { box.innerHTML = ''; return; }
+    const tokens = raw.split(/[\s、，。；,./]+/).filter((t) => t.length >= 1);
+    const scored = INSPECTION_PRESETS.map((it, idx) => {
+      const hay = `${it.label} ${it.desc} ${it.reg} ${it.kw || ''}`.toLowerCase();
+      let score = 0;
+      if (hay.includes(raw)) score += 6;
+      tokens.forEach((tk) => { if (hay.includes(tk)) score += tk.length >= 2 ? 3 : 1; });
+      return { it, idx, score };
+    }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 4);
+    if (!scored.length) {
+      box.innerHTML = '<span class="text-[0.68rem] text-slate-400">未找到完全符合的內建法規，可直接手動輸入條號。</span>';
+      return;
+    }
+    box.innerHTML = `<span class="text-[0.68rem] text-slate-500 mr-1">建議法規：</span>` + scored.map(({ it, idx }) =>
+      `<button type="button" onclick="applyInspectionPreset(${idx}, true)" class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200">${escapeHtml(it.label)}・${escapeHtml(it.reg)}</button>`
+    ).join('');
   };
 
   window.onInspectionPhotoSelected = async function (input) {
