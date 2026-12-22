@@ -458,6 +458,7 @@ async function syncDatabaseToCloud(silent = true) {
   const payload = {
     savedMeetings: window.savedMeetings,
     workerRoster: window.workerRoster,
+    deletedWorkerKeys: typeof loadDeletedWorkerKeys === 'function' ? loadDeletedWorkerKeys() : (window.deletedWorkerKeys || []),
     brandProfile: window.brandProfile || DEFAULT_BRAND_PROFILE,
     updatedAt: Date.now(),
   };
@@ -758,12 +759,22 @@ function mergeCloudDatabaseIntoLocal(cloudData) {
     }
     window.savedMeetings = deduped;
  }
+  const localDel = typeof loadDeletedWorkerKeys === 'function' ? loadDeletedWorkerKeys() : (Array.isArray(window.deletedWorkerKeys) ? window.deletedWorkerKeys : []);
+  const cloudDel = Array.isArray(cloudData.deletedWorkerKeys) ? cloudData.deletedWorkerKeys : [];
+  const deletedSet = new Set([...localDel, ...cloudDel]);
+  if (cloudDel.length && typeof saveDeletedWorkerKeys === 'function') {
+    saveDeletedWorkerKeys([...deletedSet]);
+  }
+  if (deletedSet.size && Array.isArray(window.workerRoster)) {
+    window.workerRoster = window.workerRoster.filter((w) => !deletedSet.has(workerKey(w)));
+  }
   if (Array.isArray(cloudData.workerRoster)) {
     const existing = new Set(window.workerRoster.map(workerKey));
     cloudData.workerRoster.forEach((w) => {
-      if (w?.name && !existing.has(workerKey(w))) {
+      const wk = w?.name ? workerKey(w) : '';
+      if (wk && !deletedSet.has(wk) && !existing.has(wk)) {
         window.workerRoster.push(w);
-        existing.add(workerKey(w));
+        existing.add(wk);
       }
     });
   }
