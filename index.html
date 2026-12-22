@@ -11249,6 +11249,11 @@ function acceptIncomingGuestSignature(sig, silent = false) {
   });
   if (byId('autoSaveWorkerToRoster').checked && !window.workerRoster.some((w) => workerKey(w) === workerKey(person))) {
     window.workerRoster.push(person);
+    if (typeof loadDeletedWorkerKeys === 'function' && typeof saveDeletedWorkerKeys === 'function') {
+      const dk = workerKey(person);
+      const del = loadDeletedWorkerKeys();
+      if (del.includes(dk)) saveDeletedWorkerKeys(del.filter((k) => k !== dk));
+    }
   }
   if (!silent) {
     renderRosterChips();
