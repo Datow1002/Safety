@@ -823,9 +823,6 @@ img,video{
 .flex-wrap{
   flex-wrap:wrap;
 }
-.flex-nowrap{
-  flex-wrap:nowrap;
-}
 .items-start{
   align-items:flex-start;
 }
@@ -1394,9 +1391,6 @@ img,video{
 .py-8{
   padding-top:2rem;
   padding-bottom:2rem;
-}
-.pb-1{
-  padding-bottom:0.25rem;
 }
 .pb-12{
   padding-bottom:3rem;
@@ -2142,10 +2136,6 @@ img,video{
     display:block;
   }
 
-  .lg\:grid{
-    display:grid;
-  }
-
   .lg\:hidden{
     display:none;
   }
@@ -2168,14 +2158,6 @@ img,video{
 
   .lg\:grid-cols-7{
     grid-template-columns:repeat(7, minmax(0, 1fr));
-  }
-
-  .lg\:overflow-visible{
-    overflow:visible;
-  }
-
-  .lg\:pb-0{
-    padding-bottom:0px;
   }
 
   .lg\:pb-10{
@@ -4433,7 +4415,7 @@ body.kb-open #hostMobileBottomNav{
                             </button>
                         </div>
 
-                        <div class="flex flex-nowrap items-stretch gap-2 overflow-x-auto pb-1 lg:grid lg:grid-cols-7 lg:overflow-visible lg:pb-0">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5">
                                 <button type="button" id="btnSubmitProjectArchive" onclick="submitCurrentMeetingToProjectArchive()" class="shrink-0 whitespace-nowrap bg-teal-600 hover:bg-teal-700 text-white font-bold py-2.5 px-3 rounded-xl text-xs shadow-sm transition flex items-center justify-center gap-1.5">
                                         <i class="fa-solid fa-building-shield text-teal-100 text-sm"></i>
                                     <span>送交檔案室</span>
