@@ -58,7 +58,7 @@ function computeMeetingIntegrityCode(m) {
     hz: m?.hazards || [],
     ms: m?.measures || [],
     pp: m?.ppe || [],
-    sg: (m?.signatures || []).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.img || '').length]),
+    sg: (m?.signatures || []).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
   });
   const hex = sha256HexSync(payload).slice(0, 12).toUpperCase();
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
@@ -66,7 +66,13 @@ function computeMeetingIntegrityCode(m) {
 
 function buildReportIntegrityFooterHtml(m) {
   const code = computeMeetingIntegrityCode(m);
-  return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5px; color:#64748b; margin-top:3px; padding:0 2px; font-family:monospace;"><span>電子紀錄檢核碼 (SHA-256)：${code}</span><span>SafeSite TBM</span></div>`;
+  const sigs = Array.isArray(m?.signatures) ? m.signatures : [];
+  const qrCnt = sigs.filter((s) => /^gsig_/.test(String(s?.id || ''))).length;
+const localCnt = sigs.length - qrCnt;
+const srcText = sigs.length ? `簽署來源：本機 ${localCnt}／掃碼 ${qrCnt}` : '紙本空白簽到表';
+const now = new Date(), z = (n) => String(n).padStart(2, '0');
+const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
+return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5px; color:#64748b; margin-top:3px; padding:0 2px; font-family:monospace;"><span>檢核碼 (SHA-256)：${code} ｜ ${srcText}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div>`;
 }
 
 // ISO-45001 compact single-page A4 report layout with automatic density scaling, auto-enlarged single-page photos, and multi-page signature overflow.
@@ -686,3 +692,21 @@ async function downloadReportPng() {
     showToast('圖片產生失敗。' + e.message, 'error');
   }
 }
+async function downloadBlankPaperSheetPdf() {
+  const orig = window.currentMeeting;
+  if (!orig) return;
+  showToast('正在產生空白紙本簽到表…', 'info');
+  try {
+    const project = (orig.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
+    const filename = `${formatDisplayDocNo(orig.docNo)}_${project}_空白簽到表.pdf`;
+    window.currentMeeting = { ...orig, signatures: [] };
+    const blob = await generateSinglePagePdfBlob();
+    triggerBlobDownload(blob, filename);
+    showToast('已產生空白紙本簽到表 PDF！', 'success');
+  } catch (e) {
+    showToast('產生失敗，請稍後再試：' + (e.message || e), 'error');
+  } finally {
+    window.currentMeeting = orig;
+  }
+}
+window.downloadBlankPaperSheetPdf = downloadBlankPaperSheetPdf;
