@@ -32,6 +32,10 @@ function fitA4PreviewToScreen() {
 }
 
 async function exportAndUploadPdfToDrive() {
+  if (typeof window.isFreePlanActive === 'function' && window.isFreePlanActive()) {
+    showToast('免費版不包含 Google 雲端硬碟歸檔，請升級專業版 Pro 或企業版。', 'warning');
+    return;
+  }
   if (!meetingAudit(window.currentMeeting).ready) {
     showToast('尚缺資料，請先補齊。草稿可下載 PDF 或列印。', 'error');
     return;
