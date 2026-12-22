@@ -511,6 +511,7 @@
       if (createNew && typeof createDefaultMeeting === 'function') {
         window.currentMeeting = createDefaultMeeting(true);
       }
+      window.currentMeeting.enterpriseProjectId = p.id;
       window.currentMeeting.projectName = p.name || window.currentMeeting.projectName;
       window.currentMeeting.isDefaultUnmodified = false;
       if (p.contractors?.[0]) window.currentMeeting.contractor = p.contractors[0];
@@ -519,6 +520,13 @@
       showToast(createNew ? `已開新單並套用專案「${p.name}」` : `已套用專案「${p.name}」`, 'success');
       if (typeof switchTab === 'function') switchTab(1);
     };
+    if (window.currentMeeting.enterpriseProjectId && window.currentMeeting.enterpriseProjectId !== p.id) {
+      askEnterpriseConfirm('切換工程專案', '另開空白新單，避免將原專案缺失帶到其他工程？', async () => {
+        if (getProj()?.id !== p.id || !await persistAllStateImmediately(false)) return;
+        doApply(true);
+      });
+      return;
+    }
     const sigCount = (window.currentMeeting.signatures || []).length;
     if (sigCount > 0) {
       askEnterpriseConfirm(
@@ -598,6 +606,7 @@
     if (!ent.user || !p) { showToast('請先至「專案紀錄」登入並選擇專案', 'info'); if (typeof switchTab === 'function') switchTab(4); return; }
     if (isArchived(p)) return showToast('此專案已結案封存，無法送交新紀錄；如需補件請由負責人重新啟用專案。', 'error');
     if (!m?.docNo) return showToast('目前沒有可送交的會議紀錄', 'error');
+    if (m.enterpriseProjectId && m.enterpriseProjectId !== p.id) return showToast('會議來自其他專案，請先切回原專案。','warning');
     try {
         const recRef = db.collection('projects').doc(p.id).collection('records').doc(m.docNo);
       const snap = JSON.parse(JSON.stringify(m));
@@ -966,7 +975,285 @@
     });
   };
 
+  // Carry only planning fields into a newly numbered meeting.
+  function previousDay(today) {
+    const d = new Date(today + 'T12:00:00Z');
+    d.setUTCDate(d.getUTCDate() - 1);
+    return d.toISOString().slice(0,10);
+  }
+  function yesterdaySources(rows, today) {
+    const date = previousDay(today);
+    return rows.filter(m => m?.date === date && m.docNo)
+      .sort((a,b) => String(b.time || '').localeCompare(String(a.time || '')));
+  }
+  function openFindings(items) {
+    return items.filter(i => i.status !== 'closed').sort((a,b) =>
+      Number(b.severity === 'critical') - Number(a.severity === 'critical') ||
+      (a.dueDate || '9999').localeCompare(b.dueDate || '9999'));
+  }
+  function newWorkDay(src, p, findings) {
+    const m = createDefaultMeeting(false);
+    if (src) {
+      for (const field of ['projectName','location','contractor','host','workSummary']) m[field] = src[field] || '';
+      m.customSummary = !!src.customSummary;
+      for (const field of ['selectedPresets','hazards','measures','ppe']) {
+        m[field] = (src[field] || []).filter(value => typeof value === 'string' && !value.startsWith('【稽查追蹤】'));
+      }
+      m.previousDocNo = src.docNo;
+    }
+    if (p) {
+      m.projectName = p.name;
+      m.enterpriseProjectId = p.id;
+      if (!src) m.contractor = p.contractors?.[0] || m.contractor;
+      m.inspectionIds = [];
+      for (const item of openFindings(findings)) {
+        const place = [item.location,item.contractor].filter(Boolean).join('／');
+        const label = item.severity === 'critical' ? '重大停工' : '待改善';
+        const hazard = `【稽查追蹤】${label} · ${place} ${item.description || '請核對稽查單'}${item.dueDate ? '（期限 ' + item.dueDate + '）' : ''}`;
+        const measure = item.severity === 'critical'
+          ? '【稽查追蹤】相關作業維持停工，完成改善並經複查合格後才可復工。'
+          : '【稽查追蹤】確認責任廠商、隔離危險區域並逐項核對改善結果，補充現場防範措施。';
+        m.inspectionIds.push(item.id);
+        if (!m.hazards.includes(hazard)) m.hazards.push(hazard);
+        if (!m.measures.includes(measure)) m.measures.push(measure);
+      }
+    }
+    return m;
+  }
+  const dayLabel = m => [m.time,m.projectName,m.contractor,m.workSummary,m.docNo].filter(Boolean).join(' · ');
+  function dailyStartPanel(p, rows, inspections) {
+    const today = getTodayLocalIso();
+    const items = yesterdaySources(rows, today);
+    const issues = openFindings(inspections);
+    if (!items.length && !issues.length) return '';
+    const scope = p ? 'project' : 'local';
+    const critical = issues.some(i => i.severity === 'critical');
+    return `<div class="rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs space-y-2">
+      ${items.length ? `<label class="block font-bold text-teal-900">${p ? '專案' : '本機'}昨日作業 · ${previousDay(today)}
+        <select id="daySource-${scope}" class="mt-1 block w-full min-w-0 rounded-lg border border-teal-200 bg-white h-10 px-2">
+        ${items.map(m=>`<option value="${escapeHtml(m.docNo)}">${escapeHtml(dayLabel(m))}</option>`).join('')}
+        ${p ? '<option value="">僅帶入專案及待改善缺失</option>' : ''}</select></label>` : ''}
+      ${issues.length ? `<details ${critical?'open':''}><summary class="cursor-pointer font-bold text-rose-800">待改善 ${issues.length} 件${critical?' · 含重大停工，複查合格前不得復工':''}</summary>
+        ${issues.map(i=>`<p class="mt-1 break-words">${i.severity==='critical'?'【重大】':''}${escapeHtml([i.location,i.contractor,i.description,i.dueDate].filter(Boolean).join(' · '))}</p>`).join('')}
+        <button type="button" class="underline py-2" onclick="setEnterpriseSubTab('inspections')">查看稽查與改善照片</button></details>` : ''}
+      <button type="button" class="rounded-lg bg-teal-700 text-white px-3 py-2 font-bold" onclick="startWorkDay('${scope}')">${items.length?'延續昨日作業':'帶入待改善缺失'}，開今日新單</button>
+      ${!p && ent.user && window.isEnterprisePlanActive() ? '<p>本機單不含雲端稽查。請至專案紀錄的檔案室連動缺失。</p>':''}
+    </div>`;
+  }
+  window.renderYesterdayShortcut = function () {
+    const box = byId('yesterdayShortcut');
+    if (!box) return;
+    const local = (window.savedMeetings || []).filter(m=>!m.enterpriseProjectId);
+    const html = dailyStartPanel(null,local,[]);
+    const p = getProj();
+    const linked = p && ent.user && window.isEnterprisePlanActive() && !isArchived(p) &&
+      (!window.currentMeeting?.enterpriseProjectId || window.currentMeeting.enterpriseProjectId===p.id);
+    const pending = linked ? openFindings(ent.inspections) : [];
+    const yesterday = previousDay(getTodayLocalIso());
+    const hasPrevious = linked && ent.records.some(r => getEnterpriseMeetingData(r).date===yesterday);
+    const button = pending.length || hasPrevious ? `<button type="button" class="w-full text-left rounded-lg p-2 text-xs font-bold ${pending.length?'bg-amber-50 text-amber-900':'bg-teal-50 text-teal-900'}" onclick="openProjectWorkDay()">
+      ${escapeHtml(p.name)} · ${hasPrevious?'延續昨日作業 ':''}${pending.length?'待改善 '+pending.length+' 件 ':''}${pending.some(i=>i.severity==='critical')?'含重大停工 ':''}› 查看專案</button>` : '';
+    box.hidden = !html && !button;
+    box.innerHTML = button + html;
+  };
+  window.openProjectWorkDay = function () {
+    window.setEnterpriseSubTab('archive');
+    switchTab(4);
+    byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
+  };
+  let openingDay = false;
+  window.startWorkDay = async function (scope) {
+    if (openingDay) return;
+    const linked = scope === 'project', p = linked ? getProj() : null;
+    const uid = ent.user?.uid, today = getTodayLocalIso(), current = window.currentMeeting;
+    const id = byId('daySource-' + scope)?.value || '';
+    if (linked && (!p || !uid || !window.isEnterprisePlanActive() || isArchived(p))) return;
+    openingDay = true;
+    try {
+      let src, issues = [];
+      if (linked) {
+        const ref = getDb().collection('projects').doc(p.id);
+        const [project, open, record] = await Promise.all([
+          ref.get({source:'server'}), ref.collection('inspections').where('status','==','open').get({source:'server'}),
+          id ? ref.collection('records').doc(id).get({source:'server'}) : null
+        ]);
+        if (!project.exists || isArchived(project.data()) || project.data().name !== p.name)
+          throw Error('專案狀態已變更，請重新整理');
+        if (id) src = getEnterpriseMeetingData(record.data());
+        issues = openFindings(open.docs.map(d=>({...d.data(),id:d.id})));
+      } else {
+        src = (window.savedMeetings || []).find(m=>m.docNo === id && !m.enterpriseProjectId);
+      }
+      if ((id || !linked) && (!src || src.docNo !== id || src.date !== previousDay(today)))
+        throw Error('昨日紀錄已變更，請重新整理');
+      const same = () => window.currentMeeting === current && today === getTodayLocalIso() &&
+        (!linked || (ent.user?.uid === uid && ent.selectedProjectId === p.id));
+      if (!same()) return;
+      const critical = issues.filter(i=>i.severity==='critical').length;
+      const prompt = [src ? dayLabel(src) : p.name, linked ? `同步待改善缺失 ${issues.length} 件，重大停工 ${critical} 件。` : '本機延續，不含雲端稽查。',
+        critical?'相關作業須維持停工，待複查合格。':'',
+        '原單保留。請重新確認作業、天氣、現場防護、勤前檢點並重新簽名。確定開新單？'].filter(Boolean).join('\n');
+      if (!confirm(prompt)) return;
+      if (current && !current.isDefaultUnmodified && !await persistAllStateImmediately(false)) throw Error('原單儲存失敗，已取消開單');
+      if (!same()) return;
+      window.currentMeeting = newWorkDay(src, p, issues);
+      syncFormFromCurrentMeeting();
+      switchTab(1);
+      if (!await persistAllStateImmediately(false)) return showToast('新單尚未存妥，請勿關閉頁面。','error');
+      showToast(`已開新單，帶入 ${issues.length} 件缺失，請重新檢點。`, 'success');
+    } catch(e) { showToast('開單未完成。' + e.message, 'error'); }
+    finally { openingDay = false; }
+  };
+
+  function monthBounds(month) {
+    if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)) throw Error('請選擇有效月份');
+    const [year, n] = month.split('-').map(Number);
+    return {start:month+'-01',end:new Date(Date.UTC(year,n,1)).toISOString().slice(0,10)};
+  }
+  function monthReport(month, records, logs, inspections) {
+    const {start,end} = monthBounds(month);
+    const days = new Map();
+    function row(date) {
+      if (!days.has(date)) days.set(date,{date,state:'無日誌',meetings:0,visits:0,workers:null,opened:0,closed:0,work:'',notes:''});
+      return days.get(date);
+    }
+    const inMonth = date => date >= start && date < end;
+    for (const record of records) {
+      if (!inMonth(record.date)) continue;
+      const day = row(record.date);
+      day.meetings++;
+      const sigs = getEnterpriseMeetingData(record).signatures;
+      const count = Number(record.signersCount);
+      day.visits += (Array.isArray(sigs) && sigs.filter(Boolean).length) || (Number.isSafeInteger(count) && count>0 ? count : 0);
+    }
+    let missing=0, logged=0, active=0, stopped=0;
+    for (const log of logs) {
+      if (!inMonth(log.date)) continue;
+      const day = row(log.date);
+      day.state = log.workState || '狀態未記錄';
+      day.work = log.workItems || '';
+      day.notes = log.notes || '';
+      logged++;
+      if (['正常施工','部分施工'].includes(day.state)) active++;
+      if (['業主停工','天候停工'].includes(day.state)) stopped++;
+      const workers = log.summary?.actualWorkers;
+      if (Number.isSafeInteger(workers) && workers>=0) day.workers=workers;
+      else missing++;
+    }
+    let pending=0, critical=0, unknown=0;
+    for (const i of inspections) {
+      const created = String(i.createdAt || '').slice(0,10);
+      const closed = i.status==='closed' ? String(i.closedAt || '').slice(0,10) : '';
+      if (!created || created>=end) continue;
+      if (inMonth(created)) row(created).opened++;
+      if (i.status==='closed' && !closed) { unknown++; continue; }
+      if (inMonth(closed)) row(closed).closed++;
+      if (!closed || closed>=end) { pending++; if(i.severity==='critical') critical++; }
+    }
+    const rows = [...days.values()].sort((a,b)=>a.date.localeCompare(b.date));
+    const sum = k => rows.reduce((total,r)=>total+(r[k] ?? 0),0);
+    const stats = [['日誌天數',logged],['施工天數',active],['停工天數',stopped],['會議場次',sum('meetings')],
+      ['簽到人次',sum('visits')],['已確認出工人日',logged>missing?sum('workers'):'—'],['人數未填日誌',missing],['新增缺失',sum('opened')],
+      ['複查結案',sum('closed')],['期末待改含前期',pending],['其中重大',critical],['結案日期不明',unknown]];
+    return {month,rows,stats,hasData:!!(rows.length || pending || unknown)};
+  }
+  const monthHead = ['日期','施工狀態','會議','簽到人次','實際出工','新增缺失','複查結案'];
+  const monthCells = d => [d.date,d.state,d.meetings,d.visits,d.workers ?? '—',d.opened,d.closed];
+  function monthCsv(name, report) {
+    const escape = value => {
+      let s=String(value ?? '');
+      if (/^\s*[=+@-]/.test(s)) s="'"+s;
+      return '"' + s.replaceAll('"','""') + '"';
+    };
+    const lines=[['專案',name],['月份',report.month],...report.stats,[],
+      [...monthHead,'工項','備註'],...report.rows.map(d=>[...monthCells(d),d.work,d.notes])];
+    return new Blob(['\uFEFF'+lines.map(line=>line.map(escape).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  }
+  function monthPdf(name, report) {
+    const sheet=document.createElement('canvas');
+    sheet.width=1588; sheet.height=2246;
+    const ctx=sheet.getContext('2d');
+    ctx.scale(2,2);
+    const fill=(color,x,y,w,h)=>{ctx.fillStyle=color;ctx.fillRect(x,y,w,h);};
+    const label=(text,x,y,width,size=13,color='#153049',bold=false)=>{
+      ctx.fillStyle=color;
+      ctx.font=(bold?'bold ':'')+size+'px "Noto Sans TC","Microsoft JhengHei",sans-serif';
+      ctx.fillText(String(text),x,y,width);
+    };
+    fill('#fff',0,0,794,1123);fill('#153049',0,0,794,98);
+    label('工安簽 TBM    /    施工與職安月報',36,37,520,21,'#fff',true);
+    label(report.month,646,37,115,21,'#ffd577',true);
+    label(name,36,75,720,17,'#fff');
+    report.stats.forEach(([key,value],i)=>{
+      const x=36+(i%4)*181,y=114+Math.floor(i/4)*37;
+      fill('#eff7f6',x,y,177,33);
+      label(key,x+7,y+22,112,12);
+      label(value,x+123,y+23,49,16,'#00685f',true);
+    });
+    const xs=[44,171,310,390,490,590,682,757];
+    function printRow(cells,y,head=false) {
+      cells.forEach((v,i)=>label(v,xs[i],y,xs[i+1]-8,12,head?'#fff':'#153049',head));
+    }
+    fill('#10655f',36,236,721,27); printRow(monthHead,255,true);
+    report.rows.forEach((r,i)=>{
+      if (i%2===0) fill('#f2f6f9',36,264+i*24,721,24);
+      printRow(monthCells(r),281+i*24);
+    });
+    label('僅列有紀錄日期。— 表示未確認或無日誌。施工及停工天數依日誌狀態計算，待料與未排工另列。',36,1037,721,12);
+    label('期末待改含前期未結案，當月以產出時為準。缺少結案日期者另計。簽到人次可能重複。',36,1061,721,12);
+    label('產出時間  '+nowStr(),36,1091,410,12,'#516577');
+    label('專案負責人 ____________________',523,1091,230,13);
+    const pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+    pdf.addImage(sheet.toDataURL('image/jpeg',.94),'JPEG',0,0,210,297);
+    return pdf.output('blob');
+  }
+  // Read from the server, independently of the archive's display page limit.
+  async function monthPages(query, pick) {
+    const rows=[];
+    let cursor;
+    do {
+      const snap=await (cursor ? query.startAfter(cursor) : query).limit(40).get({source:'server'});
+      if (snap.metadata?.fromCache || snap.metadata?.hasPendingWrites) throw Error('請等候同步完成');
+      for (const d of snap.docs) rows.push(pick(d.data()));
+      cursor=snap.docs.length===40 ? snap.docs[39] : null;
+    } while (cursor);
+    return rows;
+  }
+  let exportingMonth=false;
+  window.exportWorkMonth = async function (format) {
+    const p=getProj(), db=getDb(), uid=ent.user?.uid, month=byId('entReportMonth')?.value;
+    if (exportingMonth || !uid || !db || !p || !window.isEnterprisePlanActive()) return;
+    exportingMonth=true;
+    try {
+      const {start,end}=monthBounds(month);
+      if (month>getTodayLocalIso().slice(0,7)) throw Error('請選擇本月或過去月份');
+      const ref=db.collection('projects').doc(p.id);
+      const byDate=key=>ref.collection(key).where('date','>=',start).where('date','<',end).orderBy('date');
+      showToast('正在彙整雲端會議、日誌與巡檢…','info');
+      const [records,logs,inspections]=await Promise.all([
+        monthPages(byDate('records'),r=>({date:r.date,signersCount:getEnterpriseMeetingData(r).signatures?.filter(Boolean).length || r.signersCount})),
+        monthPages(byDate('dailyLogs'),({date,workState,workItems,notes,summary})=>({date,workState,workItems,notes,summary:{actualWorkers:summary?.actualWorkers}})),
+        monthPages(ref.collection('inspections').where('createdAt','<',end).orderBy('createdAt'),
+          ({createdAt,closedAt,status,severity})=>({createdAt,closedAt,status,severity}))
+      ]);
+      if (uid!==ent.user?.uid || p.id!==ent.selectedProjectId) return;
+      const report=monthReport(month,records,logs,inspections);
+      if (!report.hasData) throw Error('本月沒有紀錄或前期待改缺失');
+      const file=format==='csv' ? monthCsv(p.name,report) : monthPdf(p.name,report);
+      triggerBlobDownload(file,`${p.code||'TBM'}_${month}_施工與職安月報.${format}`);
+      showToast('月報已產生。' + report.stats.slice(3,7).map(([k,v])=>k+' '+v).join('、'),'success');
+    } catch(e) { showToast('未匯出月報。'+e.message,'error'); }
+    finally { exportingMonth=false; }
+  };
+
+  function projectDayPanel(p) {
+    if (!p || isArchived(p) || ent.loadingDetails || ent.detailErrors?.some(k=>['records','inspections'].includes(k))) return '';
+    const partial = ent.partialDetails?.some(k=>['records','inspections'].includes(k));
+    if (partial) return '<button type="button" class="text-xs font-bold text-teal-800 underline" onclick="loadAllProjectDetails()">載入完整紀錄以延續昨日作業與查看待改缺失</button>';
+    return dailyStartPanel(p,ent.records.map(getEnterpriseMeetingData),ent.inspections);
+  }
   function renderEnterpriseWorkspace() {
+    window.renderYesterdayShortcut();
     const mount = byId('enterpriseProjectsMount');
     if (!mount) return;
     if (!ent.user) {
@@ -1005,7 +1292,7 @@
       const kpiHtml = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2"><div class="rounded-xl border px-3 py-2 ${ent.detailErrors?.includes('records') ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">今日紀錄</div><div class="text-sm font-black tabular-nums">${todayRecordLabel(todayCnt)}</div></div><div class="rounded-xl border px-3 py-2 ${pend > 0 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">待覆核</div><div class="text-sm font-black tabular-nums">${pend} 筆</div></div><div class="rounded-xl border bg-white border-slate-200 text-emerald-700 px-3 py-2"><div class="text-[0.68rem] text-slate-500">已核備歸檔</div><div class="text-sm font-black tabular-nums">${approvedCnt} 筆</div></div><div class="rounded-xl border px-3 py-2 ${missingPhotoCnt > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">缺現場照片</div><div class="text-sm font-black tabular-nums">${missingPhotoCnt} 筆</div></div></div>`;
       const archBanner = arch ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"><div><i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i><strong>此專案已結案封存</strong>（${escapeHtml(p.archivedAt || '')}），歷史紀錄保留唯讀，無法再送交新單據。</div>${isPm ? '<button type="button" onclick="setEnterpriseSubTab(\'settings\')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[0.72rem]">前往專案設定</button>' : ''}</div>` : '';
       const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
-      body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}${kpiHtml}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出完整備份</button><button type="button" onclick="exportEnterpriseRecordsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出 CSV 總表</button></div></div><div class="space-y-2">${rows}</div></div>`;
+      body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}${kpiHtml}${projectDayPanel(p)}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出完整備份</button><button type="button" onclick="exportEnterpriseRecordsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出 CSV 總表</button></div></div><div class="space-y-2">${rows}</div></div>`;
     } else if (ent.activeSubTab === 'inspections') {
       const f = ent.inspectionFilter || 'all';
       const inspList = (ent.inspections || []).filter((x) => f === 'all' || (f === 'open' ? x.status !== 'closed' : x.status === 'closed'));
@@ -1103,6 +1390,14 @@
             </div>
           </div>
           ${phHtml ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">${phHtml}</div>` : ''}
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+          <div class="flex flex-wrap gap-2 items-center text-xs font-bold">
+            <label>施工與職安月報 <input type="month" id="entReportMonth" max="${getTodayLocalIso().slice(0,7)}" value="${escapeHtml(dateStr.slice(0,7))}" class="p-2 rounded-lg border border-slate-300"></label>
+            <button type="button" class="bg-teal-700 text-white rounded-lg px-3 py-2" onclick="exportWorkMonth('pdf')">A4 月報 PDF</button>
+            <button type="button" class="border border-teal-700 text-teal-800 rounded-lg px-3 py-2" onclick="exportWorkMonth('csv')">明細 CSV</button>
+          </div>
+          <p class="text-xs text-slate-600">按月自動彙整雲端已送交會議、已歸檔日誌及巡檢，未儲存草稿不計入。</p>
         </div>
         <div class="space-y-2"><div class="text-xs font-bold text-slate-700">已歸檔日誌</div>${savedRows}</div>
       </div>`;

@@ -11,6 +11,7 @@ function syncFormFromCurrentMeeting() {
     byId('signReadback').open = false;
   }
   lastDoc = m.docNo;
+  window.renderYesterdayShortcut?.();
   renderProgress();
   showSaveStatus(m.isDefaultUnmodified ? '本機草稿' : '已載入紀錄');
   document.getElementById('docNoBadge').textContent = formatDisplayDocNo(m.docNo);
@@ -221,6 +222,7 @@ function cloneMeetingAsToday(sourceDocNo = null) {
   window.currentMeeting = {
     docNo: `TBM-${dateStr.replace(/-/g, '')}-${pin}`,
     pin: pin,
+    ...(src.enterpriseProjectId ? {enterpriseProjectId:src.enterpriseProjectId} : {}),
     projectName: src.projectName || '',
     location: src.location || '',
     date: dateStr,

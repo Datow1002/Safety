@@ -325,3 +325,106 @@ test('enterprise workspace renders stop days, conflict choices, deletion and res
   e.projects=[];c.renderEnterpriseWorkspace();
   assert.match(mount.innerHTML,/restoreEnterpriseCopy/);
 });
+
+function workflow() {
+  const c=projects();
+  Object.assign(c,{crypto:require('node:crypto').webcrypto,Blob,savedMeetings:[],DEFAULT_BRAND_PROFILE:{},
+    isArchived:p=>p?.status==='archived',escapeHtml:x=>String(x??''),syncFormFromCurrentMeeting:noop,
+    switchTab:noop,persistAllStateImmediately:async()=>true});
+  vm.runInNewContext(section('meeting','function generateMeetingKey','function validMeeting')+
+    section('app','function getLocalDateString','function escapeHtml')+
+    section('projects','function previousDay','function renderEnterpriseWorkspace'),c);
+  return c;
+}
+test('previous-day picker handles year rollover, leap day and multiple meetings',()=>{
+  const c=workflow();
+  assert.equal(c.previousDay('2027-01-01'),'2026-12-31');
+  assert.equal(c.previousDay('2024-03-01'),'2024-02-29');
+  const day={date:'2026-12-31',docNo:'1',time:'08:00'};
+  const opts=c.yesterdaySources([day,{...day,time:'13:00',docNo:'2'},{...day,date:'2027-01-01'}],'2027-01-01');
+  assert.deepEqual(opts.map(m=>m.docNo),['2','1']);
+});
+test('new work day starts with blank safety confirmations and no old signatures or QR session',()=>{
+  const c=workflow();
+  const src={docNo:'old',weather:'晴',location:'3F',workSummary:'管線吊裝',signatures:[{name:'林'}],
+    hazards:['吊裝','【稽查追蹤】舊缺失'],measures:['圍設','【稽查追蹤】舊措施'],ppe:['安全帽'],preChecks:['A'],
+    notApplicable:['B'],photos:['old'],relayKey:'old',notes:'昨日備註',pin:'old'};
+  const next=c.newWorkDay(src,{id:'a',name:'甲'},[{status:'closed',description:'結案'},
+    {id:'i',status:'open',description:'開口',severity:'critical',location:'高架區'}]);
+  assert.notEqual(next.docNo,src.docNo); assert.notEqual(next.pin,src.pin);
+  assert.equal(next.weather,'');assert.equal(next.notes,'');assert.equal(next.relayKey,undefined);
+  for(const k of ['signatures','photos','notApplicable','preChecks'])assert.equal(next[k].length,0);
+  assert.equal(next.hazards.length,2);assert.match(next.hazards[1],/重大停工.*高架區.*開口/);
+  assert.match(next.measures[1],/複查合格/);
+  assert.equal(src.signatures.length,1);
+  assert.equal(next.enterpriseProjectId,'a');
+});
+test('start day checks server and does not replace the working meeting on save error or project switch',async()=>{
+  const c=workflow(), original={docNo:'current'};
+  c.currentMeeting=original;
+  c.ent.user.uid='u';
+  const ref={collection:()=>ref,doc:()=>ref,where:()=>ref,get:async()=>({exists:true,data:()=>({name:'工程'}),docs:[]})};
+  c.getProj=()=>({id:'a',name:'工程'});c.getDb=()=>ref;
+  c.persistAllStateImmediately=async()=>false;
+  await c.startWorkDay('project');
+  assert.equal(c.currentMeeting,original);
+  c.persistAllStateImmediately=async()=>{c.ent.selectedProjectId='b';return true};
+  await c.startWorkDay('project');
+  assert.equal(c.currentMeeting,original);
+  c.ent.selectedProjectId='a';c.persistAllStateImmediately=async()=>true;
+  await c.startWorkDay('project');
+  assert.notEqual(c.currentMeeting,original);
+  assert.equal(c.currentMeeting.enterpriseProjectId,'a');
+});
+test('monthly totals separate visits, confirmed worker days, missing counts and cross-month inspections',async()=>{
+  const c=workflow(),date='2026-12-01';
+  const report=c.monthReport('2026-12',
+    [{date,payload:{signatures:[{},{}]}},{date,signersCount:4},{date:'2027-01-01',signersCount:9}],
+    [{date,workState:'正常施工',summary:{actualWorkers:3},notes:'=A1'},
+      {date:'2026-12-02',workState:'業主停工',summary:{actualWorkers:0}},{date:'2026-12-03'}],
+    [{createdAt:'2026-10-05',status:'closed',closedAt:'2026-12-01 11:00'},
+      {createdAt:'2026-11-04',status:'open',severity:'critical'},
+      {createdAt:'2026-12-31 18:00',status:'closed',closedAt:'2027-01-02'},
+      {createdAt:'2027-01-01',status:'open'},{createdAt:'2026-11-01',status:'closed'}]);
+  assert.deepEqual(Object.fromEntries(report.stats),{'日誌天數':3,'施工天數':1,'停工天數':1,'會議場次':2,
+    '簽到人次':6,'已確認出工人日':3,'人數未填日誌':1,'新增缺失':1,'複查結案':1,'期末待改含前期':2,'其中重大':1,'結案日期不明':1});
+  assert.equal(report.rows.length,4);
+  const csv=await c.monthCsv('甲,乙',report).text();
+  assert.match(csv,/"甲,乙"/);assert.match(csv,/'=A1/);assert.match(csv,/業主停工/);
+  assert.throws(()=>c.monthBounds('2026-13'));
+});
+test('monthly data reads all 81 records and rejects incomplete cached pages',async()=>{
+  const c=workflow();
+  const docs=Array.from({length:81},(_,i)=>({i,data:()=>i}));
+  let start=0;
+  const q={startAfter:d=>{start=d.i+1;return q},limit:n=>({get:async()=>({docs:docs.slice(start,start+n)})})};
+  assert.equal((await c.monthPages(q,i=>i)).length,81);
+  await assert.rejects(c.monthPages({limit:()=>({get:async()=>({metadata:{fromCache:true}})})},noop),/同步/);
+});
+test('31 activity dates fit on one A4 canvas without hitting the footer',()=>{
+  const c=workflow(), labels=[];
+  c.nowStr=()=>'';c.document={createElement:()=>({getContext:()=>({scale:noop,fillRect:noop,
+    fillText:(s,x,y)=>labels.push([String(s),y])}),toDataURL:()=>''})};
+  c.jspdf={jsPDF:class{addImage(img,fmt,x,y,w,h){assert.deepEqual([w,h],[210,297])}output(){return 'pdf'}}};
+  const logs=Array.from({length:31},(_,i)=>({date:'2026-12-'+String(i+1).padStart(2,'0')}));
+  assert.equal(c.monthPdf('測試',c.monthReport('2026-12',[],logs,[])),'pdf');
+  assert.ok(labels.some(([text,y])=>text==='2026-12-31'&&y<1020));
+});
+test('enterprise dashboard highlights unresolved critical items and provides both monthly downloads',()=>{
+  const mount={},box={}, c={addEventListener:noop,escapeHtml:v=>String(v??''),imageSource:x=>x,
+    byId:id=>({enterpriseProjectsMount:mount,yesterdayShortcut:box})[id],localStorage:{getItem:()=>null}};
+  c.window=c;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
+  const e=c.enterpriseState;
+  Object.assign(e,{user:{uid:'u',email:'pm'},projects:[{id:'p',name:'工地',adminEmails:['pm']}],selectedProjectId:'p',
+    inspections:[{id:'i',status:'open',severity:'critical',description:'開口未防護'}]});
+  c.renderEnterpriseWorkspace();
+  assert.match(box.innerHTML,/重大停工/);
+  assert.match(mount.innerHTML,/開口未防護/);
+  e.inspections[0].status='closed';e.activeSubTab='dailylog';
+  c.renderEnterpriseWorkspace();
+  assert.equal(box.hidden,true);
+  assert.match(mount.innerHTML,/exportWorkMonth\('pdf'\)/);
+  assert.match(mount.innerHTML,/exportWorkMonth\('csv'\)/);
+});
