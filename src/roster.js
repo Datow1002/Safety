@@ -234,11 +234,28 @@ function renderFullscreenRosterStrip() {
       .join('');
 }
 
+const DELETED_ROSTER_KEY = 'tbm_deleted_worker_keys_v1';
+function loadDeletedWorkerKeys() {
+  if (Array.isArray(window.deletedWorkerKeys)) return window.deletedWorkerKeys;
+  try {
+    const arr = JSON.parse(localStorage.getItem(DELETED_ROSTER_KEY) || '[]');
+    window.deletedWorkerKeys = Array.isArray(arr) ? arr : [];
+  } catch { window.deletedWorkerKeys = []; }
+  return window.deletedWorkerKeys;
+}
+function saveDeletedWorkerKeys(keys) {
+  window.deletedWorkerKeys = [...new Set(keys)].slice(-500);
+  try { localStorage.setItem(DELETED_ROSTER_KEY, JSON.stringify(window.deletedWorkerKeys)); } catch {}
+}
+
 function deleteWorkerFromRoster(idx) {
   const w = window.workerRoster[idx];
   if (!w) return;
   if (window.editingRosterIdx === idx) cancelEditRosterWorker();
   else if (window.editingRosterIdx > idx) window.editingRosterIdx--;
+  const delKeys = loadDeletedWorkerKeys();
+  const dk = workerKey(w);
+  if (!delKeys.includes(dk)) saveDeletedWorkerKeys([...delKeys, dk]);
   window.workerRoster.splice(idx, 1);
   renderRosterChips();
   renderRosterModalList();
@@ -335,6 +352,9 @@ function addWorkerToRosterFromModal() {
     persistAllStateImmediately(true);
     showToast(`已更新人員資料：${name}`, 'success');
   } else {
+    const dk = workerKey({ name, contractor });
+    const delKeys = loadDeletedWorkerKeys();
+    if (delKeys.includes(dk)) saveDeletedWorkerKeys(delKeys.filter((k) => k !== dk));
     window.workerRoster.push({ name, contractor, role });
     document.getElementById('newRosterName').value = '';
     updateRosterContractorSuggestions();
