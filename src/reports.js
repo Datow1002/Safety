@@ -58,6 +58,12 @@ function computeMeetingIntegrityCode(m) {
     hz: m?.hazards || [],
     ms: m?.measures || [],
     pp: m?.ppe || [],
+    ct: m?.controls || [],
+    pc: m?.preChecks || [],
+    na: m?.notApplicable || [],
+    ws: m?.workSummary || '',
+    wt: m?.weather || '',
+    nt: m?.notes || '',
     sg: (m?.signatures || []).filter(Boolean).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
   });
   const hex = sha256HexSync(payload).slice(0, 12).toUpperCase();
