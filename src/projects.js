@@ -130,6 +130,23 @@
       el.title = meta.desc;
       el.onclick = () => window.showCurrentPlanInfo();
     });
+    const isFree = window.isFreePlanActive();
+    const isEnt = window.isEnterprisePlanActive();
+    const btnEnt = byId('btnSubmitProjectArchive');
+    const btnDrive = byId('btnUploadDrivePdf');
+    const quickLogin = byId('exportQuickLoginBtn');
+    const cloudDesc = byId('exportCloudStatusDesc');
+    if (btnEnt) btnEnt.classList.toggle('hidden', !isEnt);
+    if (btnDrive) btnDrive.classList.toggle('hidden', isFree);
+    if (quickLogin && isFree) quickLogin.classList.add('hidden');
+    if (cloudDesc && isFree) {
+      cloudDesc.textContent = '免費版僅提供本機匯出與分享（含浮水印）；升級 Pro／企業版解鎖雲端歸檔與檔案室。';
+    }
+    const grid = btnDrive?.parentElement;
+    if (grid) {
+      grid.classList.remove('lg:grid-cols-5', 'lg:grid-cols-6', 'lg:grid-cols-7');
+      grid.classList.add(isEnt ? 'lg:grid-cols-7' : isFree ? 'lg:grid-cols-5' : 'lg:grid-cols-6');
+    }
   };
   let fbReadyPromise = null;
   try { ent.selectedProjectId = localStorage.getItem(ACTIVE_KEY) || ''; } catch (_) {}
