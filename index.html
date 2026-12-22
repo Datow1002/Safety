@@ -539,6 +539,9 @@ img,video{
 .ml-1\.5{
   margin-left:0.375rem;
 }
+.ml-auto{
+  margin-left:auto;
+}
 .mr-1{
   margin-right:0.25rem;
 }
@@ -634,6 +637,12 @@ img,video{
 }
 .h-full{
   height:100%;
+}
+.max-h-40{
+  max-height:10rem;
+}
+.max-h-48{
+  max-height:12rem;
 }
 .max-h-52{
   max-height:13rem;
@@ -864,6 +873,12 @@ img,video{
 }
 .gap-5{
   gap:1.25rem;
+}
+.gap-x-3{
+  column-gap:0.75rem;
+}
+.gap-y-0\.5{
+  row-gap:0.125rem;
 }
 .space-y-1 > :not([hidden]) ~ :not([hidden]){
   --tw-space-y-reverse:0;
@@ -1638,6 +1653,10 @@ img,video{
 .text-rose-800{
   --tw-text-opacity:1;
   color:rgb(159 18 57 / var(--tw-text-opacity, 1));
+}
+.text-rose-900{
+  --tw-text-opacity:1;
+  color:rgb(136 19 55 / var(--tw-text-opacity, 1));
 }
 .text-sky-800{
   --tw-text-opacity:1;
@@ -12932,7 +12951,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
     user: null, projects: [],
     selectedProjectId: '', activeSubTab: 'archive', archiveFilter: 'all',
-    records: [], handoverLogs: [], pendingJoinCode: '',
+    records: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', pendingJoinCode: '',
   });
   
   
@@ -13269,7 +13288,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   async function loadDetails() {
     const db = getDb(), p = getProj();
-    if (!db || !p) { ent.records = []; ent.handoverLogs = []; return; }
+    if (!db || !p) { ent.records = []; ent.handoverLogs = []; ent.inspections = []; return; }
     try {
       const [rS, lS] = await Promise.all([
         db.collection('projects').doc(p.id).collection('records').orderBy('submittedAt', 'desc').limit(50).get(),
@@ -13278,6 +13297,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       ent.records = rS.docs.map((d) => ({ id: d.id, ...d.data() }));
       ent.handoverLogs = lS.docs.map((d) => ({ id: d.id, ...d.data() }));
     } catch (e) { console.warn(e); }
+    try {
+      const iS = await db.collection('projects').doc(p.id).collection('inspections').orderBy('createdAtMs', 'desc').limit(80).get();
+      ent.inspections = iS.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (e) {
+      ent.inspections = [];
+      console.warn('inspections load skipped:', e?.message || e);
+    }
   }
 
   window.refreshEnterpriseProjects = async function () {
@@ -13653,6 +13679,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
     const p = getProj(), isPm = isPmOrAdmin(p), isAdm = isAdmin(p), arch = isArchived(p);
     const pend = ent.records.filter((r) => r.status === 'pending').length;
+    const openInsp = (ent.inspections || []).filter((x) => x.status !== 'closed').length;
     const opts = ent.projects.map((x) => `<option value="${escapeHtml(x.id)}" ${p && x.id === p.id ? 'selected' : ''}>${x.status === 'archived' ? '[已封存] ' : ''}${escapeHtml(x.code)} ｜ ${escapeHtml(x.name)}</option>`).join('');
     let body = '';
     if (!p) {
@@ -13672,6 +13699,64 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const archBanner = arch ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"><div><i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i><strong>此專案已結案封存</strong>（${escapeHtml(p.archivedAt || '')}），歷史紀錄保留唯讀，無法再送交新單據。</div>${isPm ? '<button type="button" onclick="setEnterpriseSubTab(\'settings\')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[0.72rem]">前往專案設定</button>' : ''}</div>` : '';
       const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
       body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}${kpiHtml}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出交接清冊</button><button type="button" onclick="exportEnterpriseRecordsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出 CSV 總表</button></div></div><div class="space-y-2">${rows}</div></div>`;
+    } else if (ent.activeSubTab === 'inspections') {
+      const f = ent.inspectionFilter || 'all';
+      const inspList = (ent.inspections || []).filter((x) => f === 'all' || (f === 'open' ? x.status !== 'closed' : x.status === 'closed'));
+      const presetBtns = INSPECTION_PRESETS.map((it, idx) => `<button type="button" onclick="applyInspectionPreset(${idx})" class="px-2 py-1 rounded-lg text-[0.7rem] font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200">${escapeHtml(it.label)}</button>`).join('');
+      const d0 = new Date(), z0 = (n) => String(n).padStart(2, '0');
+      const defDue = `${d0.getFullYear()}-${z0(d0.getMonth() + 1)}-${z0(d0.getDate())}`;
+      const formCard = arch
+        ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs">此專案已結案封存，無法再新增稽查缺失。</div>`
+        : `<div class="bg-white rounded-xl border border-rose-200 p-4 space-y-2.5">
+<div class="flex items-center justify-between gap-2">
+<h3 class="text-xs font-extrabold text-rose-900 flex items-center gap-1.5"><i class="fa-solid fa-camera text-rose-600"></i><span>新增工安稽查缺失單</span></h3>
+<span class="text-[0.68rem] text-slate-500">拍照自動壓縮</span>
+</div>
+<div class="flex flex-wrap gap-1.5">${presetBtns}</div>
+<textarea id="entInspDesc" rows="2" placeholder="輸入缺失內容，或點上方常見缺失快速帶入..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg"></textarea>
+<input id="entInspReg" placeholder="違反職安法規條文（例：營造安全衛生設施標準 §19）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg">
+<div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+<input id="entInspContractor" value="${escapeHtml(p.contractor || '')}" placeholder="責任承攬商" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
+<input id="entInspLocation" placeholder="稽查位置／樓層" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
+<select id="entInspSeverity" class="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white">
+<option value="normal">一般（限期改善）</option>
+<option value="critical">重大（立即停工）</option>
+<option value="minor">輕微（勸導改善）</option>
+</select>
+</div>
+<div class="flex flex-wrap items-center gap-2">
+<label class="text-[0.72rem] text-slate-600 flex items-center gap-1.5">限期改善日：<input id="entInspDueDate" type="date" value="${defDue}" class="h-8 px-2 text-xs border border-slate-300 rounded-lg"></label>
+<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍攝／上傳缺失照</span><input id="entInspPhotoInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onInspectionPhotoSelected(this)"></label>
+<button type="button" onclick="createInspectionRecord()" ${ent.busy ? 'disabled' : ''} class="ml-auto px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">建立缺失單並歸檔</button>
+</div>
+<div id="entInspPhotoPreview">${ent.inspDraftPhoto ? `<img src="${ent.inspDraftPhoto}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain">` : ''}</div>
+</div>`;
+      const sevBadge = (s) => s === 'critical' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-rose-600 text-white">重大・停工</span>' : s === 'minor' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-slate-100 text-slate-700">輕微</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-amber-100 text-amber-800">一般・限改</span>';
+      const inspRows = inspList.length ? inspList.map((it) => {
+        const closed = it.status === 'closed';
+        const safeId = typeof eventArg === 'function' ? eventArg(it.id) : escapeHtml(it.id);
+        return `<div class="bg-white rounded-xl border ${closed ? 'border-emerald-200' : 'border-rose-200'} p-3.5 space-y-2">
+<div class="flex flex-wrap items-center justify-between gap-2">
+<div class="flex flex-wrap items-center gap-1.5">
+${sevBadge(it.severity)}
+${closed ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-emerald-100 text-emerald-800">已複查結案</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-rose-50 text-rose-700 border border-rose-200">待改善</span>'}
+<span class="text-[0.72rem] text-slate-500">${escapeHtml(it.createdAt || '')}</span>
+</div>
+${!closed && !arch ? `<div class="flex flex-wrap items-center gap-1.5"><label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[0.72rem] font-bold bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"><i class="fa-solid fa-check"></i><span>補改善照並結案</span><input type="file" accept="image/*" capture="environment" class="hidden" onchange="closeInspectionRecord('${safeId}', this)"></label><button type="button" onclick="closeInspectionRecord('${safeId}', null)" class="px-2.5 py-1 rounded-lg text-[0.72rem] font-bold border border-slate-300 text-slate-700">直接結案</button></div>` : ''}
+</div>
+<div class="text-xs font-bold text-slate-900">${escapeHtml(it.description || '')}</div>
+<div class="text-[0.72rem] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
+${it.regulation ? `<span><strong>法規：</strong>${escapeHtml(it.regulation)}</span>` : ''}
+<span><strong>廠商：</strong>${escapeHtml(it.contractor || '-')}</span>
+${it.location ? `<span><strong>位置：</strong>${escapeHtml(it.location)}</span>` : ''}
+${it.dueDate ? `<span><strong>限期：</strong>${escapeHtml(it.dueDate)}</span>` : ''}
+<span><strong>稽查：</strong>${escapeHtml(it.createdBy || '')}</span>
+${closed ? `<span class="text-emerald-700"><strong>結案：</strong>${escapeHtml(it.closedBy || '')}（${escapeHtml(it.closedAt || '')}）</span>` : ''}
+</div>
+${(it.beforePhoto || it.afterPhoto) ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">${it.beforePhoto ? `<div><div class="text-[0.68rem] font-bold text-rose-700 mb-1">改善前</div><img src="${it.beforePhoto}" alt="改善前" class="w-full max-h-48 object-contain rounded-lg border border-slate-200 bg-slate-50"></div>` : ''}${it.afterPhoto ? `<div><div class="text-[0.68rem] font-bold text-emerald-700 mb-1">改善後</div><img src="${it.afterPhoto}" alt="改善後" class="w-full max-h-48 object-contain rounded-lg border border-slate-200 bg-slate-50"></div>` : ''}</div>` : ''}
+</div>`;
+      }).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無工安稽查缺失紀錄。</div>';
+      body = `<div class="p-4 space-y-3 bg-slate-50/50">${formCard}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setInspectionFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${f === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${(ent.inspections || []).length})</button><button type="button" onclick="setInspectionFilter('open')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${f === 'open' ? 'bg-rose-600 text-white' : 'bg-white border border-slate-200'}">待改善 (${openInsp})</button><button type="button" onclick="setInspectionFilter('closed')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${f === 'closed' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已結案 (${(ent.inspections || []).length - openInsp})</button></div><button type="button" onclick="exportEnterpriseInspectionsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出缺失 CSV</button></div><div class="space-y-2">${inspRows}</div></div>`;
     } else if (ent.activeSubTab === 'team') {
       const mHtml = (p.members || []).map((m) => `<div class="bg-white rounded-xl border ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? 'border-teal-400' : 'border-slate-200'} px-3 py-2 flex items-center justify-between"><div><div class="text-xs font-bold">${escapeHtml(m.name)} ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[0.65rem]">負責人</span>' : ''}</div><div class="text-[0.72rem] text-slate-500">${escapeHtml(m.title || '成員')} ・ ${escapeHtml(m.email)}</div></div></div>`).join('');
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="space-y-2"><div class="text-xs font-extrabold">工程小組成員（${(p.members || []).length} 人）</div>${mHtml}</div><div class="space-y-3"><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="text-xs font-extrabold">邀請碼：${escapeHtml(p.inviteCode)}</div><button type="button" onclick="copyEnterpriseInviteLink()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">複製邀請連結（貼到 LINE）</button></div><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="flex gap-2"><input id="entJoinCodeInput" placeholder="邀請碼" class="flex-1 h-9 px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="px-3 bg-teal-600 text-white font-bold rounded-lg text-xs">加入</button></div><input id="entNewProjName" placeholder="或輸入新專案名稱" class="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" class="w-full bg-slate-100 font-bold py-2 rounded-lg text-xs">＋ 建立新專案</button></div></div></div>`;
@@ -13689,22 +13774,195 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限建案初始管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
-    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}） <span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
+    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}） <span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('inspections')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'inspections' ? 'bg-rose-600 text-white' : 'text-slate-600'}">稽查缺失${openInsp ? ` (${openInsp})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
     window.renderAccountPlanBadges();
   }
-  window.exportEnterpriseRecordsCsv = function () {
-    if (!window.isEnterprisePlanActive()) {
-      showToast('此功能為企業版專屬。', 'warning');
-      return;
+  const INSPECTION_PRESETS = [
+    { label: '未繫安全帶', desc: '高處作業人員未確實佩帶安全帶或未確實掛鉤於安全母索。', reg: '營造安全衛生設施標準 §19' },
+    { label: '開口無護欄', desc: '樓板開口、施工邊緣未設置護欄、防護蓋或安全網。', reg: '營造安全衛生設施標準 §21' },
+    { label: '施工架缺失', desc: '施工架護欄、中欄杆、交叉拉桿或踢腳板缺損。', reg: '營造安全衛生設施標準 §41、§59' },
+    { label: '未戴防護具', desc: '進入作業區人員未依規定佩戴安全帽或必要個人防護具。', reg: '職業安全衛生設施規則 §281' },
+    { label: '臨時用電風險', desc: '臨時用電線材破損、未架高或未裝設漏電斷路器。', reg: '職業安全衛生設施規則 §243' },
+    { label: '動火無滅火器', desc: '動火／焊接作業周邊未配置滅火器或未隔離易燃物。', reg: '職業安全衛生設施規則 §171' },
+  ];
+
+  function compressInspectionPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('無法讀取照片'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('無法解析圖片'));
+        img.onload = () => {
+          const maxW = 900;
+          const scale = img.width > maxW ? maxW / img.width : 1;
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.68));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  window.setInspectionFilter = function (f) {
+    ent.inspectionFilter = f || 'all';
+    renderEnterpriseWorkspace();
+  };
+
+  window.applyInspectionPreset = function (idx) {
+    const item = INSPECTION_PRESETS[idx];
+    if (!item) return;
+    const dEl = byId('entInspDesc'), rEl = byId('entInspReg');
+    if (dEl) dEl.value = item.desc;
+    if (rEl) rEl.value = item.reg;
+    showToast(`已帶入法規：${item.reg}`, 'info');
+  };
+
+  window.onInspectionPhotoSelected = async function (input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    try {
+      ent.inspDraftPhoto = await compressInspectionPhoto(file);
+      const pv = byId('entInspPhotoPreview');
+      if (pv) {
+        pv.innerHTML = `<img src="${ent.inspDraftPhoto}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain"><button type="button" onclick="clearInspectionDraftPhoto()" class="mt-1 text-[0.7rem] text-rose-600 underline block">移除照片</button>`;
+      }
+      showToast('照片已壓縮就緒', 'success');
+    } catch (e) {
+      showToast('照片處理失敗：' + (e.message || e), 'error');
     }
+  };
+
+  window.clearInspectionDraftPhoto = function () {
+    ent.inspDraftPhoto = '';
+    const pv = byId('entInspPhotoPreview');
+    if (pv) pv.innerHTML = '';
+    const inp = byId('entInspPhotoInput');
+    if (inp) inp.value = '';
+  };
+
+  window.createInspectionRecord = async function () {
+    if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
+    const db = getDb(), p = getProj();
+    if (!db || !p || !ent.user) return;
+    if (isArchived(p)) { showToast('此專案已封存，無法新增稽查缺失。', 'warning'); return; }
+    const desc = (byId('entInspDesc')?.value || '').trim();
+    const reg = (byId('entInspReg')?.value || '').trim();
+    const contractor = (byId('entInspContractor')?.value || '').trim() || p.contractor || '';
+    const location = (byId('entInspLocation')?.value || '').trim();
+    const severity = byId('entInspSeverity')?.value || 'normal';
+    const dueDate = byId('entInspDueDate')?.value || '';
+    if (!desc) { showToast('請填寫缺失內容或點選上方常見法條。', 'warning'); return; }
+    ent.busy = true;
+    renderEnterpriseWorkspace();
+    try {
+      const data = {
+        status: 'open',
+        severity,
+        contractor,
+        location,
+        description: desc,
+        regulation: reg,
+        dueDate,
+        beforePhoto: ent.inspDraftPhoto || '',
+        afterPhoto: '',
+        createdBy: ent.user.name,
+        createdByEmail: ent.user.email,
+        createdAt: nowStr(),
+        createdAtMs: Date.now(),
+        closedBy: '',
+        closedAt: '',
+      };
+      await db.collection('projects').doc(p.id).collection('inspections').add(data);
+      ent.inspDraftPhoto = '';
+      await loadDetails();
+      showToast('已建立工安稽查缺失單並歸檔！', 'success');
+    } catch (e) {
+      showToast('建立失敗（請確認 Firestore 已發布 inspections 規則）：' + (e.message || e), 'error');
+    } finally {
+      ent.busy = false;
+      renderEnterpriseWorkspace();
+    }
+  };
+
+  window.closeInspectionRecord = async function (inspId, fileInput) {
+    if (!window.isEnterprisePlanActive()) return;
+    const db = getDb(), p = getProj();
+    if (!db || !p || !ent.user || isArchived(p)) return;
+    try {
+      let afterPhoto = '';
+      const file = fileInput?.files?.[0];
+      if (file) {
+        afterPhoto = await compressInspectionPhoto(file);
+      }
+      const patch = {
+        status: 'closed',
+        closedBy: ent.user.name,
+        closedByEmail: ent.user.email,
+        closedAt: nowStr(),
+      };
+      if (afterPhoto) patch.afterPhoto = afterPhoto;
+      await db.collection('projects').doc(p.id).collection('inspections').doc(inspId).update(patch);
+      await loadDetails();
+      showToast(afterPhoto ? '已上傳改善後照片並複查結案！' : '已標記複查結案！', 'success');
+      renderEnterpriseWorkspace();
+    } catch (e) {
+      showToast('結案失敗：' + (e.message || e), 'error');
+    }
+  };
+
+  window.exportEnterpriseInspectionsCsv = function () {
+    if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
     const p = getProj();
-    if (!p || !ent.records.length) {
-      showToast('此專案目前尚無紀錄可匯出。', 'info');
-      return;
-    }
-    const esc = (v) => {
-      const s = String(v ?? '');
-      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    if (!p || !ent.inspections.length) { showToast('目前尚無稽查缺失可匯出。', 'info'); return; }
+    const esc = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const sevMap = { critical: '重大（立即停工）', normal: '一般（限期改善）', minor: '輕微（勸導）' };
+    const header = ['建立時間', '嚴重度', '狀態', '責任承攬商', '位置', '缺失內容', '違反法規條文', '限期改善日', '稽查人員', '結案人員', '結案時間'];
+    const lines = [header.map(esc).join(',')];
+    ent.inspections.forEach((it) => {
+      lines.push([
+        it.createdAt || '',
+        sevMap[it.severity] || '一般',
+        it.status === 'closed' ? '已複查結案' : '待改善',
+        it.contractor || '',
+        it.location || '',
+        it.description || '',
+        it.regulation || '',
+        it.dueDate || '',
+        it.createdBy || '',
+        it.closedBy || '',
+        it.closedAt || '',
+      ].map(esc).join(','));
+    });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const d = new Date(), z = (n) => String(n).padStart(2, '0');
+    const today = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+    const safeName = String(p.name || '專案').replace(/[\/:*?"<>|]/g, '').slice(0, 24);
+const a = document.createElement('a');
+a.href = URL.createObjectURL(blob);
+a.download = `${safeName}_工安稽查缺失清單_${today}.csv`;
+a.click();
+setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+showToast(`已匯出 ${ent.inspections.length} 筆稽查缺失 CSV`, 'success');
+};
+window.exportEnterpriseRecordsCsv = function () {
+if (!window.isEnterprisePlanActive()) {
+showToast('此功能為企業版專屬。', 'warning');
+return;
+}
+const p = getProj();
+if (!p || !ent.records.length) {
+showToast('此專案目前尚無紀錄可匯出。', 'info');
+return;
+}
+const esc = (v) => {
+const s = String(v ?? '');
+return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const header = ['單號', '會議日期', '時間', '工程名稱', '作業地點', '承攬商', '主持人', '危害數', '對策數', '照片數', '實到簽名數', '審核狀態', '送件人', '核備人'];
     const lines = [header.map(esc).join(',')];
@@ -13736,22 +13994,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     const d = new Date(), z = (n) => String(n).padStart(2, '0');
     const today = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
     const safeName = String(p.name || '專案').replace(/[\/:*?"<>|]/g, '').slice(0, 24);
-const a = document.createElement('a');
-a.href = URL.createObjectURL(blob);
-a.download = `${safeName}_工安稽核總表_${today}.csv`;
-a.click();
-setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-showToast(`已匯出 ${ent.records.length} 筆稽核總表 CSV（Excel 可直接開啟）`, 'success');
-};
-window.renderEnterpriseWorkspace = renderEnterpriseWorkspace;
-window.addEventListener('DOMContentLoaded', () => {
-window.renderAccountPlanBadges();
-if (isGuest()) return;
-const j = new URLSearchParams(location.search).get('join');
-if (j) ent.pendingJoinCode = j.trim().toUpperCase();
-renderEnterpriseWorkspace();
-ensureFb();
-});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${safeName}_工安稽核總表_${today}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    showToast(`已匯出 ${ent.records.length} 筆稽核總表 CSV（Excel 可直接開啟）`, 'success');
+  };
+  window.renderEnterpriseWorkspace = renderEnterpriseWorkspace;
+
+  window.addEventListener('DOMContentLoaded', () => {
+    window.renderAccountPlanBadges();
+    if (isGuest()) return;
+    const j = new URLSearchParams(location.search).get('join');
+    if (j) ent.pendingJoinCode = j.trim().toUpperCase();
+    renderEnterpriseWorkspace();
+    ensureFb();
+  });
 })();
 </script>
 <script>
