@@ -77,9 +77,9 @@ return `<div style="display:flex; justify-content:space-between; align-items:cen
 function buildFreePlanWatermarkHtml() {
   if (typeof window.isFreePlanActive !== 'function' || !window.isFreePlanActive()) return '';
   const text = escapeHtml(window.FREE_PLAN_LIMITS?.watermarkText || '工安簽TBM 免費版');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="160"><text x="50%" y="50%" fill="#0f172a" fill-opacity="0.065" font-size="18" font-weight="700" font-family="sans-serif" text-anchor="middle" dominant-baseline="middle" transform="rotate(-24 130 80)">${text}</text></svg>`;
-  const bgUrl = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
-  return `<div style="position:absolute; inset:0; pointer-events:none; z-index:2; background-image:${bgUrl}; background-repeat:repeat; background-position:center;"></div>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="160"><text x="50%" y="50%" fill="#0f172a" fill-opacity="0.11" font-size="18" font-weight="700" font-family="sans-serif" text-anchor="middle" dominant-baseline="middle" transform="rotate(-24 130 80)">${text}</text></svg>`;
+  const bgUrl = `url('data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}')`;
+  return `<div style="position:absolute; top:0; left:0; right:0; bottom:0; pointer-events:none; z-index:20; background-image:${bgUrl}; background-repeat:repeat; background-position:center;"></div>`;
 }
 
 // ISO-45001 compact single-page A4 report layout with automatic density scaling, auto-enlarged single-page photos, and multi-page signature overflow.
@@ -477,6 +477,7 @@ function buildA4HazardContinuationPageHtml(
       </tr>
     </table>
     ${buildReportIntegrityFooterHtml(m)}
+    ${buildFreePlanWatermarkHtml()}
   `;
 }
 
