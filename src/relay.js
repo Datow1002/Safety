@@ -37,6 +37,7 @@ function openGuestQrModal() {
     return showToast(issue.detail, 'error');
   }
   byId('allowGuestRosterPickToggle').checked = !!m.shareRoster;
+  renderGuestRosterContractorFilters();
   byId('guestQrModal').classList.remove('hidden');
   byId('guestQrModal').classList.add('flex');
   publishBrief();
@@ -81,7 +82,67 @@ async function publishBrief() {
     unavailable('無法產生 QR Code，請改用現場連簽。');
   }
 }
+function getAvailableRosterContractors() {
+  const m = window.currentMeeting || {};
+  const list = (window.workerRoster || [])
+    .map((w) => String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商')
+    .filter(Boolean);
+  return Array.from(new Set(list));
+}
+function renderGuestRosterContractorFilters() {
+  const wrap = byId('guestRosterContractorsWrap');
+  const box = byId('guestRosterContractorsList');
+  const toggle = byId('allowGuestRosterPickToggle');
+  if (!wrap || !box || !toggle) return;
+  if (!toggle.checked) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  const m = window.currentMeeting || {};
+  const contractors = getAvailableRosterContractors();
+  wrap.classList.remove('hidden');
+  if (!contractors.length) {
+    box.innerHTML = '<span class="text-[0.72rem] text-slate-400">目前名冊尚無人員資料</span>';
+    return;
+  }
+  if (!Array.isArray(m.shareRosterContractors)) {
+    const curC = String(m.contractor || '').trim();
+    m.shareRosterContractors = curC && contractors.includes(curC) ? [curC] : contractors.slice();
+  }
+  const selectedSet = new Set(m.shareRosterContractors);
+  box.innerHTML = contractors
+    .map((name) => {
+      const checked = selectedSet.has(name);
+      const count = (window.workerRoster || []).filter(
+        (w) => (String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商') === name
+      ).length;
+      const safeAttr = typeof eventArg === 'function' ? eventArg(name) : String(name).replace(/'/g, "\\'");
+      return `<label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[0.72rem] font-semibold cursor-pointer transition ${
+        checked ? 'bg-teal-50 border-teal-600 text-teal-900' : 'bg-white border-slate-200 text-slate-600'
+      }"><input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGuestRosterContractor('${safeAttr}', this.checked)" class="rounded border-slate-300 text-teal-700 w-3.5 h-3.5"><span>${escapeHtml(name)}</span><span class="text-[0.68rem] opacity-70">(${count})</span></label>`;
+    })
+    .join('');
+}
+function toggleGuestRosterContractor(name, checked) {
+  const m = window.currentMeeting;
+  if (!m) return;
+  const contractors = getAvailableRosterContractors();
+  const next = new Set(Array.isArray(m.shareRosterContractors) ? m.shareRosterContractors : contractors);
+  if (checked) next.add(name);
+  else next.delete(name);
+  m.shareRosterContractors = Array.from(next);
+  renderGuestRosterContractorFilters();
+  publishBrief();
+}
+function setAllGuestRosterContractors(selectAll) {
+  const m = window.currentMeeting;
+  if (!m) return;
+  m.shareRosterContractors = selectAll ? getAvailableRosterContractors() : [];
+  renderGuestRosterContractorFilters();
+  publishBrief();
+}
 function onToggleAllowGuestRosterPick() {
+  renderGuestRosterContractorFilters();
   publishBrief();
 }
 function getAllowGuestRosterPick() {
