@@ -101,18 +101,20 @@ async function deleteGuestSigFromRemote(docNo, sigId) {
 function getCurrentMeetingBriefObject() {
   const m = window.currentMeeting || {};
   const allowRoster = getAllowGuestRosterPick();
+  const allowedContractors = Array.isArray(m.shareRosterContractors) ? new Set(m.shareRosterContractors) : null;
   const roster = allowRoster
     ? (window.workerRoster || [])
         .slice(0, 500)
         .map((w) => ({
           name: String(w?.name || '').trim(),
-          contractor: String(w?.contractor || '').trim(),
+          contractor: String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商',
           role: String(w?.role || '施工人員').trim(),
         }))
-        .filter((w) => w.name)
+        .filter((w) => w.name && (!allowedContractors || allowedContractors.has(w.contractor)))
     : [];
+  const allowedNames = new Set(roster.map((w) => w.name));
   const signedNames = allowRoster
-    ? Array.from(new Set((m.signatures || []).map((s) => String(s?.name || '').trim()).filter(Boolean)))
+    ? Array.from(new Set((m.signatures || []).map((s) => String(s?.name || '').trim()).filter((n) => n && (!allowedContractors || allowedNames.has(n)))))
     : [];
   return {
     revision: m.relayRevision || '',
