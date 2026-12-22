@@ -72,7 +72,7 @@ function projects() {
     compressInspectionPhoto:async()=> 'mock photo',console:{warn:noop}};
   ctx.window=ctx;
   vm.runInNewContext(section('projects','const getEnterpriseMeetingData','window.refreshEnterpriseProjects =')+
-    section('projects','function getTodayLocalIso','window.saveDailyLogRecord ='),ctx);
+    section('projects','const workStates =','window.saveDailyLogRecord ='),ctx);
   return ctx;
 }
 test('daily summaries support current and legacy records',()=>{
@@ -137,33 +137,6 @@ test('a delayed project A response cannot overwrite project B',async()=>{
   for(const k of ['records','dailyLogs','inspections','handoverLogs'])assert.equal(c.ent[k][0].id,'b');
 });
 
-test('deletion verifies all collections and stops on error or a late write',async()=>{
-  const c=projects(), p={id:'a',name:'Test',status:'archived',inviteCode:'demo'};
-  vm.runInNewContext(section('projects','async function deleteSubcollectionDocs','window.deleteEnterpriseProject ='),c);
-  c.isAdmin=()=>true; c.isArchived=x=>x?.status==='archived';
-  const keys=['records','handoverLogs','inspections','dailyLogs'];
-  const rows=new Set(keys), deleted=[];
-  let fail=true, late=false;
-  const snapshot={data:()=>p};
-  const ref={get:async()=>snapshot,collection:key=>({firestore:db,limit:n=>({get:async opts=>{
-    assert.equal(opts.source,'server');
-    if(fail && key==='inspections')throw Error('denied');
-    return {empty:!rows.has(key)&&!(n===1&&late),docs:[{ref:key}]};
-  }})})};
-  function db(){}
-  db.collection=name=>({doc:()=>name==='projects'?ref:'invite'});
-  db.batch=()=>({delete:key=>rows.delete(key),commit:async()=>{}});
-  db.runTransaction=fn=>fn({get:async r=>r===ref?snapshot:{exists:true,data:()=>({projectId:'a'})},delete:r=>deleted.push(r)});
-  await assert.rejects(c.removeArchivedProject(db,p),/denied/);
-  assert.equal(deleted.length,0);
-  fail=false;late=true;
-  await assert.rejects(c.removeArchivedProject(db,p),/未清除/);
-  assert.equal(deleted.length,0);
-  late=false;
-  await c.removeArchivedProject(db,p);
-  assert.equal(rows.size,0);
-  assert.deepEqual(deleted,['invite',ref]);
-});
 test('zero, partial and unsynced counts do not imply overdue work',()=>{
   const c=projects();
   assert.equal(c.todayRecordLabel(0),'尚無紀錄');
@@ -175,10 +148,15 @@ test('zero, partial and unsynced counts do not imply overdue work',()=>{
 });
 function logForm() {
   const c=projects();
-  Object.assign(c,{TextEncoder,nowStr:()=>'',isArchived:()=>false,loadDetails:async()=>{},
+  Object.assign(c,{TextEncoder,nowStr:()=>'',isArchived:x=>x?.status==='archived',loadDetails:async()=>{},
     byId:id=>({value:c.fields[id]||''}),fields:{},showToast:msg=>c.message=msg});
   Object.assign(c.ent,{dailyLogs:[],records:[],inspections:[]});
-  c.getDb=()=>({collection:c.getDb,doc:c.getDb,set:async data=>c.saved=data});
+  const runTransaction=fn=>fn({
+    get:async ref=>({data:()=>ref.id==='a'?{status:c.status||'active'}:c.cloud}),
+    set:(ref,data)=>c.saved=data
+  });
+  const db={collection:()=>db,doc:id=>({id,collection:()=>db}),runTransaction};
+  c.getDb=()=>db;
   vm.runInNewContext(section('projects','window.saveDailyLogRecord =','window.downloadDailyLogA4Pdf ='),c);
   return c;
 }
@@ -223,4 +201,127 @@ test('portrait photos shrink until they fit, reject if still over budget',async(
   assert.deepEqual(sizes,[900,800,700]);
   tooLarge=true;
   await assert.rejects(c.compressInspectionPhoto({}),/過大/);
+});
+
+test('two editors cannot silently replace a new or updated day, even after refresh',async()=>{
+  const a=logForm(), b=logForm();
+  for(const c of [a,b]){
+    c.fields.entDailyWorkItems='施工';
+    c.saveDailyLogDraftField('workItems','施工');
+  }
+  a.ent.dailyLogPhotos=[{dataUrl:'photo'}]; a.fields.entActualWorkers='12';
+  await a.saveDailyLogRecord();
+  assert.equal(a.saved.revision,1);
+  b.cloud=a.saved;
+  await b.saveDailyLogRecord();
+  assert.equal(b.saved,undefined);
+  assert.match(b.message,/未覆寫/);
+  assert.equal(b.getDailyLogDraft('a',b.ent.dailyLogDate).workItems,'施工');
+  b.ent.dailyLogs=[a.saved];
+  await b.saveDailyLogRecord();
+  assert.equal(b.saved,undefined);
+  b.resolveDayVersion(true);
+  assert.equal(b.ent.dailyLogPhotos[0].dataUrl,'photo');
+  b.fields.entActualWorkers='12';
+  await b.saveDailyLogRecord();
+  assert.equal(b.saved.revision,2);
+  const c=logForm();
+  c.ent.dailyLogs=[a.saved]; c.cloud=b.saved; c.fields.entDailyWorkItems='修改';
+  await c.saveDailyLogRecord();
+  assert.equal(c.saved,undefined);
+  assert.match(c.message,/未覆寫/);
+});
+test('stop days allow zero workers, require a reason, and respect cloud archive state',async()=>{
+  const c=logForm();
+  c.fields={entActualWorkers:'0',entWorkState:'業主停工'};
+  await c.saveDailyLogRecord();assert.match(c.message,/原因/);
+  c.fields.entDailyNotes='業主通知';c.status='archived';
+  await c.saveDailyLogRecord();assert.equal(c.saved,undefined);
+  c.status='active';await c.saveDailyLogRecord();
+  assert.equal(c.saved.workState,'業主停工');
+  assert.equal(c.saved.summary.actualWorkers,0);
+});
+async function archiveFixture(){
+  const c=projects(), p={id:'a',status:'archived',name:'工地',code:'A',inviteCode:'OLD'};
+  const docs=new Map([['projects/a',p],['inviteCodes/OLD',{projectId:'a'}],
+    ['projects/a/records/r',{payload:{photos:['photo']}}],
+    ['projects/a/handoverLogs/h',{at:'date'}],
+    ['projects/a/dailyLogs/d',{photos:[{dataUrl:'day'}]}],
+    ['projects/a/inspections/i',{beforePhoto:'before',afterPhoto:'after'}]]);
+  const snapshot=path=>({id:path.split('/').pop(),exists:docs.has(path),data:()=>docs.get(path)});
+  function ref(path){
+    return {path,id:path.split('/').pop(),collection:k=>ref(path+'/'+k),doc:(id='copy')=>ref(path+'/'+id),
+      set:async data=>docs.set(path,data),limit:()=>({...ref(path),get:async()=>({empty:!c.late && ![...docs.keys()].some(k=>k.startsWith(path+'/'))})}),
+      get:async()=>{
+        if(path.split('/').length%2===0)return snapshot(path);
+        if(c.fail && path.endsWith('/inspections'))throw Error('denied');
+        return {docs:[...docs.keys()].filter(k=>k.startsWith(path+'/')).map(snapshot)};
+      }};
+  }
+  const batch=()=>{
+    const pending=[];
+    return {get:async r=>snapshot(r.path),set:(r,v)=>pending.push(()=>docs.set(r.path,v)),
+      update:(r,v)=>pending.push(()=>docs.set(r.path,{...docs.get(r.path),...v})),
+      delete:r=>pending.push(()=>docs.delete(r.path)),commit:async()=>pending.forEach(fn=>fn())};
+  };
+  const db={collection:ref,batch,runTransaction:async fn=>{const tx=batch();await fn(tx);await tx.commit()}};
+  Object.assign(c,{Blob,crypto:require('node:crypto').webcrypto,TextEncoder,nowStr:()=>'',isAdmin:()=>true,
+    isArchived:x=>x?.status==='archived',getProj:()=>p,getDb:()=>db,triggerBlobDownload:b=>c.file=b});
+  vm.runInNewContext(section('projects','const packKeys =','window.deleteEnterpriseProject ='),c);
+  await c.exportEnterpriseHandoverPack();
+  return {c,p,db,docs,pack:await c.verifyPack(c.file)};
+}
+test('v2 backup includes four sources and photos, rejects corruption, restores a private copy',async()=>{
+  const {c,pack,db,docs}=await archiveFixture();
+  assert.deepEqual({...pack.counts},{records:1,handoverLogs:1,inspections:1,dailyLogs:1,photos:4});
+  const raw=await c.file.text();
+  await assert.rejects(c.verifyPack({text:async()=>raw.replace('before','changed')}));
+  await c.restoreCopy(db,{email:'owner',name:'PM'},pack);
+  assert.equal(docs.get('projects/copy/inspections/i').afterPhoto,'after');
+  assert.deepEqual([...docs.get('projects/copy').memberEmails],['owner']);
+  assert.notEqual(docs.get('projects/copy').inviteCode,'OLD');
+  assert.equal(docs.get('projects/a').name,'工地');
+  c.file=null;c.fail=true;await c.exportEnterpriseHandoverPack();assert.equal(c.file,null);
+});
+test('deletion verifies backup and all collections, stops on error, resumes after interruption',async()=>{
+  const {c,p,db,docs,pack}=await archiveFixture();
+  c.fail=true;
+  await assert.rejects(c.removeArchivedProject(db,p,pack),/denied/);
+  assert.equal(docs.size,6);
+  c.fail=false;
+  docs.get('projects/a/inspections/i').afterPhoto='updated';
+  await assert.rejects(c.removeArchivedProject(db,p,pack),/變更/);
+  assert.equal(docs.size,6);
+  docs.get('projects/a/inspections/i').afterPhoto='after';
+  c.late=true;
+  await assert.rejects(c.removeArchivedProject(db,p,pack),/未清除/);
+  assert.ok(docs.get('projects/a').deleting);
+  assert.equal(docs.size,2);
+  c.late=false;
+  await c.removeArchivedProject(db,p,pack);
+  assert.equal(docs.size,0);
+});
+
+test('enterprise workspace renders stop days, conflict choices, deletion and restore controls',()=>{
+  const mount={}, c={addEventListener:noop,escapeHtml:v=>String(v??''),byId:id=>id==='enterpriseProjectsMount'?mount:null,
+    localStorage:{getItem:()=>null}, imageSource:x=>x};
+  c.window=c;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
+  const p={id:'a',name:'工程',adminEmails:['pm'],members:[],contractors:[]};
+  const e=c.enterpriseState;
+  Object.assign(e,{user:{name:'PM',email:'pm',uid:'u'},selectedProjectId:'a',projects:[p],
+    activeSubTab:'dailylog',dailyLogDate:'2026-12-22'});
+  c.renderEnterpriseWorkspace();
+  assert.match(mount.innerHTML,/業主停工/);
+  c.saveDailyLogDraftField('notes','我的草稿');
+  e.dailyLogs=[{date:e.dailyLogDate,revision:1,notes:'已存備註'}];
+  c.renderEnterpriseWorkspace();
+  for(const label of ['我的草稿','已存備註','resolveDayVersion'])assert.ok(mount.innerHTML.includes(label));
+  e.activeSubTab='settings';p.status='archived';
+  c.renderEnterpriseWorkspace();
+  assert.match(mount.innerHTML,/entDeleteBackup/);
+  assert.match(mount.innerHTML,/restoreEnterpriseCopy/);
+  e.projects=[];c.renderEnterpriseWorkspace();
+  assert.match(mount.innerHTML,/restoreEnterpriseCopy/);
 });

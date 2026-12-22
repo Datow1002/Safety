@@ -442,6 +442,14 @@
     if (ent.partialDetails?.includes('records')) return count ? `至少 ${count} 筆` : '待確認';
     return count ? `${count} 筆` : '尚無紀錄';
   }
+  async function withProject(db, p, write, allowArchived = false) {
+    const ref = db.collection('projects').doc(p.id);
+    return db.runTransaction(async tx => {
+      const live = (await tx.get(ref)).data();
+      if (!live || live.deleting || (!allowArchived && isArchived(live))) throw new Error('專案已封存或正在清除');
+      return write(tx, ref, live);
+    });
+  }
   function requireDetails(...keys) {
     if (ent.loadingDetails || keys.some(k => ent.detailErrors?.includes(k) || ent.partialDetails?.includes(k))) {
       showToast('資料尚未齊全，請先載入完整紀錄再試。', 'warning');
@@ -541,7 +549,7 @@
         members: [{ email: ent.user.email, name: ent.user.name, title: '專案負責人 (PM)', role: 'pm', joinedAt: ts }],
       });
       await db.collection('inviteCodes').doc(inviteCode).set({ projectId: ref.id, projectName: name, createdAt: ts });
-      await ref.collection('handoverLogs').add({ at: ts, fromName: '系統建檔', fromEmail: '', toName: ent.user.name, toEmail: ent.user.email, operator: ent.user.name, note: '建立工程專案與專屬檔案室。' });
+      await withProject(db, {id:ref.id}, tx => tx.set(ref.collection('handoverLogs').doc(), { at: ts, fromName: '系統建檔', fromEmail: '', toName: ent.user.name, toEmail: ent.user.email, operator: ent.user.name, note: '建立工程專案與專屬檔案室。' }));
       ent.selectedProjectId = ref.id;
       ent.activeSubTab = 'archive';
       await window.refreshEnterpriseProjects();
@@ -609,7 +617,7 @@
         submittedBy: ent.user.name, submittedByEmail: ent.user.email, submittedAt: nowStr(),
         status: 'pending', approvedBy: '', approvedAt: '', payload: snap,
       };
-      await db.runTransaction(async (tx) => {
+      await withProject(db, p, async tx => {
         const existingRec = await tx.get(recRef);
         if (existingRec.exists && existingRec.data()?.status === 'approved') {
           throw new Error('APPROVED_LOCKED');
@@ -641,9 +649,9 @@
     const db = getDb(), p = getProj();
     if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可核備', 'error');
     try {
-      await db.collection('projects').doc(p.id).collection('records').doc(recId).update({
+      await withProject(db, p, (tx, ref) => tx.update(ref.collection('records').doc(recId), {
         status: 'approved', approvedBy: ent.user.name, approvedByEmail: ent.user.email, approvedAt: nowStr(),
-      });
+      }));
       await loadDetails(); renderEnterpriseWorkspace();
       showToast('已完成核備簽認！', 'success');
     } catch (e) { showToast('核備失敗：' + (e.message || e), 'error'); }
@@ -668,8 +676,10 @@
       else members.push({ email: newEmail, name: newName, title: '專案負責人 (PM)', role: 'pm', joinedAt: nowStr() });
       if (!emails.some((x) => x.toLowerCase() === newEmail)) emails.push(newEmail);
       const ref = db.collection('projects').doc(p.id);
-      await ref.collection('handoverLogs').add({ at: nowStr(), fromName: oldName, fromEmail: oldEm, toName: newName, toEmail: newEmail, operator: ent.user.name, note });
-      await ref.update({ pmEmail: newEmail, pmName: newName, members, memberEmails: emails, updatedAt: nowStr() });
+      await withProject(db, p, tx => {
+        tx.set(ref.collection('handoverLogs').doc(), { at: nowStr(), fromName: oldName, fromEmail: oldEm, toName: newName, toEmail: newEmail, operator: ent.user.name, note });
+        tx.update(ref, { pmEmail: newEmail, pmName: newName, members, memberEmails: emails, updatedAt: nowStr() });
+      }, true);
       await window.refreshEnterpriseProjects();
       showToast(`已將專案完整移交給 ${newName}！`, 'success');
     } catch (e) { showToast('移交失敗：' + (e.message || e), 'error'); }
@@ -688,17 +698,17 @@
     const ts = nowStr();
     try {
       const ref = db.collection('projects').doc(p.id);
-      await ref.update({ name, code, client, contractors, updatedAt: ts });
+      await withProject(db, p, tx => tx.update(ref, { name, code, client, contractors, updatedAt: ts }), true);
       if (p.inviteCode && name !== p.name) {
         try { await db.collection('inviteCodes').doc(p.inviteCode).update({ projectName: name }); } catch (_) {}
       }
       try {
-        await ref.collection('handoverLogs').add({
+        await withProject(db, p, tx => tx.set(ref.collection('handoverLogs').doc(), {
           at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
           toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
           operator: ent.user.name,
           note: `編輯專案資料：${code}｜${name}（業主：${client}）。`,
-        });
+        }), true);
       } catch (_) {}
       await window.refreshEnterpriseProjects();
       showToast('已更新專案資料！', 'success');
@@ -722,53 +732,190 @@
     const ts = nowStr();
     try {
       const ref = db.collection('projects').doc(p.id);
-      await ref.update({
+      await withProject(db, p, tx => {
+      tx.update(ref, {
         status: nextArchived ? 'archived' : 'active',
         archivedAt: nextArchived ? ts : '',
         archivedBy: nextArchived ? ent.user.name : '',
         updatedAt: ts,
       });
-      try {
-        await ref.collection('handoverLogs').add({
+      tx.set(ref.collection('handoverLogs').doc(), {
           at: ts, fromName: ent.user.name, fromEmail: ent.user.email,
           toName: p.pmName || ent.user.name, toEmail: p.pmEmail || ent.user.email,
           operator: ent.user.name,
           note: nextArchived ? '專案設為結案封存（歷史紀錄保留唯讀）。' : '專案由結案封存狀態重新啟用。',
         });
-      } catch (_) {}
+      }, true);
       await window.refreshEnterpriseProjects();
       showToast(nextArchived ? `專案「${p.name}」已結案封存` : `專案「${p.name}」已重新啟用`, 'success');
     } catch (e) { showToast('狀態變更失敗：' + (e.message || e), 'error'); }
     });
   };
 
-  async function deleteSubcollectionDocs(colRef) {
-    while (true) {
-      const snap = await colRef.limit(8).get({ source: 'server' });
-      if (snap.empty) break;
-      const batch = colRef.firestore.batch();
-      snap.docs.forEach((doc) => batch.delete(doc.ref));
-      await batch.commit();
-      // Small batches also accommodate photo-heavy documents.
+  // Keep each document ID outside its original data, including any embedded id field.
+  const packKeys = detailSources.map(([key]) => key);
+  const packJson = data => JSON.stringify(data, (_, v) => {
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      return Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]]));
     }
+    return v;
+  });
+  async function packDigest(data) {
+    const bytes = new TextEncoder().encode(packJson(data));
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   }
+  function packCounts(rows) {
+    const counts = Object.fromEntries(packKeys.map(k => [k, rows[k].length]));
+    counts.photos = rows.records.reduce((n,r) => n + (getEnterpriseMeetingData(r.data).photos?.length || 0), 0)
+      + rows.dailyLogs.reduce((n,r) => n + (r.data.photos?.length || 0), 0)
+      + rows.inspections.reduce((n,r) => n + Number(!!r.data.beforePhoto) + Number(!!r.data.afterPhoto), 0);
+    return counts;
+  }
+  const countLabel = c => `會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}`;
+  async function readPackRows(ref) {
+    const rows = {};
+    for (const key of packKeys) {
+      const result = await ref.collection(key).get({source:'server'});
+      if (result.metadata?.fromCache || result.metadata?.hasPendingWrites) throw Error('請等候同步完成');
+      rows[key] = result.docs.map(doc => ({id:doc.id, data:doc.data()}));
+    }
+    return rows;
+  }
+  async function verifyPack(file) {
+    if (!file) throw Error('請先選取完整專案備份檔');
+    const {checksum, ...pack} = JSON.parse(await file.text());
+    if (pack.version !== 2 || pack.partial !== false || !pack.project?.id || !pack.project.name ||
+        !packKeys.every(k => Array.isArray(pack.rows?.[k])) ||
+        checksum !== await packDigest(pack) || packJson(pack.counts) !== packJson(packCounts(pack.rows)))
+      throw Error('備份不完整、版本不符或檢查碼錯誤，請重新匯出');
+    for (const key of packKeys) {
+      const seen = new Set();
+      for (const row of pack.rows[key]) {
+        if (typeof row.id !== 'string' || !row.id || /[\/\x00-\x1f]/.test(row.id) || seen.has(row.id) ||
+            !row.data || typeof row.data !== 'object' || Array.isArray(row.data)) throw Error('紀錄格式不符');
+        seen.add(row.id);
+      }
+    }
+    return pack;
+  }
+  window.exportEnterpriseHandoverPack = async function () {
+    const p = getProj(), db = getDb();
+    if (!db || !p) return;
+    try {
+      showToast('正在從伺服器讀取四類紀錄，請稍候…','info');
+      const ref = db.collection('projects').doc(p.id);
+      const live = (await ref.get({source:'server'})).data();
+      if (!live || live.deleting) throw Error('專案不存在或清除中');
+      const rows = await readPackRows(ref);
+      const after = (await ref.get({source:'server'})).data();
+      if (packJson(live) !== packJson(after)) throw Error('專案狀態已變更，請重新匯出');
+      const pack = {version:2, partial:false, exportedAt:new Date().toISOString(), project:{...live,id:p.id}, rows, counts:packCounts(rows)};
+      const checksum = await packDigest(pack);
+      const blob = new Blob([JSON.stringify({...pack,checksum})], {type:'application/json'});
+      triggerBlobDownload(blob, `${p.code || 'project'}-${Date.now()}-backup-v2.json`);
+      showToast('備份已產生，請妥善保管。' + countLabel(pack.counts),'success');
+    } catch (e) { showToast('完整備份失敗，未產生檔案。' + e.message,'error'); }
+  };
+
+  async function restoreCopy(db, user, pack) {
+    const ts = nowStr(), {project, rows} = pack;
+    const name = '【還原副本】' + project.name;
+    const ref = db.collection('projects').doc();
+    const inviteCode = 'TBM-' + crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
+    const email = user.email;
+    // A backup is not authority to grant anyone access or reuse an invitation.
+    await ref.set({
+      name:'【還原未完成】' + project.name, status:'active', code:project.code || '', client:project.client || '',
+      contractors:project.contractors || [], createdAt:ts, updatedAt:ts, inviteCode,
+      adminEmails:[email], memberEmails:[email], pmEmail:email, pmName:user.name,
+      members:[{email,name:user.name,title:'專案負責人 (PM)',role:'pm',joinedAt:ts}]
+    });
+    for (const key of packKeys) {
+      for (let i=0; i<rows[key].length; i+=6) {
+        const batch = db.batch();
+        for (const row of rows[key].slice(i,i+6)) batch.set(ref.collection(key).doc(row.id), row.data);
+        await batch.commit();
+      }
+    }
+    const copy = await readPackRows(ref);
+    for (const key of packKeys) {
+      const original = new Map(rows[key].map(r=>[r.id,r.data]));
+      if (copy[key].length !== original.size || copy[key].some(r=>packJson(r.data)!==packJson(original.get(r.id))))
+        throw Error('還原資料比對不符');
+    }
+    const finish = db.batch();
+    finish.update(ref, {name,updatedAt:nowStr()});
+    finish.set(db.collection('inviteCodes').doc(inviteCode), {projectId:ref.id,projectName:name,createdAt:ts});
+    await finish.commit();
+    return ref.id;
+  }
+  let restoring = false;
+  window.restoreEnterpriseCopy = async function (input) {
+    const db = getDb(), user = ent.user, file = input.files?.[0];
+    input.value = '';
+    if (!db || !user || !file || restoring || !window.isEnterprisePlanActive()) return;
+    restoring = true;
+    try {
+      const pack = await verifyPack(file);
+      if (!isAdmin(pack.project)) throw Error('請由原專案管理員還原');
+      if (!confirm(`只應還原來源可信的備份。\n${pack.project.name}\n${countLabel(pack.counts)}\n建立獨立副本，只開放給自己，保留歷史紀錄。確定還原？`)) return;
+      if (ent.user?.uid !== user.uid) return;
+      showToast('正在建立副本與核對內容…','info');
+      const id = await restoreCopy(db, user, pack);
+      if (ent.user?.uid !== user.uid) return;
+      ent.selectedProjectId = id;
+      await window.refreshEnterpriseProjects();
+      showToast('已還原並核對四類紀錄。舊成員與邀請碼未沿用。','success');
+    } catch (e) {
+      showToast('還原未完成，原專案未變更。請檢查是否有未完成副本。' + e.message,'error');
+    } finally { restoring = false; }
+  };
 
   let deletingProject = false;
-  async function removeArchivedProject(db, p) {
+  async function removeArchivedProject(db, p, pack) {
     const ref = db.collection('projects').doc(p.id);
+    if (pack.project.id !== p.id || !isArchived(pack.project)) throw Error('請選取本專案封存後的備份');
     function check(snapshot) {
       const live = snapshot.data();
       if (!isArchived(live) || !isAdmin(live) || live.name !== p.name || live.inviteCode !== p.inviteCode)
-        throw new Error('專案資料已變更，請重新整理');
+        throw Error('專案資料已變更，請重新整理');
+      const {deleting, ...fields} = live;
+      if (packJson({...fields,id:p.id}) !== packJson(pack.project)) throw Error('專案已更新，請重新備份');
+      return deleting;
     }
-    check(await ref.get({ source: 'server' }));
-    for (const [key] of detailSources) await deleteSubcollectionDocs(ref.collection(key));
-    for (const [key] of detailSources) {
-      const page = await ref.collection(key).limit(1).get({ source: 'server' });
-      if (!page.empty) throw new Error('仍有未清除資料');
+    const retry = check(await ref.get({source:'server'}));
+    const current = await readPackRows(ref);
+    const pending = [];
+    for (const key of packKeys) {
+      const backup = new Map(pack.rows[key].map(r=>[r.id,r.data]));
+      if (!retry && current[key].length !== backup.size) throw Error('備份筆數不符');
+      for (const row of current[key]) {
+        if (packJson(backup.get(row.id)) !== packJson(row.data)) throw Error('紀錄已變更，請重新備份');
+        pending.push({ref:ref.collection(key).doc(row.id),data:row.data});
+      }
+    }
+    const token = await packDigest(pack);
+    if (retry && retry !== token) throw Error('請選取先前清除時使用的同一份備份');
+    // The first transaction locks the archived project. An interrupted run can resume with the same file.
+    for (let i=0; i<pending.length; i+=6) {
+      const group = pending.slice(i,i+6);
+      await db.runTransaction(async tx => {
+        const lock = check(await tx.get(ref));
+        if (lock && lock !== token) throw Error('其他清除工作正在執行');
+        for (const row of group) {
+          if (packJson((await tx.get(row.ref)).data()) !== packJson(row.data)) throw Error('資料已變更');
+        }
+        if (!lock) tx.update(ref, {deleting:token});
+        for (const row of group) tx.delete(row.ref);
+      });
+    }
+    for (const key of packKeys) {
+      if (!(await ref.collection(key).limit(1).get({source:'server'})).empty) throw Error('仍有未清除資料');
     }
     await db.runTransaction(async tx => {
-      check(await tx.get(ref));
+      const lock = check(await tx.get(ref));
+      if (lock && lock !== token) throw Error('清除狀態已變更');
       if (p.inviteCode) {
         const invite = db.collection('inviteCodes').doc(p.inviteCode);
         const snap = await tx.get(invite);
@@ -788,14 +935,16 @@
     if (typed !== String(p.name || '').trim()) {
       return showToast(`請完整輸入專案名稱「${p.name}」以確認永久刪除`, 'error');
     }
+    const file = byId('entDeleteBackup')?.files?.[0];
+    if (!file) return showToast('請選取封存後的完整備份 JSON', 'warning');
     const msg = `永久刪除「${p.name}」的會議、移交、稽查、日誌、照片及邀請碼？請先另存所需文件。分批刪除後無法復原，中斷時須重試。`;
     askEnterpriseConfirm('最後確認：永久刪除專案', msg, async () => {
       if (deletingProject || ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
       deletingProject = true;
       try {
-        await removeArchivedProject(db, p);
+        await removeArchivedProject(db, p, await verifyPack(file));
       } catch (e) {
-        showToast('未確認刪除完成，部分紀錄可能已清除。請確認權限與連線，重新整理後重試。', 'error');
+        showToast('刪除未完成，若已分批清除請用原備份重試。' + e.message, 'error');
         return;
       } finally { deletingProject = false; }
       const prefix = [uid, p.id, ''].join('::');
@@ -815,43 +964,6 @@
       await window.refreshEnterpriseProjects();
       showToast(`已永久刪除專案「${p.name}」`, 'info');
     });
-  };
-
-  window.exportEnterpriseHandoverPack = async function () {
-    const p = getProj(), db = getDb();
-    if (!p) return;
-    let allRecords = ent.records, allLogs = ent.handoverLogs, partial = false;
-    if (db) {
-      try {
-        showToast('正在打包全案完整交接清冊...', 'info');
-        const [rS, lS] = await Promise.all([
-          db.collection('projects').doc(p.id).collection('records').orderBy('submittedAt', 'desc').get(),
-          db.collection('projects').doc(p.id).collection('handoverLogs').orderBy('at', 'desc').get(),
-        ]);
-        allRecords = rS.docs.map((d) => ({ id: d.id, ...d.data() }));
-        allLogs = lS.docs.map((d) => ({ id: d.id, ...d.data() }));
-      } catch (e) {
-        console.warn('Export fallback to loaded records:', e);
-        partial = true;
-      }
-    } else {
-      partial = true;
-    }
-    const doDownload = (isPartial) => {
-      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), partial: isPartial, project: p, records: allRecords, handoverLogs: allLogs }, null, 2)], { type: 'application/json' });
-      const a = document.createElement('a'), u = URL.createObjectURL(blob);
-      a.href = u; a.download = `${p.code || 'project'}-${isPartial ? 'partial' : 'archive'}-pack.json`; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u);
-      showToast(isPartial ? `已匯出部分交接清冊（僅含已載入之 ${allRecords.length} 筆）` : `已匯出完整專案交接清冊（共 ${allRecords.length} 筆紀錄）`, isPartial ? 'info' : 'success');
-    };
-    if (partial) {
-      askEnterpriseConfirm(
-        '無法讀取全案雲端資料',
-        `目前無法連線讀取完整檔案室資料，僅能匯出畫面上已載入的 ${allRecords.length} 筆紀錄（可能缺少更早紀錄）。確定要匯出這份部分清冊嗎？`,
-        () => doDownload(true)
-      );
-      return;
-    }
-    doDownload(false);
   };
 
   function renderEnterpriseWorkspace() {
@@ -893,7 +1005,7 @@
       const kpiHtml = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2"><div class="rounded-xl border px-3 py-2 ${ent.detailErrors?.includes('records') ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">今日紀錄</div><div class="text-sm font-black tabular-nums">${todayRecordLabel(todayCnt)}</div></div><div class="rounded-xl border px-3 py-2 ${pend > 0 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">待覆核</div><div class="text-sm font-black tabular-nums">${pend} 筆</div></div><div class="rounded-xl border bg-white border-slate-200 text-emerald-700 px-3 py-2"><div class="text-[0.68rem] text-slate-500">已核備歸檔</div><div class="text-sm font-black tabular-nums">${approvedCnt} 筆</div></div><div class="rounded-xl border px-3 py-2 ${missingPhotoCnt > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">缺現場照片</div><div class="text-sm font-black tabular-nums">${missingPhotoCnt} 筆</div></div></div>`;
       const archBanner = arch ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"><div><i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i><strong>此專案已結案封存</strong>（${escapeHtml(p.archivedAt || '')}），歷史紀錄保留唯讀，無法再送交新單據。</div>${isPm ? '<button type="button" onclick="setEnterpriseSubTab(\'settings\')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[0.72rem]">前往專案設定</button>' : ''}</div>` : '';
       const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
-      body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}${kpiHtml}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出交接清冊</button><button type="button" onclick="exportEnterpriseRecordsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出 CSV 總表</button></div></div><div class="space-y-2">${rows}</div></div>`;
+      body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}${kpiHtml}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出完整備份</button><button type="button" onclick="exportEnterpriseRecordsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出 CSV 總表</button></div></div><div class="space-y-2">${rows}</div></div>`;
     } else if (ent.activeSubTab === 'inspections') {
       const f = ent.inspectionFilter || 'all';
       const inspList = (ent.inspections || []).filter((x) => f === 'all' || (f === 'open' ? x.status !== 'closed' : x.status === 'closed'));
@@ -949,7 +1061,7 @@
             <span><strong>稽查：</strong>${escapeHtml(it.createdBy || '')}</span>
             ${closed ? `<span class="text-emerald-700"><strong>結案：</strong>${escapeHtml(it.closedBy || '')}（${escapeHtml(it.closedAt || '')}）</span>` : ''}
           </div>
-          ${(it.beforePhoto || it.afterPhoto) ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">${it.beforePhoto ? `<div><div class="text-[0.68rem] font-bold text-rose-700 mb-1">改善前</div><img src="${it.beforePhoto}" alt="改善前" class="w-full max-h-48 object-contain rounded-lg border border-slate-200 bg-slate-50"></div>` : ''}${it.afterPhoto ? `<div><div class="text-[0.68rem] font-bold text-emerald-700 mb-1">改善後</div><img src="${it.afterPhoto}" alt="改善後" class="w-full max-h-48 object-contain rounded-lg border border-slate-200 bg-slate-50"></div>` : ''}</div>` : ''}
+          ${(it.beforePhoto || it.afterPhoto) ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">${it.beforePhoto ? `<div><div class="text-[0.68rem] font-bold text-rose-700 mb-1">改善前</div><img src="${imageSource(it.beforePhoto)}" alt="改善前" class="w-full max-h-48 object-contain rounded-lg border border-slate-200 bg-slate-50"></div>` : ''}${it.afterPhoto ? `<div><div class="text-[0.68rem] font-bold text-emerald-700 mb-1">改善後</div><img src="${imageSource(it.afterPhoto)}" alt="改善後" class="w-full max-h-48 object-contain rounded-lg border border-slate-200 bg-slate-50"></div>` : ''}</div>` : ''}
         </div>`;
       }).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無工安稽查缺失紀錄。</div>';
       body = `<div class="p-4 space-y-3 bg-slate-50/50">${formCard}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setInspectionFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${f === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${(ent.inspections || []).length})</button><button type="button" onclick="setInspectionFilter('open')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${f === 'open' ? 'bg-rose-600 text-white' : 'bg-white border border-slate-200'}">待改善 (${openInsp})</button><button type="button" onclick="setInspectionFilter('closed')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${f === 'closed' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已結案 (${(ent.inspections || []).length - openInsp})</button></div><button type="button" onclick="exportEnterpriseInspectionsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出缺失 CSV</button></div><div class="space-y-2">${inspRows}</div></div>`;
@@ -960,9 +1072,9 @@
       const attBadge = summary.contractors.length
         ? summary.contractors.map((c) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-teal-50 text-teal-800 border border-teal-200">${escapeHtml(c.name)} ${c.visits} 人次</span>`).join('')
         : '<span class="text-[0.72rem] text-slate-400">當日尚無 TBM 簽到紀錄</span>';
-      const phHtml = (ent.dailyLogPhotos || []).map((ph, idx) => `<div class="border border-slate-200 rounded-lg p-1.5 bg-white space-y-1"><img src="${ph.dataUrl}" alt="" class="w-full h-24 object-cover rounded"><div class="flex gap-1"><input value="${escapeHtml(ph.caption || '')}" oninput="updateDailyLogPhotoCaption(${idx}, this.value)" placeholder="圖說（選填）" class="flex-1 min-w-0 h-7 px-2 text-[0.68rem] border border-slate-200 rounded"><button type="button" onclick="removeDailyLogPhoto(${idx})" class="px-2 h-7 text-[0.68rem] text-rose-600 bg-rose-50 rounded">刪</button></div></div>`).join('');
+      const phHtml = (ent.dailyLogPhotos || []).map((ph, idx) => `<div class="border border-slate-200 rounded-lg p-1.5 bg-white space-y-1"><img src="${imageSource(ph.dataUrl)}" alt="" class="w-full h-24 object-cover rounded"><div class="flex gap-1"><input value="${escapeHtml(ph.caption || '')}" oninput="updateDailyLogPhotoCaption(${idx}, this.value)" placeholder="圖說（選填）" class="flex-1 min-w-0 h-7 px-2 text-[0.68rem] border border-slate-200 rounded"><button type="button" onclick="removeDailyLogPhoto(${idx})" class="px-2 h-7 text-[0.68rem] text-rose-600 bg-rose-50 rounded">刪</button></div></div>`).join('');
       const savedRows = (ent.dailyLogs || []).length
-        ? ent.dailyLogs.map((dl) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="text-xs font-bold text-slate-900">${escapeHtml(dl.date)} ｜ 天氣：${escapeHtml(dl.weather || '-')} ｜ 簽到 ${dl.summary?.totalHeadcount || 0} 人次 ｜ 實際出工 ${attendanceText(dl.summary)}</div><div class="text-[0.72rem] text-slate-500 truncate">${escapeHtml(dl.workItems || '（未填寫施工項目）')}</div></div><button type="button" onclick="downloadDailyLogA4Pdf('${typeof eventArg === 'function' ? eventArg(dl.date) : escapeHtml(dl.date)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-teal-800 border border-teal-300"><i class="fa-solid fa-file-pdf mr-1"></i>A4 PDF</button></div>`).join('')
+        ? ent.dailyLogs.map((dl) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="text-xs font-bold text-slate-900">${escapeHtml(dl.date)} ｜ ${escapeHtml(dl.workState || '狀態未記錄')} ｜ 天氣：${escapeHtml(dl.weather || '-')} ｜ 簽到 ${dl.summary?.totalHeadcount || 0} 人次 ｜ 實際出工 ${attendanceText(dl.summary)}</div><div class="text-[0.72rem] text-slate-500 truncate">${escapeHtml(dl.workItems || '（未填寫施工項目）')}</div></div><button type="button" onclick="downloadDailyLogA4Pdf('${typeof eventArg === 'function' ? eventArg(dl.date) : escapeHtml(dl.date)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-teal-800 border border-teal-300"><i class="fa-solid fa-file-pdf mr-1"></i>A4 PDF</button></div>`).join('')
         : '<div class="text-center py-5 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無已歸檔施工日誌（上方仍可直接產生當日 A4 PDF）。</div>';
       body = `<div class="p-4 space-y-3 bg-slate-50/50">
         <div class="bg-white rounded-xl border border-teal-200 p-4 space-y-2.5">
@@ -975,12 +1087,14 @@
             <div class="flex flex-wrap gap-1.5">${attBadge}</div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label class="flex items-center gap-2 text-xs">施工狀態<select id="entWorkState" onchange="saveDailyLogDraftField('workState',this.value)" class="h-9 flex-1 bg-white rounded-lg border border-slate-300">${workStates.map(state => `<option ${state === draft.workState ? 'selected' : ''}>${state}</option>`).join('')}</select></label>
             <label class="flex items-center gap-2 text-xs">實際出工人數<input type="text" inputmode="numeric" maxlength="5" id="entActualWorkers" value="${escapeHtml(draft.actualWorkers ?? '')}" oninput="saveDailyLogDraftField('actualWorkers', this.value)" placeholder="未確認可留白" class="min-w-0 flex-1 h-9 px-3 border border-slate-300 rounded-lg"></label>
             <input id="entDailyWeather"  value="${escapeHtml(draft.weather ?? summary.weather ?? '')}" oninput="saveDailyLogDraftField('weather', this.value)" placeholder="天氣（例：晴、陰、陣雨）" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
             <input id="entDailyEquipment" value="${escapeHtml(draft.equipment || '')}" oninput="saveDailyLogDraftField('equipment', this.value)" placeholder="使用機具／主要材料（選填）" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
           </div>
-          <textarea id="entDailyWorkItems" rows="3" oninput="saveDailyLogDraftField('workItems', this.value)" placeholder="今日主要施工項目與進度說明..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg">${escapeHtml(draft.workItems || '')}</textarea>
-          <textarea id="entDailyNotes" rows="2" oninput="saveDailyLogDraftField('notes', this.value)" placeholder="其他重要事項／業主監造指示（選填）" class="w-full p-2.5 text-xs border border-slate-300 rounded-lg">${escapeHtml(draft.notes || '')}</textarea>
+          ${!ent.loadingDetails && !ent.detailErrors?.includes('dailyLogs') && !ent.partialDetails?.includes('dailyLogs') ? dayConflict(draft, dayRow(dateStr)) : ''}
+          <textarea id="entDailyWorkItems"  rows="3" oninput="saveDailyLogDraftField('workItems', this.value)" placeholder="今日主要施工項目與進度說明..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg">${escapeHtml(draft.workItems || '')}</textarea>
+          <textarea id="entDailyNotes" rows="2" oninput="saveDailyLogDraftField('notes', this.value)" placeholder="備註／停工、待料或部分施工原因" class="w-full p-2.5 text-xs border border-slate-300 rounded-lg">${escapeHtml(draft.notes || '')}</textarea>
           <div class="flex flex-wrap items-center gap-2">
             <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍照／加入施工照（${(ent.dailyLogPhotos || []).length}/4）</span><input type="file" accept="image/*" multiple class="hidden" onchange="onDailyLogPhotosSelected(this)"></label>
             <div class="ml-auto flex flex-wrap gap-1.5">
@@ -1003,15 +1117,16 @@
       const editCard = isPm
         ? `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-pen-to-square text-teal-600"></i><span>編輯專案基本資料</span></div><div class="space-y-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">工程專案名稱</label><input id="entEditProjName" value="${escapeHtml(p.name || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">專案代碼</label><input id="entEditProjCode" value="${escapeHtml(p.code || '')}" class="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">業主單位</label><input id="entEditProjClient" value="${escapeHtml(p.client || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">主要承攬商（多筆請以頓號或逗號分隔）</label><input id="entEditProjContractors" value="${escapeHtml(contractorsStr)}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><button type="button" onclick="saveEnterpriseProjectSettings()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-lg text-xs">儲存專案資料</button></div></div>`
         : `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs text-slate-600"><div class="font-extrabold text-slate-900">專案基本資料（唯讀）</div><div>名稱：${escapeHtml(p.name || '-')}</div><div>代碼：${escapeHtml(p.code || '-')}</div><div>業主：${escapeHtml(p.client || '-')}</div><div>承攬商：${escapeHtml(contractorsStr || '-')}</div><div class="text-[0.72rem] text-slate-400 pt-1">僅現任專案負責人或管理員可修改專案設定。</div></div>`;
-      const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">先匯出交接清冊</button></div></div>`;
+      const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">匯出完整備份</button></div></div>`;
       const deleteCard = isAdm && !arch ? `<p class="text-xs text-slate-600">永久刪除前請先結案封存，並另存所需文件。</p>` : isAdm
-        ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、照片與邀請碼，刪除後無法復原。請先輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
+        ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、照片與邀請碼，刪除後無法復原。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
         : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限建案初始管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
-    const info = ent.loadingDetails ? '正在載入專案紀錄…' :
+    const info = p?.deleting ? '專案清除尚未完成。請由管理員至專案設定，使用原備份繼續清除。' : ent.loadingDetails ? '正在載入專案紀錄…' :
       ent.detailErrors?.length ? '部分紀錄讀取失敗，統計可能不完整。' :
       ent.partialDetails?.length ? '目前只顯示近期紀錄，統計未涵蓋全期。' : '';
+    if (!p || ent.activeSubTab === 'settings') body += `<div class="p-4 text-xs space-y-2"><label class="font-bold">從 v2 備份還原為獨立副本<input type="file" accept=".json,application/json" class="block w-full mt-2" onchange="restoreEnterpriseCopy(this)"></label><p>僅限原管理員。備份含個資與已上傳照片，請妥善保存。還原時不沿用舊權限。</p></div>`;
     if (p && info) body = `<div class="p-3 text-xs bg-amber-50" role="status">${info}
       ${ent.loadingDetails ? '' : '<button type="button" class="font-bold underline" onclick="loadAllProjectDetails()">載入完整紀錄</button>'}</div>` + body;
     mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}） <span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('inspections')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'inspections' ? 'bg-rose-600 text-white' : 'text-slate-600'}">稽查缺失${openInsp ? ` (${openInsp})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('dailylog')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'dailylog' ? 'bg-teal-700 text-white' : 'text-slate-600'}">施工日誌</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
@@ -1169,7 +1284,7 @@
         closedBy: '',
         closedAt: '',
       };
-      await db.collection('projects').doc(p.id).collection('inspections').add(data);
+      await withProject(db, p, (tx, ref) => tx.set(ref.collection('inspections').doc(), data));
       if (p.id !== ent.selectedProjectId) return;
       ent.inspDraftPhoto = '';
       await loadDetails();
@@ -1199,7 +1314,7 @@
         closedAt: nowStr(),
       };
       if (afterPhoto) patch.afterPhoto = afterPhoto;
-      await db.collection('projects').doc(p.id).collection('inspections').doc(inspId).update(patch);
+      await withProject(db, p, (tx, ref) => tx.update(ref.collection('inspections').doc(inspId), patch));
       await loadDetails();
       showToast(afterPhoto ? '已上傳改善後照片並複查結案！' : '已標記複查結案！', 'success');
       renderEnterpriseWorkspace();
@@ -1242,6 +1357,37 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     showToast(`已匯出 ${ent.inspections.length} 筆稽查缺失 CSV`, 'success');
+  };
+  const workStates = ['正常施工', '部分施工', '業主停工', '天候停工', '待料', '未排工'];
+  const dayVersion = row => row ? JSON.stringify([row.revision || 0, row.updatedAtMs || row.updatedAt || '']) : 'new';
+  const dayRow = date => ent.dailyLogs?.find(row => (row.id || row.date) === date);
+  function dayConflict(draft, row) {
+    if ((draft.baseVersion ?? 'new') === dayVersion(row)) {
+      return row ? '<button type="button" class="text-xs underline font-bold text-teal-700" onclick="resolveDayVersion(true)">載入當日已存內容與照片</button>' : '';
+    }
+    const fields = row ? [
+      ['施工狀態', row.workState || '未記錄'], ['實際出工', attendanceText(row)], ['天氣', row.weather],
+      ['機具', row.equipment], ['施工項目', row.workItems], ['備註', row.notes], ['照片', (row.photos || []).length + ' 張']
+    ] : [];
+    return `<div role="alert" class="rounded-lg bg-amber-50 p-3 text-xs space-y-2">
+      <strong>雲端版本已變更，草稿已保留。請先比對下方表單。</strong>
+      ${fields.map(([k,v]) => `<p class="break-words">${k} · ${escapeHtml(String(v || '—'))}</p>`).join('')}
+      <button type="button" class="underline" onclick="resolveDayVersion(false)">保留草稿，確認以新版為基準</button>
+      ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion(true)">捨棄草稿，載入雲端版</button>' : ''}
+    </div>`;
+  }
+  window.resolveDayVersion = function (replace) {
+    const p = getProj(), date = byId('entDailyDate')?.value || ent.dailyLogDate || getTodayLocalIso(), row = dayRow(date);
+    if (!p || !requireDetails('dailyLogs') || (replace && !row)) return;
+    if (!confirm(replace ? '捨棄目前表單及未存照片，載入雲端版本？' : '已比對內容？保留現有草稿，稍後儲存將取代雲端內容與照片。')) return;
+    const k = draftKey(p.id, date);
+    if (replace) {
+      ent.dailyLogDrafts[k] = { weather: row.weather, workItems: row.workItems, equipment: row.equipment,
+        notes: row.notes, workState: row.workState, actualWorkers: row.summary?.actualWorkers ?? '' };
+      ent.dailyLogPhotos = (row.photos || []).map(ph => ({...ph}));
+    }
+    window.saveDailyLogDraftField('baseVersion', dayVersion(row));
+    renderEnterpriseWorkspace();
   };
   function getTodayLocalIso() {
     const d = new Date(), z = (n) => String(n).padStart(2, '0');
@@ -1310,7 +1456,7 @@
         }
       }
     } catch (_) {}
-    return { weather: fallbackWeather || '', equipment: '', workItems: '', notes: '' };
+    return { baseVersion: dayVersion(dayRow(dateStr)), weather: fallbackWeather || '', equipment: '', workItems: '', notes: '' };
   }
   window.saveDailyLogDraftField = function (field, val) {
     const p = getProj();
@@ -1338,6 +1484,11 @@
   window.onDailyLogPhotosSelected = async function (input) {
     const files = Array.from(input?.files || []);
     if (!files.length) return;
+    const project = getProj();
+    if (!project) return;
+    const date = ent.dailyLogDate || getTodayLocalIso();
+    const draft = getDailyLogDraft(project.id, date);
+    window.saveDailyLogDraftField('baseVersion', draft.baseVersion ?? 'new');
     const target = ent.dailyLogPhotos;
     const owner = ent.selectedProjectId;
     const remain = 4 - target.length;
@@ -1388,7 +1539,11 @@
     if (isArchived(p)) { showToast('此專案已封存，無法新增施工日誌。', 'warning'); return; }
     const dateStr = byId('entDailyDate')?.value || ent.dailyLogDate || getTodayLocalIso();
     if (!requireDetails('records', 'inspections', 'dailyLogs')) return;
-    if (ent.dailyLogs.some(d => d.date === dateStr) &&
+    if (ent.busy) return;
+    const previous = dayRow(dateStr);
+    const expected = getDailyLogDraft(p.id, dateStr).baseVersion ?? 'new';
+    if (dayVersion(previous) !== expected) return showToast('請先比對雲端版本，草稿已保留。', 'warning');
+    if (previous &&
         !confirm('當日已有日誌，繼續將以目前表單及照片覆蓋該日紀錄。確定覆蓋？')) return;
     const key = draftKey(p.id, dateStr);
     const target = ent.dailyLogPhotos;
@@ -1399,7 +1554,11 @@
     const equipment = (byId('entDailyEquipment')?.value || '').trim();
     const notes = (byId('entDailyNotes')?.value || '').trim();
     const weather = (byId('entDailyWeather')?.value || '').trim() || summary.weather;
-    if (!workItems && !summary.tbmCount && !(ent.dailyLogPhotos || []).length) {
+    const workState = byId('entWorkState')?.value || workStates[0];
+    if (!workStates.includes(workState)) return;
+    if (workState !== '正常施工' && workState !== '未排工' && !notes)
+      return showToast('請在備註填寫部分施工、停工或待料原因。', 'warning');
+    if ((workState === '正常施工' || workState === '部分施工') && !workItems && !summary.tbmCount && !ent.dailyLogPhotos.length) {
       showToast('請填寫今日施工項目，或確認當日已有簽到紀錄／照片。', 'warning');
       return;
     }
@@ -1407,12 +1566,12 @@
     renderEnterpriseWorkspace();
     try {
       const payload = {
-        date: dateStr,
+        date: dateStr, workState, revision: (Number(previous?.revision) || 0) + 1,
         weather,
         workItems,
         equipment,
         notes,
-        photos: (ent.dailyLogPhotos || []).slice(0, 4),
+        photos: (ent.dailyLogPhotos || []).slice(0, 4).map(ph => ({...ph})),
         summary,
         createdBy: ent.user.name,
         createdByEmail: ent.user.email,
@@ -1425,7 +1584,12 @@
         showToast('日誌容量過大，請減少照片或文字後重試。草稿仍保留。', 'warning');
         return;
       }
-      await db.collection('projects').doc(p.id).collection('dailyLogs').doc(dateStr).set(payload, { merge: true });
+      await withProject(db, p, async (tx, ref) => {
+        const doc = ref.collection('dailyLogs').doc(dateStr);
+        const current = await tx.get(doc);
+        if (dayVersion(current.data()) !== expected) throw new Error('DAY_CHANGED');
+        tx.set(doc, payload, { merge: true });
+      });
       if (submittingDraft === JSON.stringify(ent.dailyLogDrafts[key])) {
         delete ent.dailyLogDrafts[key];
         try { localStorage.removeItem('tbm_dl_draft_' + key); } catch (_) {}
@@ -1435,7 +1599,11 @@
       await loadDetails();
       showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`, 'success');
     } catch (e) {
-      showToast('儲存失敗（請確認 Firestore 已發布 dailyLogs 規則）：' + (e.message || e), 'error');
+      if (e.message === 'DAY_CHANGED' && p.id === ent.selectedProjectId) {
+        if (!ent.dailyLogDrafts[key]) ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: summary.actualWorkers };
+        await loadDetails(true);
+        showToast('其他人已修改日誌，未覆寫。請先比對雲端版，草稿仍保留。', 'warning');
+      } else showToast('儲存失敗，請確認連線及專案狀態。' + (e.message || e), 'error');
     } finally {
       ent.busy = false;
       renderEnterpriseWorkspace();
@@ -1456,6 +1624,7 @@
     if (!saved && !requireDetails('records', 'inspections')) return;
     const summary = saved?.summary || buildDailyLogSummary(dateStr);
     if (!saved && !readAttendance(summary)) return;
+    const workState = saved ? saved.workState || '狀態未記錄' : byId('entWorkState')?.value || workStates[0];
     const weather = saved ? (saved.weather || '') : ((byId('entDailyWeather')?.value || '').trim() || summary.weather || '');
     const workItems = saved ? (saved.workItems || '') : (byId('entDailyWorkItems')?.value || '').trim();
     const equipment = saved ? (saved.equipment || '') : (byId('entDailyEquipment')?.value || '').trim();
@@ -1476,7 +1645,7 @@
       : `<tr><td colspan="3" style="border:1px solid #0f172a; padding:6px 8px; text-align:center; color:#64748b;">當日尚無 TBM 簽到紀錄</td></tr>`;
 
     const photoGrid = photos.length
-      ? `<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${photos.slice(0, 4).map((ph, i) => `<div style="border:1px solid #0f172a; padding:4px; background:#fafafa; text-align:center;"><img src="${ph.dataUrl}" alt="" style="width:100%; height:148px; object-fit:cover; display:block;"><div style="font-size:8.5px; color:#334155; margin-top:2px;">圖 ${i + 1}${ph.caption ? '：' + escapeHtml(ph.caption) : ''}</div></div>`).join('')}</div>`
+      ? `<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">${photos.slice(0, 4).map((ph, i) => `<div style="border:1px solid #0f172a; padding:4px; background:#fafafa; text-align:center;"><img src="${imageSource(ph.dataUrl)}" alt="" style="width:100%; height:148px; object-fit:cover; display:block;"><div style="font-size:8.5px; color:#334155; margin-top:2px;">圖 ${i + 1}${ph.caption ? '：' + escapeHtml(ph.caption) : ''}</div></div>`).join('')}</div>`
       : `<div style="border:1px dashed #cbd5e1; padding:22px; text-align:center; font-size:10.5px; color:#64748b;">（當日未附施工照片）</div>`;
 
     const stage = document.createElement('div');
@@ -1489,7 +1658,7 @@
             <td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:5px;">${logoHtml}</td>
             <td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">
               <div style="font-size:19px; font-weight:900; letter-spacing:1.2px;">每日施工日誌</div>
-              <div style="font-size:10px; color:#475569; margin-top:2px;">${company} ｜ 工程進度與安全衛生紀錄</div>
+              <div style="font-size:10px; color:#475569; margin-top:2px;">${company} ｜ ${escapeHtml(workState)} ｜ 工程進度與安全衛生紀錄</div>
             </td>
             <td style="border:1px solid #0f172a; font-size:9.5px; padding:3px 7px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-LOG</td>
           </tr>
@@ -1584,7 +1753,7 @@
     }
   };
 
-  window.downloadInspectionA4Pdf = async function (inspId) { if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; } const p = getProj(); const it = (ent.inspections || []).find((x) => x.id === inspId); if (!p || !it) { showToast('找不到該筆稽查缺失資料。', 'error'); return; } if (typeof html2canvas !== 'function' || !window.jspdf?.jsPDF) { showToast('PDF 元件尚未就緒，請稍後再試。', 'error'); return; } showToast('正在產生 A4 缺失改善通知單 PDF…', 'info'); const bp = window.brandProfile || {}; const company = escapeHtml(bp.name || '工安簽TBM'); const logoSrc = typeof imageSource === 'function' ? imageSource(bp.logoDataUrl) : (bp.logoDataUrl || ''); const logoHtml = logoSrc ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:110px; object-fit:contain; display:block; margin:0 auto;">` : `<div style="font-size:12px; font-weight:900; color:#0f172a;">${company}</div>`; const sevText = it.severity === 'critical' ? '重大（立即停工）' : it.severity === 'minor' ? '輕微（勸導改善）' : '一般（限期改善）'; const sevColor = it.severity === 'critical' ? '#be123c' : it.severity === 'minor' ? '#475569' : '#b45309'; const closed = it.status === 'closed'; const statusText = closed ? '已複查結案' : '待改善'; const statusColor = closed ? '#047857' : '#be123c'; const now = new Date(), z = (n) => String(n).padStart(2, '0'); const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`; const noticeNo = `INSP-${String(it.id || '').slice(0, 6).toUpperCase()}`; const stage = document.createElement('div'); stage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#fff; z-index:-1;'; stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:28px 32px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;"><div style="display:flex; flex-direction:column; gap:10px;"><table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;"><colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup><tr><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">${logoHtml}</td><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:8px;"><div style="font-size:19px; font-weight:900; letter-spacing:1.2px;">工安稽查缺失改善通知單</div><div style="font-size:10.5px; color:#475569; margin-top:3px;">${company} ｜ 承攬商安全衛生改善通知</div></td><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-INSP</td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>通知單號：</strong><span style="font-family:monospace;">${escapeHtml(noticeNo)}</span></td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>目前狀態：</strong><span style="font-weight:900; color:${statusColor};">${statusText}</span></td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11px;"><colgroup><col style="width:16%;"><col style="width:34%;"><col style="width:16%;"><col style="width:34%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">專案名稱</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(p.name || '')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查時間</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.createdAt || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">責任承攬商</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(it.contractor || '-')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查位置</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.location || '-')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">嚴重等級</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:900; color:${sevColor};">${sevText}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">限期改善日</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700; color:#be123c;">${escapeHtml(it.dueDate || '立即改善')}</td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11.5px;"><tr><th style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:6px 10px; text-align:left; font-size:11px;">一、現場稽查缺失內容</th></tr><tr><td style="border:1px solid #0f172a; padding:10px 12px; min-height:70px; line-height:1.7; white-space:pre-line;">${escapeHtml(it.description || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; color:#0f172a; padding:6px 10px; text-align:left; font-size:11px;">二、違反職業安全衛生法規依據</th></tr><tr><td style="border:1px solid #0f172a; padding:8px 12px; font-weight:700; color:#9f1239;">${escapeHtml(it.regulation || '（未指定條號，請依現場危害與相關法規辦理改善）')}</td></tr></table><table style="width:100%; border-collapse:collapse;"><colgroup><col style="width:50%;"><col style="width:50%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#fff1f2; color:#9f1239; padding:6px; font-size:11px;">改善前照片（稽查採證）</th><th style="border:1px solid #0f172a; background:#ecfdf5; color:#065f46; padding:6px; font-size:11px;">改善後照片（覆核佐證）</th></tr><tr><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.beforePhoto ? `<img src="${it.beforePhoto}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<span style="font-size:11px; color:#94a3b8;">（無現場照片）</span>'}</td><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.afterPhoto ? `<img src="${it.afterPhoto}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<div style="border:1.5px dashed #cbd5e1; padding:36px 14px; border-radius:8px; font-size:11px; color:#64748b;">待承攬商完成改善後<br>補附改善後佐證照片</div>'}</td></tr></table><div style="font-size:9.5px; color:#475569; line-height:1.55; padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>注意事項：</strong>請責任承攬商於限期改善日前確實完成改善，並將改善後照片回傳現場職安／工地主任覆核；如屬「重大（立即停工）」項目，未經複查合格前禁止復工。</div></div><div><table style="width:100%; border-collapse:collapse; font-size:10.5px;"><colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">稽查人員</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">承攬商／責任人簽認</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">工地主任／複查結案</th></tr><tr><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700;">${escapeHtml(it.createdBy || '')}</span><span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span></div></td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700; color:#047857;">${closed ? escapeHtml(it.closedBy || '') : ''}</span><span style="font-size:8.5px; color:#94a3b8;">${closed ? escapeHtml(it.closedAt || '') : '簽章／日期'}</span></div></td></tr></table><div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:4px; font-family:monospace;"><span>單號：${escapeHtml(noticeNo)} ｜ ${escapeHtml(p.name || '')}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div></div></div>`; document.body.appendChild(stage); try { const sheet = stage.firstElementChild; await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))); const canvas = await html2canvas(sheet, { scale: 2, backgroundColor: '#ffffff', useCORS: true }); const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' }); pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297); const blob = pdf.output('blob'); const safeC = String(it.contractor || '承攬商').replace(/[\/:*?"<>|]/g, '').slice(0, 16); const filename = `${noticeNo}_${safeC}_缺失改善通知單.pdf`; if (typeof triggerBlobDownload === 'function') { triggerBlobDownload(blob, filename); } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); } showToast('已產生 A4 缺失改善通知單 PDF！', 'success'); } catch (e) { showToast('PDF 產生失敗：' + (e.message || e), 'error'); } finally { stage.remove(); } }; window.exportEnterpriseRecordsCsv = function () {
+  window.downloadInspectionA4Pdf = async function (inspId) { if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; } const p = getProj(); const it = (ent.inspections || []).find((x) => x.id === inspId); if (!p || !it) { showToast('找不到該筆稽查缺失資料。', 'error'); return; } if (typeof html2canvas !== 'function' || !window.jspdf?.jsPDF) { showToast('PDF 元件尚未就緒，請稍後再試。', 'error'); return; } showToast('正在產生 A4 缺失改善通知單 PDF…', 'info'); const bp = window.brandProfile || {}; const company = escapeHtml(bp.name || '工安簽TBM'); const logoSrc = typeof imageSource === 'function' ? imageSource(bp.logoDataUrl) : (bp.logoDataUrl || ''); const logoHtml = logoSrc ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:110px; object-fit:contain; display:block; margin:0 auto;">` : `<div style="font-size:12px; font-weight:900; color:#0f172a;">${company}</div>`; const sevText = it.severity === 'critical' ? '重大（立即停工）' : it.severity === 'minor' ? '輕微（勸導改善）' : '一般（限期改善）'; const sevColor = it.severity === 'critical' ? '#be123c' : it.severity === 'minor' ? '#475569' : '#b45309'; const closed = it.status === 'closed'; const statusText = closed ? '已複查結案' : '待改善'; const statusColor = closed ? '#047857' : '#be123c'; const now = new Date(), z = (n) => String(n).padStart(2, '0'); const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`; const noticeNo = `INSP-${String(it.id || '').slice(0, 6).toUpperCase()}`; const stage = document.createElement('div'); stage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#fff; z-index:-1;'; stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:28px 32px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;"><div style="display:flex; flex-direction:column; gap:10px;"><table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;"><colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup><tr><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">${logoHtml}</td><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:8px;"><div style="font-size:19px; font-weight:900; letter-spacing:1.2px;">工安稽查缺失改善通知單</div><div style="font-size:10.5px; color:#475569; margin-top:3px;">${company} ｜ 承攬商安全衛生改善通知</div></td><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-INSP</td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>通知單號：</strong><span style="font-family:monospace;">${escapeHtml(noticeNo)}</span></td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>目前狀態：</strong><span style="font-weight:900; color:${statusColor};">${statusText}</span></td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11px;"><colgroup><col style="width:16%;"><col style="width:34%;"><col style="width:16%;"><col style="width:34%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">專案名稱</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(p.name || '')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查時間</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.createdAt || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">責任承攬商</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(it.contractor || '-')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查位置</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.location || '-')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">嚴重等級</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:900; color:${sevColor};">${sevText}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">限期改善日</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700; color:#be123c;">${escapeHtml(it.dueDate || '立即改善')}</td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11.5px;"><tr><th style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:6px 10px; text-align:left; font-size:11px;">一、現場稽查缺失內容</th></tr><tr><td style="border:1px solid #0f172a; padding:10px 12px; min-height:70px; line-height:1.7; white-space:pre-line;">${escapeHtml(it.description || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; color:#0f172a; padding:6px 10px; text-align:left; font-size:11px;">二、違反職業安全衛生法規依據</th></tr><tr><td style="border:1px solid #0f172a; padding:8px 12px; font-weight:700; color:#9f1239;">${escapeHtml(it.regulation || '（未指定條號，請依現場危害與相關法規辦理改善）')}</td></tr></table><table style="width:100%; border-collapse:collapse;"><colgroup><col style="width:50%;"><col style="width:50%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#fff1f2; color:#9f1239; padding:6px; font-size:11px;">改善前照片（稽查採證）</th><th style="border:1px solid #0f172a; background:#ecfdf5; color:#065f46; padding:6px; font-size:11px;">改善後照片（覆核佐證）</th></tr><tr><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.beforePhoto ? `<img src="${imageSource(it.beforePhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<span style="font-size:11px; color:#94a3b8;">（無現場照片）</span>'}</td><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.afterPhoto ? `<img src="${imageSource(it.afterPhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<div style="border:1.5px dashed #cbd5e1; padding:36px 14px; border-radius:8px; font-size:11px; color:#64748b;">待承攬商完成改善後<br>補附改善後佐證照片</div>'}</td></tr></table><div style="font-size:9.5px; color:#475569; line-height:1.55; padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>注意事項：</strong>請責任承攬商於限期改善日前確實完成改善，並將改善後照片回傳現場職安／工地主任覆核；如屬「重大（立即停工）」項目，未經複查合格前禁止復工。</div></div><div><table style="width:100%; border-collapse:collapse; font-size:10.5px;"><colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">稽查人員</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">承攬商／責任人簽認</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">工地主任／複查結案</th></tr><tr><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700;">${escapeHtml(it.createdBy || '')}</span><span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span></div></td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700; color:#047857;">${closed ? escapeHtml(it.closedBy || '') : ''}</span><span style="font-size:8.5px; color:#94a3b8;">${closed ? escapeHtml(it.closedAt || '') : '簽章／日期'}</span></div></td></tr></table><div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:4px; font-family:monospace;"><span>單號：${escapeHtml(noticeNo)} ｜ ${escapeHtml(p.name || '')}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div></div></div>`; document.body.appendChild(stage); try { const sheet = stage.firstElementChild; await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))); const canvas = await html2canvas(sheet, { scale: 2, backgroundColor: '#ffffff', useCORS: true }); const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' }); pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297); const blob = pdf.output('blob'); const safeC = String(it.contractor || '承攬商').replace(/[\/:*?"<>|]/g, '').slice(0, 16); const filename = `${noticeNo}_${safeC}_缺失改善通知單.pdf`; if (typeof triggerBlobDownload === 'function') { triggerBlobDownload(blob, filename); } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); } showToast('已產生 A4 缺失改善通知單 PDF！', 'success'); } catch (e) { showToast('PDF 產生失敗：' + (e.message || e), 'error'); } finally { stage.remove(); } }; window.exportEnterpriseRecordsCsv = function () {
     if (!requireDetails('records')) return;
     if (!window.isEnterprisePlanActive()) {
       showToast('此功能為企業版專屬。', 'warning');
