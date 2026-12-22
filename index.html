@@ -4054,6 +4054,7 @@ body.kb-open #hostMobileBottomNav{
                 <i class="fa-solid fa-rotate text-slate-600 w-4 text-center"></i>
                 <span>立即同步雲端紀錄</span>
             </button>
+            <button type="button" onclick="closeAccountPopover(); restoreMissingMeetings();" class="w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 text-left">補回上一版缺少的會議</button>
             <button type="button" onclick="closeAccountPopover(); signInWithGoogleAccount(true);" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 text-left transition">
                 <i class="fa-solid fa-repeat text-slate-500 w-4 text-center"></i>
                 <span>切換 Google 帳號</span>
@@ -6401,6 +6402,8 @@ async function restoreAllLocalState() {
       const ui = JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_STATE));
       if (ui && ui.docNo === bestBundle.currentMeeting?.docNo) bestBundle.uiState = ui;
     } catch {}
+    window.docRemovals = new Map(bestBundle.docRemovals || []);
+    window.docRestores = new Set(bestBundle.docRestores || []);
     window.savedMeetings = dedupeSavedMeetings(Array.isArray(bestBundle.savedMeetings) ? bestBundle.savedMeetings : []);
     window.workerRoster = Array.isArray(bestBundle.workerRoster)
       ? bestBundle.workerRoster.filter(
@@ -6651,6 +6654,7 @@ function confirmCreateNewMeeting() {
 
 function deleteSavedMeeting(docNo) {
   openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, () => {
+    (window.docRemovals ||= new Map()).set(generateMeetingKey(),docNo);
     window.savedMeetings = window.savedMeetings.filter((m) => m.docNo !== docNo);
     if (window.currentMeeting.docNo === docNo) {
       window.currentMeeting =
@@ -6661,7 +6665,7 @@ function deleteSavedMeeting(docNo) {
     }
     renderSavedRecordsList();
     renderQuickHistoryDropdown();
-    persistAllStateImmediately(true);
+    persistAllStateImmediately(true,true);
     showToast('已刪除該筆紀錄', 'info');
   });
 }
@@ -6938,11 +6942,20 @@ function updateRosterContractorSuggestions() {
     .join('');
 }
 
+function rosterIdentityLabel(w) {
+  if (!window.workerRoster.some(r=>r!==w && workerKey(r)===workerKey(w))) return '';
+  return w.contractor?'・指定廠商':'・未指定廠商';
+}
+function isRosterWorkerSigned(w) {
+  const key=workerKey(w);
+  return window.currentMeeting.signatures.some(s=>s.workerId ? s.workerId===w.workerId && workerKey(s)===key :
+    workerKey(s)===key && window.workerRoster.filter(r=>workerKey(r)===key).length===1);
+}
 function renderRosterChips() {
   const container = document.getElementById('workerRosterChips');
   const searchWrap = document.getElementById('hostRosterSearchWrap');
   if (!container) return;
-  const signedNames = new Set(window.currentMeeting.signatures.map(workerKey));
+
   if (window.workerRoster.length === 0) {
     if (searchWrap) searchWrap.classList.add('hidden');
     container.innerHTML =
@@ -6982,7 +6995,7 @@ active
       : '';
 
   const renderChip = ({ w, idx }) => {
-    const done = signedNames.has(workerKey(w));
+    const done = isRosterWorkerSigned(w);
     return `
             <div class="inline-flex items-center rounded-lg border text-xs overflow-hidden transition ${
 done
@@ -6991,7 +7004,7 @@ done
 }">
                 <button type="button" onclick="selectWorkerForSigning(${idx}, false)" class="px-2.5 py-1.5 font-semibold flex items-center gap-1">
                     ${done ? '<i class="fa-solid fa-check text-emerald-600 text-[0.72rem]"></i>' : ''}
-                    <span>${escapeHtml(w.name)}</span>
+                    <span>${escapeHtml(w.name)}${rosterIdentityLabel(w)}</span>
                     <span class="text-[0.72rem] text-slate-400">(${escapeHtml(w.role || '人員')})</span>
                 </button>
                 <button type="button" onclick="openEditRosterWorker(${idx})" class="px-2 py-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700 border-l border-slate-200/80" title="編輯此人員">
@@ -7082,7 +7095,7 @@ function renderFullscreenRosterStrip() {
   const strip = document.getElementById('fsRosterStrip');
   if (!strip) return;
   strip.hidden = !window.workerRoster.length;
-  const signedNames = new Set(window.currentMeeting.signatures.map(workerKey));
+
   const groups = getGroupedWorkerRoster();
   const showGroupTag = groups.size > 1;
   const ordered = [];
@@ -7091,13 +7104,13 @@ function renderFullscreenRosterStrip() {
     '<span class="text-[0.78rem] font-semibold text-slate-400 shrink-0 mr-1">點名：</span>' +
     ordered
       .map(({ w, idx, gName }) => {
-        const done = signedNames.has(workerKey(w));
+        const done = isRosterWorkerSigned(w);
         return `
                 <button type="button" onclick="selectWorkerForSigning(${idx}, true)" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
 done
 ? 'bg-emerald-900/50 border-emerald-500/50 text-emerald-300'
 : 'bg-slate-800 hover:bg-amber-400 hover:text-slate-950 border-slate-700 text-white'
-}">${done ? '✓ ' : ''}${escapeHtml(w.name)}${showGroupTag ? ` <span class="opacity-65 text-[0.68rem]">[${escapeHtml(gName.slice(0, 4))}]</span>` : ''}</button>
+}">${done ? '✓ ' : ''}${escapeHtml(w.name)}${rosterIdentityLabel(w)}${showGroupTag ? ` <span class="opacity-65 text-[0.68rem]">[${escapeHtml(gName.slice(0, 4))}]</span>` : ''}</button>
             `;
       })
       .join('');
@@ -7127,7 +7140,13 @@ function mergeRoster(data, persist = true) {
   const editing = window.workerRoster[window.editingRosterIdx];
   const incoming = new Map(Object.entries(data.rosterRemoved || {}));
   for (const k of Array.isArray(data.deletedWorkerKeys) ? data.deletedWorkerKeys : []) {
-    if (typeof k === 'string' && !incoming.has(k)) incoming.set(k,1);
+    if (typeof k !== 'string') continue;
+    if (!incoming.has(k)) incoming.set(k,1);
+    
+    try {
+      const pair=JSON.parse(k);
+      if (data.fromLegacyStorage && Array.isArray(pair) && pair[0]) incoming.set('legacy:'+pair[0],1);
+    } catch {}
   }
   for (const [key,at] of incoming) {
     if (Number.isSafeInteger(at) && at>0) rosterRemoved.set(key,Math.max(at,rosterRemoved.get(key)||0));
@@ -7137,6 +7156,9 @@ function mergeRoster(data, persist = true) {
   for (const raw of candidates) {
     if (typeof raw?.name !== 'string' || !raw.name.trim()) continue;
     const w=rosterEntry(raw), key=rosterKey(w);
+    
+    if (rosterRemoved.has('id:'+w.workerId)) continue;
+    if (!w.contractor && !w.restoredAt && rosterRemoved.has('legacy:'+w.name)) continue;
     const removed=rosterRemoved.get(key);
     if (removed && removed>=w.restoredAt) continue;
     const prior=byId.get(w.workerId);
@@ -7169,7 +7191,7 @@ function initRoster(bundle) {
     legacy=JSON.parse(localStorage.getItem('tbm_deleted_worker_keys_v1') || '[]');
   } catch {}
   
-  mergeRoster({rosterRemoved:bundle?.rosterRemoved,deletedWorkerKeys:legacy},false);
+  mergeRoster({rosterRemoved:bundle?.rosterRemoved,fromLegacyStorage:true,deletedWorkerKeys:legacy},false);
   if (saved) mergeRoster(saved,false);
   saveRosterState();
   try {
@@ -7208,7 +7230,7 @@ function autoRememberWorker(person) {
   if (!byId('autoSaveWorkerToRoster')?.checked) return;
   const key=rosterKey(person);
   if (window.workerRoster.some(w=>rosterKey(w)===key || workerKey(w)===workerKey(person))) return;
-  if (rosterRemoved.has(key) || rosterRemoved.has(rosterKey({name:person.name}))) return;
+  if ((!person.contractor && rosterRemoved.has("legacy:"+person.name)) || rosterRemoved.has(key) || rosterRemoved.has(rosterKey({name:person.name}))) return;
   window.workerRoster.push(rosterEntry({...person,workerId:crypto.randomUUID?.() || generateMeetingKey(),changedAt:Date.now()}));
   saveRosterState();
 }
@@ -7219,12 +7241,13 @@ function deleteWorkerFromRoster(idx) {
   if (window.editingRosterIdx === idx) cancelEditRosterWorker();
   else if (window.editingRosterIdx > idx) window.editingRosterIdx--;
   rememberRosterRemoval(w);
+  if (w.workerId) rosterRemoved.set("id:"+w.workerId,rosterRemoved.get(rosterKey(w)));
   window.workerRoster.splice(idx, 1);
   saveRosterState();
   renderFullscreenRosterStrip();
   renderRosterChips();
   renderRosterModalList();
-  persistAllStateImmediately(true);
+  persistAllStateImmediately(true,true);
   showToast(`已移除常用人員：${w.name}`, 'info');
 }
 
@@ -7315,7 +7338,7 @@ function addWorkerToRosterFromModal() {
     updateRosterContractorSuggestions();
     renderRosterChips();
     renderRosterModalList();
-    persistAllStateImmediately(true);
+    persistAllStateImmediately(true,true);
     showToast(`已更新人員資料：${name}`, 'success');
   } else {
     window.workerRoster.push(writeRosterPerson({name,contractor,role}));
@@ -7324,7 +7347,7 @@ function addWorkerToRosterFromModal() {
     updateRosterContractorSuggestions();
     renderRosterChips();
     renderRosterModalList();
-    persistAllStateImmediately(true);
+    persistAllStateImmediately(true,true);
     showToast(`已新增 ${name} 至常用名冊`, 'success');
   }
 }
@@ -7417,15 +7440,17 @@ function renderSignedWorkersList() {
 function deleteSignatureRecord(idx) {
   const sig = window.currentMeeting.signatures[idx];
   if (!sig) return;
+  const docNo=window.currentMeeting.docNo;
+  const deletedId=signatureSyncId(sig);
   openConfirmDialog('刪除簽名紀錄', `確定要刪除「${sig.name}」的簽名嗎？（將同步從遠端後台移除）`, async () => {
-    const deletedId = sig.id || '';
-    const docNo = window.currentMeeting.docNo || '';
+    const pos=window.currentMeeting.signatures.findIndex(s=>signatureSyncId(s)===deletedId);
+    if (window.currentMeeting.docNo!==docNo || pos<0) return showToast('會議或簽名已更新，請重新選擇。','info');
     if (deletedId) {
       if (!Array.isArray(window.currentMeeting.deletedSignatureIds)) window.currentMeeting.deletedSignatureIds = [];
       if (!window.currentMeeting.deletedSignatureIds.includes(deletedId))
         window.currentMeeting.deletedSignatureIds.push(deletedId);
     }
-    window.currentMeeting.signatures.splice(idx, 1);
+    window.currentMeeting.signatures.splice(pos, 1);
     renderSignedWorkersList();
     renderRosterChips();
     if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
@@ -7439,12 +7464,12 @@ function deleteSignatureRecord(idx) {
   });
 }
 
-let editingSignedWorkerIdx = -1;
+let signedEditTarget=null;
 
 function openEditSignedWorkerModal(idx) {
   const sig = window.currentMeeting?.signatures?.[idx];
   if (!sig) return;
-  editingSignedWorkerIdx = idx;
+  signedEditTarget={doc:window.currentMeeting.docNo,id:signatureSyncId(sig),role:sig.role};
   updateRosterContractorSuggestions();
   document.getElementById('editSignedNameInput').value = sig.name || '';
   document.getElementById('editSignedContractorInput').value =
@@ -7457,7 +7482,7 @@ function openEditSignedWorkerModal(idx) {
 }
 
 function closeEditSignedWorkerModal() {
-  editingSignedWorkerIdx = -1;
+  signedEditTarget=null;
   const modal = document.getElementById('editSignedWorkerModal');
   if (modal) {
     modal.classList.add('hidden');
@@ -7466,8 +7491,9 @@ function closeEditSignedWorkerModal() {
 }
 
 function saveEditedSignedWorker() {
-  const sig = window.currentMeeting?.signatures?.[editingSignedWorkerIdx];
-  if (!sig) {
+  const sig=window.currentMeeting?.signatures?.find(s=>signatureSyncId(s)===signedEditTarget?.id);
+  if (!sig || signedEditTarget.doc!==window.currentMeeting.docNo || signedEditTarget.role!==sig.role) {
+    showToast('會議或簽名已更新，請重新選擇。','info');
     closeEditSignedWorkerModal();
     return;
   }
@@ -7954,6 +7980,8 @@ async function resetLocalWorkspaceForAccountSwitch() {
     return false;
   }
   window.savedMeetings = [];
+  window.docRemovals=new Map();
+  window.docRestores=new Set();
   resetRosterWorkspace();
   if (typeof createDefaultMeeting === 'function') {
     window.currentMeeting = createDefaultMeeting(true);
@@ -8298,18 +8326,36 @@ async function writeWorkspace(owner,silent) {
           await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
         ).json();
         if (!same()) return;
+        if (sd.files?.length>1) throw Error('有多份雲端工作區，請先核對檔案。');
         if (sd.files?.length > 0) window.googleAuthState.dbFileId = sd.files[0].id;
       }
-      
-      if (window.googleAuthState.dbFileId) {
-        const remote = await (await driveApiFetch('https://www.googleapis.com/drive/v3/files/'+window.googleAuthState.dbFileId+'?alt=media')).json();
+      const file=window.googleAuthState.dbFileId;
+      const media='https://www.googleapis.com/drive/v3/files/'+file;
+      const version=async()=> {
+        const v=(await (await driveApiFetch(media+'?fields=version')).json()).version;
+        if (!v) throw Error('無法確認雲端版本，已停止寫入。');
+        return v;
+      };
+      let tag,base;
+      if (file) {
+        base=await version();
         if (!same()) return;
-        mergeRoster(remote);
+        const response=await driveApiFetch(media+'?alt=media');
+        tag=response.headers?.get('ETag');
+        const remote=await response.json();
+        if (!same()) return;
+        if (!Array.isArray(remote?.savedMeetings) || !remote.savedMeetings.every(validMeeting) || remote.meeting || remote.docNo || (remote.rosterOwner && remote.rosterOwner!==getLocalWorkspaceOwnerEmail()))
+          throw Error('雲端資料格式或帳號不符。');
+        if (remote.savedMeetings.length && !await storeBundle(remote,recoveryKey(getLocalWorkspaceOwnerEmail()))) throw Error('無法備份上一版，請確認本機儲存空間。');
+        if (!same()) return;
+        if (await version()!==base || file!==window.googleAuthState.dbFileId) throw Error('另一台裝置剛更新雲端，請重新同步。');
+        if (!same()) return;
+        mergeCloudDatabaseIntoLocal(remote,true);
         if (byId('rosterModal')?.classList.contains('flex')) renderRosterModalList();
         renderRosterChips();
         renderFullscreenRosterStrip();
       }
-      const payload = {savedMeetings:window.savedMeetings, ...rosterSnapshot(),
+      const payload = {savedMeetings:window.savedMeetings,docRemovals:[...(window.docRemovals||[])],docRestores:[...(window.docRestores||[])], ...rosterSnapshot(),
         brandProfile:window.brandProfile || DEFAULT_BRAND_PROFILE, updatedAt:Date.now()};
       const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
       if (window.googleAuthState.dbFileId) {
@@ -8317,7 +8363,7 @@ async function writeWorkspace(owner,silent) {
           `https://www.googleapis.com/upload/drive/v3/files/${window.googleAuthState.dbFileId}?uploadType=media`,
           {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(tag && !tag.startsWith('W/') ? {'If-Match':tag} : {}) },
             body: jsonBlob,
           }
         );
@@ -8341,7 +8387,7 @@ async function writeWorkspace(owner,silent) {
           saveGoogleAuthPersistence();
         }
       }
-      if (!silent) showToast('☁️ 已同步至個人雲端硬碟', 'success');
+      if (same() && !silent) showToast('☁️ 已同步至個人雲端硬碟', 'success');
     }
   } catch (e) {
     showToast('雲端同步失敗，請確認本機存檔。' + e.message, 'error');
@@ -8600,6 +8646,7 @@ if (!owner || owner!==window.googleAuthState.user?.email || owner.trim().toLower
 const q = encodeURIComponent(`name='${PERSONAL_DB_FILENAME}' and '${folderId}' in parents and trashed=false`);
 const sd = await (await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)).json();
 if (owner!==window.googleAuthState.user?.email) return;
+if (sd.files?.length>1) throw Error('有多份雲端工作區，請先核對檔案。');
 if (sd.files?.length > 0) {
 window.googleAuthState.dbFileId = sd.files[0].id;
 saveGoogleAuthPersistence();
@@ -8613,23 +8660,80 @@ await listPersonalDriveProjectFiles();
 await listPersonalDrivePdfFiles();
 if (!silent) showToast('✅ 雲端同步完成！', 'success');
 } catch (e) {
-if (!silent) showToast('同步失敗：' + e.message, 'error');
+showToast('同步失敗：' + e.message, 'error');
 }
 }
-function mergeCloudDatabaseIntoLocal(cloudData) {
+function signatureSyncId(sig) {
+return sig.id || 'legacy-'+sha256HexSync(JSON.stringify([sig.name,sig.contractor,sig.time,sig.signatureDataUrl]));
+}
+function reconcileWorkspace(data) {
+if (!data || data.meeting || data.docNo || !Array.isArray(data.savedMeetings) ||
+(data.rosterOwner && data.rosterOwner!==getLocalWorkspaceOwnerEmail()) ||
+!data.savedMeetings.every(validMeeting)) throw Error('雲端資料格式或帳號不符，已停止寫入。');
+const removals=new Map([...(window.docRemovals||[]),...(data.docRemovals||[])]);
+const restores=new Set([...(window.docRestores||[]),...(data.docRestores||[])]);
+const removed=new Set([...removals].filter(([id])=>!restores.has(id)).map(([,doc])=>doc));
+const rows=new Map();
+for (const m of [...structuredClone(window.savedMeetings),...data.savedMeetings]) {
+if (!validMeeting(m)) throw Error("本機會議格式不符，已停止同步。");
+if (removed.has(m.docNo)) continue;
+const prev=rows.get(m.docNo);
+if (!prev) {rows.set(m.docNo,m); continue;}
+const [old,next]=Number(prev.updatedAt||0)>Number(m.updatedAt||0)?[m,prev]:[prev,m];
+const deleted=new Set([...(old.deletedSignatureIds||[]),...(next.deletedSignatureIds||[])]);
+const signatures=new Map();
+const conflict=()=>{throw Error('單號 '+m.docNo+' 的告知內容或簽名有衝突，已暫停同步。請先保留兩端紀錄並核對。')};
+if (briefingKey(old)!==briefingKey(next) &&
+((old.updatedAt||0)===(next.updatedAt||0) || (old.signatures||[]).some(s=>!deleted.has(signatureSyncId(s))))) conflict();
+for (const sig of [...(old.signatures||[]),...(next.signatures||[])]) {
+const id=signatureSyncId(sig);
+if (deleted.has(id)) continue;
+const prior=signatures.get(id);
+if (prior && (prior.signatureDataUrl!==sig.signatureDataUrl || prior.name!==sig.name || prior.contractor!==sig.contractor || (prior.workerId && sig.workerId && prior.workerId!==sig.workerId))) conflict();
+signatures.set(id,prior?.workerId && !sig.workerId ? {...sig,workerId:prior.workerId} : sig);
+}
+rows.set(m.docNo,{...next,signatures:[...signatures.values()],deletedSignatureIds:[...deleted]});
+}
+const current=window.currentMeeting;
+window.docRemovals=removals;
+window.docRestores=restores;
+window.savedMeetings=[...rows.values()].sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+if (removed.has(current.docNo)) window.currentMeeting=createDefaultMeeting(true);
+else if (rows.has(current.docNo)) {
+const merged=rows.get(current.docNo);
+if (briefingKey(merged)===briefingKey(current)) {
+for (const key of Object.keys(current)) if (!(key in merged)) delete current[key];
+Object.assign(current,structuredClone(merged));
+}
+else window.currentMeeting=structuredClone(merged);
+}
+}
+function recoveryKey(owner) {return 'tbm_previous_cloud_'+owner;}
+async function restoreMissingMeetings() {
+const owner=getLocalWorkspaceOwnerEmail();
+if (!owner || owner!==window.googleAuthState.user?.email?.trim().toLowerCase()) return;
+const copy=await readIdbValue(recoveryKey(owner));
+if (owner!==getLocalWorkspaceOwnerEmail() || owner!==window.googleAuthState.user?.email?.trim().toLowerCase()) return;
+const missing=copy?.savedMeetings?.filter(m=>validMeeting(m) && !window.savedMeetings.some(x=>x.docNo===m.docNo));
+if (!missing?.length) return showToast('本機上一版雲端備份沒有可補回的會議。','info');
+if (!confirm('從本機上一版雲端備份補回 '+missing.length+' 筆缺少的會議？含已刪除的紀錄，不覆蓋現有會議，下次同步會一併上傳。')) return;
+for (const m of missing) {
+for (const [id,doc] of window.docRemovals||[]) {
+if (doc===m.docNo) (window.docRestores ||= new Set()).add(id);
+}
+window.savedMeetings.push(m);
+}
+if (await persistAllStateImmediately(false,true)) {
+if (typeof renderSavedRecordsList==='function') renderSavedRecordsList();
+showToast('已補回本機，下一次上傳時同步。','info');
+}
+else showToast('本機儲存失敗，請確認剩餘空間。','error');
+}
+function mergeCloudDatabaseIntoLocal(cloudData,writing=false) {
 if (!cloudData || cloudData.meeting || cloudData.docNo) return;
-if (Array.isArray(cloudData.savedMeetings)) {
-const combined = [...(window.savedMeetings || []), ...cloudData.savedMeetings.filter(validMeeting)];
-const deduped = typeof dedupeSavedMeetings === 'function' ? dedupeSavedMeetings(combined) : combined;
-const curKey = typeof meetingDedupeKey === 'function' ? meetingDedupeKey(window.currentMeeting) : window.currentMeeting.docNo;
-const latest = deduped.find(
-(m) => m.docNo === window.currentMeeting.docNo || (typeof meetingDedupeKey === 'function' && meetingDedupeKey(m) === curKey)
-);
-if (latest && (latest.updatedAt || 0) > (window.currentMeeting.updatedAt || 0)) {
-window.currentMeeting = structuredClone(latest);
-}
-window.savedMeetings = deduped;
-}
+if (cloudData.rosterOwner && cloudData.rosterOwner!==getLocalWorkspaceOwnerEmail()) throw Error('雲端帳號不符');
+const before=window.currentMeeting;
+if (cloudData.savedMeetings!==undefined) reconcileWorkspace(cloudData);
 mergeRoster(cloudData);
 if (cloudData.brandProfile && typeof cloudData.brandProfile === 'object') {
 const cloudTs = Number(cloudData.brandProfile.updatedAt || 0);
@@ -8648,8 +8752,9 @@ localStorage.setItem(STORAGE_KEYS.BRAND, JSON.stringify(window.brandProfile));
 applyBrandProfileToUi();
 }
 }
-syncFormFromCurrentMeeting();
-persistAllStateImmediately(false);
+if (!writing || briefingKey(before)!==briefingKey(window.currentMeeting) || before.docNo!==window.currentMeeting.docNo) syncFormFromCurrentMeeting();
+else renderSignedWorkersList();
+persistAllStateImmediately(false,true);
 }
 function renderDrivePdfFilesList() {
 updateKpiDashboardStrip();
@@ -8818,7 +8923,7 @@ return null;
 db?.close();
 }
 }
-async function storeBundle(bundle) {
+async function storeBundle(bundle,key='tbm_bundle_v5') {
 let db;
 try {
 db = await openTbmIndexedDb();
@@ -8826,7 +8931,7 @@ await new Promise((resolve, reject) => {
 const tx = db.transaction('kv', 'readwrite');
 tx.oncomplete = resolve;
 tx.onabort = tx.onerror = reject;
-tx.objectStore('kv').put(bundle, 'tbm_bundle_v5');
+tx.objectStore('kv').put(bundle, key);
 });
 return true;
 } catch {
@@ -8851,10 +8956,10 @@ el.classList.toggle('save-error', failed);
 const failBanner = byId('saveFailure');
 if (failBanner) failBanner.hidden = !failed;
 }
-function persistAllStateImmediately(triggerCloud = true) {
+function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) {
 const m = window.currentMeeting;
 if (!m) return;
-if (m.relayRevision && m.relayBasis && m.relayBasis !== briefingKey(m)) {
+if (!workspaceOnly && m.relayRevision && m.relayBasis && m.relayBasis !== briefingKey(m)) {
 showToast('告知內容已變更，請重新發佈並使用新的掃碼連結。', 'info');
 delete m.relayRevision;
 delete m.relayBasis;
@@ -8862,7 +8967,7 @@ delete m.relayKey;
 delete m.relayExpiresAt;
 m.shareRoster = false;
 }
-if (!m.isDefaultUnmodified) {
+if (!workspaceOnly && !m.isDefaultUnmodified) {
 if (triggerCloud) m.updatedAt = Date.now();
 upsertCurrentIntoSavedList();
 }
@@ -8871,6 +8976,7 @@ const bundle = {
 currentMeeting: m,
 savedMeetings: window.savedMeetings,
 ...rosterSnapshot(),
+docRemovals:[...(window.docRemovals||[])],docRestores:[...(window.docRestores||[])],
 savedAt,
 uiState: {
 docNo: m.docNo,
@@ -9891,7 +9997,11 @@ else document.exitFullscreen?.().catch(() => {});
 }
 function commitWorkerSignature(name, contractor, role, sigDataUrl) {
 window.currentMeeting.isDefaultUnmodified = false;
+const matches=window.workerRoster.filter(w=>workerKey(w)===workerKey({name,contractor}));
+const selected=matches.length===1 ? matches[0] : matches.find(w=>w.workerId===window.selectedSignerId);
+window.selectedSignerId='';
 window.currentMeeting.signatures.push({
+workerId:selected?.workerId || '',
 id: 'sig_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
 name,
 contractor: contractor || window.currentMeeting.contractor || '-',
@@ -9912,6 +10022,7 @@ persistAllStateImmediately(true);
 function selectWorkerForSigning(idx, inFullscreen = false) {
 const w = window.workerRoster[idx];
 if (!w) return;
+window.selectedSignerId=w.workerId;
 if (inFullscreen) clearFullscreenCanvas();
 else clearInlineCanvas();
 const c = w.contractor || window.currentMeeting.contractor || '';
@@ -10316,7 +10427,11 @@ if (!name) return showToast('請輸入或點選姓名。', 'error');
 if (!(full ? fsHasInk : inlineHasInk)) return showToast('請先在白色簽名板親筆簽名。', 'error');
 const cropped = cropSignatureCanvasToDataUrl(full ? fsSigCanvas : inlineSigCanvas);
 if (!cropped) return showToast('無法辨識筆跡，請重簽。', 'error');
-if (!repeat && m.signatures.some((s) => workerKey(s) === workerKey({ name, contractor }))) {
+const personKey=workerKey({name,contractor});
+const matches=window.workerRoster.filter(w=>workerKey(w)===personKey);
+const identity=matches.length===1 ? matches[0] : matches.find(w=>w.workerId===window.selectedSignerId);
+if (matches.length>1 && !identity) return showToast('有同名人員，請先從點名名冊選擇正確的人員。','error');
+if (!repeat && m.signatures.some(s=>identity?.workerId && s.workerId ? identity.workerId===s.workerId : workerKey(s)===personKey)) {
 openConfirmDialog('確認重複簽到', `${contractor} 的「${name}」已有簽名，仍要新增一筆嗎？`, () => {
 if (window.currentMeeting === m) submitLocalSignature(full, more, true);
 });
@@ -11371,6 +11486,7 @@ function acceptIncomingGuestSignature(sig, silent = false) {
   m.isDefaultUnmodified = false;
   m.signatures.push({
     ...person,
+    workerId:typeof sig.workerId==='string'?sig.workerId:'',
     id: sig.id,
     signatureDataUrl: sig.signatureDataUrl,
     time: sig.time || getLocalTimeString(),
@@ -11554,6 +11670,8 @@ function getCurrentMeetingBriefObject() {
     ? (window.workerRoster || [])
         .slice(0, 500)
         .map((w) => ({
+          workerId:w.workerId || '',
+          unassigned:!w.contractor,
           name: String(w?.name || '').trim(),
           contractor: String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商',
           role: String(w?.role || '施工人員').trim(),
@@ -11561,11 +11679,11 @@ function getCurrentMeetingBriefObject() {
         .filter((w) => w.name && (!allowedContractors || allowedContractors.has(w.contractor)))
         .slice(0, rosterLimit)
     : [];
-  const allowed = new Set(roster.map(guestWorkerKey));
-  const signed = allowRoster ? (m.signatures || []).map(s=>({
-    name:s.name, contractor:s.contractor || m.contractor || '未分類廠商'
-  })).filter(w=>allowed.has(guestWorkerKey(w))) : [];
-  const signedWorkerKeys = [...new Set(signed.map(guestWorkerKey))];
+  for (const w of roster) w.ambiguous=roster.some(r=>r!==w && r.name===w.name && r.contractor===w.contractor);
+  const signed=roster.filter(w=>(m.signatures||[]).some(s=>
+    s.name===w.name && (s.contractor||m.contractor||'未分類廠商')===w.contractor &&
+    (s.workerId ? s.workerId===w.workerId : !w.ambiguous)));
+  const signedWorkerKeys=[...new Set(signed.map(guestWorkerKey))];
   
   const signedNames = [...new Set(signed.filter(s=>roster.filter(w=>w.name===s.name).length===1).map(s=>s.name))];
   return {
@@ -11759,7 +11877,14 @@ function isGuestModeUrl() {
 
 const GUEST_SELF_PROFILES_KEY = 'tbm_guest_self_profiles_v1';
 let guestRemoteRoster = [];
+let selectedGuestWorkerId='';
+function guestSigningIdentity(name,contractor) {
+  const matches=guestRemoteRoster.filter(w=>w.name===name && w.contractor===contractor);
+  if (matches.length<2) return matches[0] || {name,contractor};
+  return matches.find(w=>w.workerId && w.workerId===selectedGuestWorkerId);
+}
 function guestWorkerKey(w) {
+  if (w.ambiguous && w.workerId) return JSON.stringify(['id',w.workerId]);
   return JSON.stringify([String(w.name || '').trim(), String(w.contractor || '').trim()]);
 }
 function signedGuestKeys(brief, roster) {
@@ -11801,7 +11926,8 @@ function removeGuestSelfProfile(idx) {
   renderGuestSelfProfiles();
 }
 
-function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '') {
+function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '', workerId='') {
+  selectedGuestWorkerId=workerId;
   clearGuestCanvas();
   byId('guestRead').checked = false;
   hideOfflineCode();
@@ -11963,7 +12089,7 @@ active ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white border border-slate
                     ${items
                       .map((w) => {
                         const done = guestSignedNamesSet.has(guestWorkerKey(w));
-                        const selected = curName === w.name && byId('guestInputContractor').value.trim() === w.contractor;
+                        const selected = curName === w.name && byId('guestInputContractor').value.trim() === w.contractor && (!w.ambiguous || selectedGuestWorkerId===w.workerId);
                         const safeName = eventArg(w.name);
                         const safeCon = eventArg(w.contractor || '');
                         const safeRole = eventArg(w.role || '施工人員');
@@ -11971,9 +12097,9 @@ active ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-white border border-slate
                         if (selected) cls = 'bg-slate-900 border-slate-900 text-white shadow-sm';
                         else if (done) cls = 'bg-emerald-50 border-emerald-200 text-emerald-800';
                         return `
-                            <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','roster')" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${cls}">
+                            <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','roster','${eventArg(w.workerId||'')}')" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${cls}">
                                 ${done ? '<i class="fa-solid fa-check text-emerald-600 text-[0.7rem]"></i>' : ''}
-                                <span>${escapeHtml(w.name)}</span>
+                                <span>${escapeHtml(w.name)}${w.ambiguous?(w.unassigned?'・未指定廠商':'・指定廠商'):''}</span>
                                 <span class="text-[0.7rem] opacity-65">(${escapeHtml(w.role || '人員')})</span>
                             </button>
                         `;
@@ -12020,6 +12146,7 @@ function applyGuestMeetingBrief(b) {
   document.getElementById('guestNotesBox').innerHTML =
     `<strong>現場叮嚀：</strong>${escapeHtml(b.notes || '請全員確實遵守工地安全規定。')}`;
 
+  selectedGuestWorkerId="";
   guestRemoteRoster = Array.isArray(b.roster)
     ? b.roster.filter(
         (w) => typeof w?.name === 'string' && typeof w?.contractor === 'string' && typeof w?.role === 'string'
@@ -12116,11 +12243,13 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     return;
   }
 
+  const identity=guestSigningIdentity(name,contractor);
+  if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
   const docNo = guestPageParams?.docNo || '';
   if (
     !bypassDuplicateCheck &&
     !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor})) || guestSignedNamesSet.has(guestWorkerKey({name,contractor})))
+    (hasGuestSignedDocLocally(docNo, guestWorkerKey(identity)) || guestSignedNamesSet.has(guestWorkerKey(identity)))
   ) {
     openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${docNo}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
@@ -12132,6 +12261,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
 
   if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
   const sigRecord = {
+    workerId:identity.workerId || '',
     id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
     revision: guestPageParams.revision || '',
     docNo: guestPageParams.docNo,
@@ -12174,9 +12304,9 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   }
 
   hideOfflineCode();
-  guestSignedNamesSet.add(guestWorkerKey({name,contractor}));
+  guestSignedNamesSet.add(guestWorkerKey(identity));
   if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor}));
+    markGuestSignedDocLocally(docNo, guestWorkerKey(identity));
     if (document.getElementById('guestRememberMeToggle')?.checked) {
       saveGuestSelfProfile(name, contractor, role);
     }
@@ -12454,6 +12584,7 @@ async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
   }
   const enc = await e2eeEncryptJson(
     {
+      workerId:sigRecord.workerId,
       name: sigRecord.name,
       contractor: sigRecord.contractor,
       role: sigRecord.role,
@@ -12662,11 +12793,13 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     return;
   }
 
+  const identity=guestSigningIdentity(name,contractor);
+  if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
   const docNo = guestPageParams?.docNo || '';
   if (
     !bypassDuplicateCheck &&
     !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor})) || guestSignedNamesSet.has(guestWorkerKey({name,contractor})))
+    (hasGuestSignedDocLocally(docNo, guestWorkerKey(identity)) || guestSignedNamesSet.has(guestWorkerKey(identity)))
   ) {
     openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${formatDisplayDocNo(docNo)}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
@@ -12677,6 +12810,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   const cropped = cropSignatureCanvasToDataUrl(targetCanvas);
   if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
   const sigRecord = {
+    workerId:identity.workerId || '',
     id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
     revision: guestPageParams.revision || '',
     docNo: guestPageParams.docNo,
@@ -12726,9 +12860,9 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   }
 
   hideOfflineCode();
-  guestSignedNamesSet.add(guestWorkerKey({name,contractor}));
+  guestSignedNamesSet.add(guestWorkerKey(identity));
   if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor}));
+    markGuestSignedDocLocally(docNo, guestWorkerKey(identity));
     if (document.getElementById('guestRememberMeToggle')?.checked) {
       saveGuestSelfProfile(name, contractor, role);
     }
@@ -13123,6 +13257,7 @@ async function cleanupExpiredRemoteRelays() {
           const isDeleted = targetsToSync.some((t) => Array.isArray(t.deletedSignatureIds) && t.deletedSignatureIds.includes(sig.id));
           if (isDeleted) continue;
           const cleanSig = {
+            workerId:typeof sig.workerId==='string'?sig.workerId:'',
             name: sig.name.trim(),
             contractor: sig.contractor || m.contractor || '-',
             role: sig.role || '施工人員',
@@ -13780,6 +13915,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if (!pending) {
         try { pending=JSON.parse(sessionStorage.getItem(slot)); } catch {}
       }
+      if (!pending && ent.projects.some(p=>p.name?.trim()===name) &&
+          !window.confirm('已有相同名稱的工程專案。仍要建立另一個專案嗎？取消可返回專案清單。')) return;
       let completed=false;
       if (pending) {
         const owned=await projects.where('adminEmails','array-contains',user.email).get({source:'server'});

@@ -110,7 +110,11 @@ function toggleBrowserFullscreen() {
 
 function commitWorkerSignature(name, contractor, role, sigDataUrl) {
   window.currentMeeting.isDefaultUnmodified = false;
+  const matches=window.workerRoster.filter(w=>workerKey(w)===workerKey({name,contractor}));
+  const selected=matches.length===1 ? matches[0] : matches.find(w=>w.workerId===window.selectedSignerId);
+  window.selectedSignerId='';
   window.currentMeeting.signatures.push({
+    workerId:selected?.workerId || '',
     id: 'sig_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
     name,
     contractor: contractor || window.currentMeeting.contractor || '-',
@@ -132,6 +136,7 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
 function selectWorkerForSigning(idx, inFullscreen = false) {
   const w = window.workerRoster[idx];
   if (!w) return;
+  window.selectedSignerId=w.workerId;
   if (inFullscreen) clearFullscreenCanvas();
   else clearInlineCanvas();
   const c = w.contractor || window.currentMeeting.contractor || '';

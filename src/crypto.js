@@ -211,6 +211,7 @@ async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
   }
   const enc = await e2eeEncryptJson(
     {
+      workerId:sigRecord.workerId,
       name: sigRecord.name,
       contractor: sigRecord.contractor,
       role: sigRecord.role,
@@ -419,11 +420,13 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     return;
   }
 
+  const identity=guestSigningIdentity(name,contractor);
+  if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
   const docNo = guestPageParams?.docNo || '';
   if (
     !bypassDuplicateCheck &&
     !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor})) || guestSignedNamesSet.has(guestWorkerKey({name,contractor})))
+    (hasGuestSignedDocLocally(docNo, guestWorkerKey(identity)) || guestSignedNamesSet.has(guestWorkerKey(identity)))
   ) {
     openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${formatDisplayDocNo(docNo)}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
@@ -434,6 +437,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   const cropped = cropSignatureCanvasToDataUrl(targetCanvas);
   if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
   const sigRecord = {
+    workerId:identity.workerId || '',
     id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
     revision: guestPageParams.revision || '',
     docNo: guestPageParams.docNo,
@@ -483,9 +487,9 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   }
 
   hideOfflineCode();
-  guestSignedNamesSet.add(guestWorkerKey({name,contractor}));
+  guestSignedNamesSet.add(guestWorkerKey(identity));
   if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor}));
+    markGuestSignedDocLocally(docNo, guestWorkerKey(identity));
     if (document.getElementById('guestRememberMeToggle')?.checked) {
       saveGuestSelfProfile(name, contractor, role);
     }
@@ -880,6 +884,7 @@ async function cleanupExpiredRemoteRelays() {
           const isDeleted = targetsToSync.some((t) => Array.isArray(t.deletedSignatureIds) && t.deletedSignatureIds.includes(sig.id));
           if (isDeleted) continue;
           const cleanSig = {
+            workerId:typeof sig.workerId==='string'?sig.workerId:'',
             name: sig.name.trim(),
             contractor: sig.contractor || m.contractor || '-',
             role: sig.role || '施工人員',

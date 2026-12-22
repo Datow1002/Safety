@@ -598,6 +598,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if (!pending) {
         try { pending=JSON.parse(sessionStorage.getItem(slot)); } catch {}
       }
+      if (!pending && ent.projects.some(p=>p.name?.trim()===name) &&
+          !window.confirm('已有相同名稱的工程專案。仍要建立另一個專案嗎？取消可返回專案清單。')) return;
       let completed=false;
       if (pending) {
         const owned=await projects.where('adminEmails','array-contains',user.email).get({source:'server'});

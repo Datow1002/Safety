@@ -343,7 +343,11 @@ function submitLocalSignature(full, more, repeat = false) {
   if (!(full ? fsHasInk : inlineHasInk)) return showToast('請先在白色簽名板親筆簽名。', 'error');
   const cropped = cropSignatureCanvasToDataUrl(full ? fsSigCanvas : inlineSigCanvas);
   if (!cropped) return showToast('無法辨識筆跡，請重簽。', 'error');
-  if (!repeat && m.signatures.some((s) => workerKey(s) === workerKey({ name, contractor }))) {
+  const personKey=workerKey({name,contractor});
+  const matches=window.workerRoster.filter(w=>workerKey(w)===personKey);
+  const identity=matches.length===1 ? matches[0] : matches.find(w=>w.workerId===window.selectedSignerId);
+  if (matches.length>1 && !identity) return showToast('有同名人員，請先從點名名冊選擇正確的人員。','error');
+  if (!repeat && m.signatures.some(s=>identity?.workerId && s.workerId ? identity.workerId===s.workerId : workerKey(s)===personKey)) {
     openConfirmDialog('確認重複簽到', `${contractor} 的「${name}」已有簽名，仍要新增一筆嗎？`, () => {
       if (window.currentMeeting === m) submitLocalSignature(full, more, true);
     });

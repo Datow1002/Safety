@@ -214,6 +214,7 @@ function acceptIncomingGuestSignature(sig, silent = false) {
   m.isDefaultUnmodified = false;
   m.signatures.push({
     ...person,
+    workerId:typeof sig.workerId==='string'?sig.workerId:'',
     id: sig.id,
     signatureDataUrl: sig.signatureDataUrl,
     time: sig.time || getLocalTimeString(),

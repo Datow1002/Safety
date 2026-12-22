@@ -72,7 +72,7 @@ async function readIdbValue(key) {
   }
 }
 
-async function storeBundle(bundle) {
+async function storeBundle(bundle,key='tbm_bundle_v5') {
   let db;
   try {
     db = await openTbmIndexedDb();
@@ -80,7 +80,7 @@ async function storeBundle(bundle) {
       const tx = db.transaction('kv', 'readwrite');
       tx.oncomplete = resolve;
       tx.onabort = tx.onerror = reject;
-      tx.objectStore('kv').put(bundle, 'tbm_bundle_v5');
+      tx.objectStore('kv').put(bundle, key);
     });
     return true;
   } catch {
@@ -107,10 +107,10 @@ function showSaveStatus(label, failed = false) {
   if (failBanner) failBanner.hidden = !failed;
 }
 
-function persistAllStateImmediately(triggerCloud = true) {
+function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) {
   const m = window.currentMeeting;
   if (!m) return;
-  if (m.relayRevision && m.relayBasis && m.relayBasis !== briefingKey(m)) {
+  if (!workspaceOnly && m.relayRevision && m.relayBasis && m.relayBasis !== briefingKey(m)) {
     showToast('告知內容已變更，請重新發佈並使用新的掃碼連結。', 'info');
     delete m.relayRevision;
     delete m.relayBasis;
@@ -118,7 +118,7 @@ function persistAllStateImmediately(triggerCloud = true) {
     delete m.relayExpiresAt;
     m.shareRoster = false;
   }
-  if (!m.isDefaultUnmodified) {
+  if (!workspaceOnly && !m.isDefaultUnmodified) {
     if (triggerCloud) m.updatedAt = Date.now();
     upsertCurrentIntoSavedList();
   }
@@ -127,6 +127,7 @@ function persistAllStateImmediately(triggerCloud = true) {
     currentMeeting: m,
     savedMeetings: window.savedMeetings,
     ...rosterSnapshot(),
+    docRemovals:[...(window.docRemovals||[])],docRestores:[...(window.docRestores||[])],
     savedAt,
     uiState: {
       docNo: m.docNo,

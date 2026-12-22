@@ -110,6 +110,8 @@ function getCurrentMeetingBriefObject() {
     ? (window.workerRoster || [])
         .slice(0, 500)
         .map((w) => ({
+          workerId:w.workerId || '',
+          unassigned:!w.contractor,
           name: String(w?.name || '').trim(),
           contractor: String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商',
           role: String(w?.role || '施工人員').trim(),
@@ -117,11 +119,11 @@ function getCurrentMeetingBriefObject() {
         .filter((w) => w.name && (!allowedContractors || allowedContractors.has(w.contractor)))
         .slice(0, rosterLimit)
     : [];
-  const allowed = new Set(roster.map(guestWorkerKey));
-  const signed = allowRoster ? (m.signatures || []).map(s=>({
-    name:s.name, contractor:s.contractor || m.contractor || '未分類廠商'
-  })).filter(w=>allowed.has(guestWorkerKey(w))) : [];
-  const signedWorkerKeys = [...new Set(signed.map(guestWorkerKey))];
+  for (const w of roster) w.ambiguous=roster.some(r=>r!==w && r.name===w.name && r.contractor===w.contractor);
+  const signed=roster.filter(w=>(m.signatures||[]).some(s=>
+    s.name===w.name && (s.contractor||m.contractor||'未分類廠商')===w.contractor &&
+    (s.workerId ? s.workerId===w.workerId : !w.ambiguous)));
+  const signedWorkerKeys=[...new Set(signed.map(guestWorkerKey))];
   // Older clients can only represent unambiguous names.
   const signedNames = [...new Set(signed.filter(s=>roster.filter(w=>w.name===s.name).length===1).map(s=>s.name))];
   return {
@@ -315,7 +317,14 @@ function isGuestModeUrl() {
 
 const GUEST_SELF_PROFILES_KEY = 'tbm_guest_self_profiles_v1';
 let guestRemoteRoster = [];
+let selectedGuestWorkerId='';
+function guestSigningIdentity(name,contractor) {
+  const matches=guestRemoteRoster.filter(w=>w.name===name && w.contractor===contractor);
+  if (matches.length<2) return matches[0] || {name,contractor};
+  return matches.find(w=>w.workerId && w.workerId===selectedGuestWorkerId);
+}
 function guestWorkerKey(w) {
+  if (w.ambiguous && w.workerId) return JSON.stringify(['id',w.workerId]);
   return JSON.stringify([String(w.name || '').trim(), String(w.contractor || '').trim()]);
 }
 function signedGuestKeys(brief, roster) {
@@ -357,7 +366,8 @@ function removeGuestSelfProfile(idx) {
   renderGuestSelfProfiles();
 }
 
-function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '') {
+function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '', workerId='') {
+  selectedGuestWorkerId=workerId;
   clearGuestCanvas();
   byId('guestRead').checked = false;
   hideOfflineCode();
@@ -519,7 +529,7 @@ function renderGuestRosterPicker() {
                     ${items
                       .map((w) => {
                         const done = guestSignedNamesSet.has(guestWorkerKey(w));
-                        const selected = curName === w.name && byId('guestInputContractor').value.trim() === w.contractor;
+                        const selected = curName === w.name && byId('guestInputContractor').value.trim() === w.contractor && (!w.ambiguous || selectedGuestWorkerId===w.workerId);
                         const safeName = eventArg(w.name);
                         const safeCon = eventArg(w.contractor || '');
                         const safeRole = eventArg(w.role || '施工人員');
@@ -527,9 +537,9 @@ function renderGuestRosterPicker() {
                         if (selected) cls = 'bg-slate-900 border-slate-900 text-white shadow-sm';
                         else if (done) cls = 'bg-emerald-50 border-emerald-200 text-emerald-800';
                         return `
-                            <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','roster')" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${cls}">
+                            <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','roster','${eventArg(w.workerId||'')}')" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${cls}">
                                 ${done ? '<i class="fa-solid fa-check text-emerald-600 text-[0.7rem]"></i>' : ''}
-                                <span>${escapeHtml(w.name)}</span>
+                                <span>${escapeHtml(w.name)}${w.ambiguous?(w.unassigned?'・未指定廠商':'・指定廠商'):''}</span>
                                 <span class="text-[0.7rem] opacity-65">(${escapeHtml(w.role || '人員')})</span>
                             </button>
                         `;
@@ -576,6 +586,7 @@ function applyGuestMeetingBrief(b) {
   document.getElementById('guestNotesBox').innerHTML =
     `<strong>現場叮嚀：</strong>${escapeHtml(b.notes || '請全員確實遵守工地安全規定。')}`;
 
+  selectedGuestWorkerId="";
   guestRemoteRoster = Array.isArray(b.roster)
     ? b.roster.filter(
         (w) => typeof w?.name === 'string' && typeof w?.contractor === 'string' && typeof w?.role === 'string'
@@ -672,11 +683,13 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     return;
   }
 
+  const identity=guestSigningIdentity(name,contractor);
+  if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
   const docNo = guestPageParams?.docNo || '';
   if (
     !bypassDuplicateCheck &&
     !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor})) || guestSignedNamesSet.has(guestWorkerKey({name,contractor})))
+    (hasGuestSignedDocLocally(docNo, guestWorkerKey(identity)) || guestSignedNamesSet.has(guestWorkerKey(identity)))
   ) {
     openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${docNo}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
@@ -688,6 +701,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
 
   if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
   const sigRecord = {
+    workerId:identity.workerId || '',
     id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
     revision: guestPageParams.revision || '',
     docNo: guestPageParams.docNo,
@@ -730,9 +744,9 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   }
 
   hideOfflineCode();
-  guestSignedNamesSet.add(guestWorkerKey({name,contractor}));
+  guestSignedNamesSet.add(guestWorkerKey(identity));
   if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor}));
+    markGuestSignedDocLocally(docNo, guestWorkerKey(identity));
     if (document.getElementById('guestRememberMeToggle')?.checked) {
       saveGuestSelfProfile(name, contractor, role);
     }

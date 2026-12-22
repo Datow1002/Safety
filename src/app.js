@@ -588,6 +588,8 @@ async function restoreAllLocalState() {
       const ui = JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_STATE));
       if (ui && ui.docNo === bestBundle.currentMeeting?.docNo) bestBundle.uiState = ui;
     } catch {}
+    window.docRemovals = new Map(bestBundle.docRemovals || []);
+    window.docRestores = new Set(bestBundle.docRestores || []);
     window.savedMeetings = dedupeSavedMeetings(Array.isArray(bestBundle.savedMeetings) ? bestBundle.savedMeetings : []);
     window.workerRoster = Array.isArray(bestBundle.workerRoster)
       ? bestBundle.workerRoster.filter(
@@ -838,6 +840,7 @@ function confirmCreateNewMeeting() {
 
 function deleteSavedMeeting(docNo) {
   openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, () => {
+    (window.docRemovals ||= new Map()).set(generateMeetingKey(),docNo);
     window.savedMeetings = window.savedMeetings.filter((m) => m.docNo !== docNo);
     if (window.currentMeeting.docNo === docNo) {
       window.currentMeeting =
@@ -848,7 +851,7 @@ function deleteSavedMeeting(docNo) {
     }
     renderSavedRecordsList();
     renderQuickHistoryDropdown();
-    persistAllStateImmediately(true);
+    persistAllStateImmediately(true,true);
     showToast('已刪除該筆紀錄', 'info');
   });
 }
