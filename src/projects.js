@@ -112,7 +112,7 @@
     return {
       label: '免費版',
       cls: 'bg-slate-100 text-slate-600 border border-slate-300',
-      desc: '目前方案：免費版（本機保留 30 天、QR 掃碼名冊上限 20 人、A4 匯出含低調浮水印）',
+      desc: '目前方案：免費版（本機紀錄超過 30 天仍可查閱及逐筆匯出、QR 掃碼名冊上限 20 人、A4 匯出含低調浮水印）',
     };
   }
 
@@ -576,6 +576,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     doApply(false);
   };
 
+  const pendingProjectCreates = new Map();
   window.createEnterpriseProjectPrompt = async function () {
     const db = getDb(); if (ent.creatingProject || ent.busy) return;
     if (!db || !ent.user) return showToast('請先登入企業專案帳號', 'error');
@@ -584,22 +585,61 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const code = (byId('entNewProjCode')?.value || '').trim() || `PRJ-${new Date().getFullYear()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const client = (byId('entNewProjClient')?.value || '').trim() || '業主單位';
     const contractor = (byId('entNewProjContractor')?.value || '').trim() || '主要承攬商';
-    const inviteCode = 'TBM-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-    const ts = nowStr(); ent.creatingProject = true; ent.busy = true;
+    const user = ent.user;
+    const key = JSON.stringify([user.uid,name,byId('entNewProjCode')?.value?.trim() || '',client,contractor]);
+    const slot = 'tbm_pending_create_' + sha256HexSync(key);
+    const button = byId('entCreateProject');
+    const label = button?.textContent;
+    ent.creatingProject = true;
+    if (button) { button.disabled=true; button.textContent='建立中…'; }
     try {
-      const ref = await db.collection('projects').add({
-        code, name, client, contractors: [contractor], status: 'active',
-        pmEmail: ent.user.email, pmName: ent.user.name,
-        adminEmails: [ent.user.email], memberEmails: [ent.user.email], inviteCode, createdAt: ts, updatedAt: ts,
-        members: [{ email: ent.user.email, name: ent.user.name, title: '專案負責人 (PM)', role: 'pm', joinedAt: ts }],
-      });
-      await db.collection('inviteCodes').doc(inviteCode).set({ projectId: ref.id, projectName: name, createdAt: ts });
-      await withProject(db, {id:ref.id}, tx => tx.set(ref.collection('handoverLogs').doc(), { at: ts, fromName: '系統建檔', fromEmail: '', toName: ent.user.name, toEmail: ent.user.email, operator: ent.user.name, note: '建立工程專案與專屬檔案室。' }));
-      ent.selectedProjectId = ref.id;
-      ent.activeSubTab = 'archive';
+      const projects=db.collection('projects');
+      let pending=pendingProjectCreates.get(key);
+      if (!pending) {
+        try { pending=JSON.parse(sessionStorage.getItem(slot)); } catch {}
+      }
+      let completed=false;
+      if (pending) {
+        const owned=await projects.where('adminEmails','array-contains',user.email).get({source:'server'});
+        if (owned.metadata?.fromCache || owned.metadata?.hasPendingWrites) throw Error('請等候伺服器同步完成');
+        completed=owned.docs.some(d=>d.id===pending.id);
+      } else {
+        pending={id:projects.doc().id,code,inviteCode:'TBM-'+crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase(),ts:nowStr()};
+        pendingProjectCreates.set(key,pending);
+        try {sessionStorage.setItem(slot,JSON.stringify(pending));} catch {}
+      }
+      if (user.uid!==ent.user?.uid) return;
+      const {id,inviteCode,ts}=pending;
+      if (!completed) {
+        const ref=projects.doc(id);
+        const batch=db.batch();
+        batch.set(ref, {
+          code:pending.code, name, client, contractors:[contractor], status:'active',
+          pmEmail:user.email, pmName:user.name, adminEmails:[user.email], memberEmails:[user.email],
+          inviteCode, createdAt:ts, updatedAt:ts,
+          members:[{email:user.email,name:user.name,title:'專案負責人 (PM)',role:'pm',joinedAt:ts}]
+        });
+        batch.set(db.collection('inviteCodes').doc(inviteCode),{projectId:id,projectName:name,createdAt:ts});
+        batch.set(ref.collection('handoverLogs').doc('created'),{at:ts,fromName:'系統建檔',fromEmail:'',toName:user.name,
+          toEmail:user.email,operator:user.name,note:'建立工程專案與專屬檔案室。'});
+        await batch.commit();
+      }
+      if (user.uid!==ent.user?.uid) return;
+      ent.selectedProjectId=id;
+      ent.activeSubTab='archive';
       await window.refreshEnterpriseProjects();
-      showToast(`已建立專案「${name}」！`, 'success'); const inp = byId('entNewProjName'); if (inp) inp.value = '';
-    } catch (e) { showToast('建立失敗：' + (e.message || e), 'error'); } finally { ent.creatingProject = false; ent.busy = false; renderEnterpriseWorkspace(); }
+      if (user.uid!==ent.user?.uid) return;
+      if (!ent.projects.some(x=>x.id===id)) return showToast('建案已送出，請重新整理確認。重試會核對原建案。','warning');
+      pendingProjectCreates.delete(key);
+      try {sessionStorage.removeItem(slot);} catch {}
+      showToast(`已建立專案「${name}」！`,'success');
+    } catch (e) {
+      showToast('未確認建案成功，請使用原資料重試。' + (e.message || e),'error');
+    } finally {
+      ent.creatingProject=false;
+      const current=byId('entCreateProject');
+      if (current) { current.disabled=!!ent.busy; if(current===button) current.textContent=label; }
+    }
   };
 
   window.joinEnterpriseProjectByCode = async function (raw) {
@@ -1361,7 +1401,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }
     if (!window.isEnterprisePlanActive()) {
       const desc = window.isFreePlanActive()
-        ? '免費版提供本機離線簽到（30 天保留）、基本 QR 掃碼點名（上限 20 人）與含浮水印 A4 PDF 匯出。升級企業版即可解鎖多人協作、PM 審核鎖定、負責人移交與雲端永久封存。'
+        ? '免費版提供本機離線簽到（超過 30 天仍可查閱及逐筆匯出）、基本 QR 掃碼點名（上限 20 人）與含浮水印 A4 PDF 匯出。升級企業版即可解鎖多人協作、PM 審核鎖定、負責人移交與雲端永久封存。'
         : '您目前為專業版 Pro，已享有去浮水印、無限歷史紀錄與個人 Google 雲端硬碟歸檔。升級企業版即可解鎖多人協作專案室、PM 審核鎖定與負責人移交。';
       mount.innerHTML = `<div class="saas-card overflow-hidden border border-slate-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-slate-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.72rem] text-slate-300 flex items-center gap-1.5 flex-wrap">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）<span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div><div class="p-6 text-center bg-slate-50/80 space-y-2"><div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-100 text-amber-700"><i class="fa-solid fa-lock"></i></div><h3 class="text-sm font-bold text-slate-900">此功能為企業版專屬</h3><p class="text-xs text-slate-600 max-w-md mx-auto">${desc}</p></div></div>`;
       window.renderAccountPlanBadges();
@@ -1373,7 +1413,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const opts = ent.projects.map((x) => `<option value="${escapeHtml(x.id)}" ${p && x.id === p.id ? 'selected' : ''}>${x.status === 'archived' ? '[已封存] ' : ''}${escapeHtml(x.code)} ｜ ${escapeHtml(x.name)}</option>`).join('');
     let body = '';
     if (!p) {
-      body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">建立第一個工程專案（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" ${ent.busy ? 'disabled' : ''} class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs disabled:opacity-60">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
+      body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">建立第一個工程專案（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" id="entCreateProject" onclick="createEnterpriseProjectPrompt()" ${ent.busy || ent.creatingProject ? 'disabled' : ''} class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs disabled:opacity-60">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
     } else if (ent.activeSubTab === 'archive') {
       const list = ent.records.filter((r) => ent.archiveFilter === 'all' || r.status === ent.archiveFilter);
       const nowD = new Date(), z2 = (n) => String(n).padStart(2, '0');
@@ -1407,7 +1447,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             <input id="entInspReg" oninput="updateInspectionRegSuggestions()" placeholder="違反職安法規條文（例：營造安全衛生設施標準 §19）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg">
             <div id="entInspRegSuggest" class="flex flex-wrap items-center gap-1.5 empty:hidden"></div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input id="entInspContractor" value="${escapeHtml(p.contractor || '')}" placeholder="責任承攬商" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
+              <input id="entInspContractor" value="${escapeHtml(p.contractors?.[0] || p.contractor || '')}" placeholder="責任承攬商" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
               <input id="entInspLocation" placeholder="稽查位置／樓層" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
               <select id="entInspSeverity" class="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white">
                 <option value="normal">一般（限期改善）</option>
@@ -1499,7 +1539,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       </div>`;
     } else if (ent.activeSubTab === 'team') {
       const mHtml = (p.members || []).map((m) => `<div class="bg-white rounded-xl border ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? 'border-teal-400' : 'border-slate-200'} px-3 py-2 flex items-center justify-between"><div><div class="text-xs font-bold">${escapeHtml(m.name)} ${(m.email || '').toLowerCase() === (p.pmEmail || '').toLowerCase() ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-teal-600 text-white text-[0.65rem]">負責人</span>' : ''}</div><div class="text-[0.72rem] text-slate-500">${escapeHtml(m.title || '成員')} ・ ${escapeHtml(m.email)}</div></div></div>`).join('');
-      body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="space-y-2"><div class="text-xs font-extrabold">工程小組成員（${(p.members || []).length} 人）</div>${mHtml}</div><div class="space-y-3"><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="text-xs font-extrabold">邀請碼：${escapeHtml(p.inviteCode)}</div><button type="button" onclick="copyEnterpriseInviteLink()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">複製邀請連結（貼到 LINE）</button></div><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="flex gap-2"><input id="entJoinCodeInput" placeholder="邀請碼" class="flex-1 h-9 px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="px-3 bg-teal-600 text-white font-bold rounded-lg text-xs">加入</button></div><input id="entNewProjName" placeholder="或輸入新專案名稱" class="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"><button type="button" onclick="createEnterpriseProjectPrompt()" ${ent.busy ? 'disabled' : ''} class="w-full bg-slate-100 font-bold py-2 rounded-lg text-xs disabled:opacity-60">＋ 建立新專案</button></div></div></div>`;
+      body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div class="space-y-2"><div class="text-xs font-extrabold">工程小組成員（${(p.members || []).length} 人）</div>${mHtml}</div><div class="space-y-3"><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="text-xs font-extrabold">邀請碼：${escapeHtml(p.inviteCode)}</div><button type="button" onclick="copyEnterpriseInviteLink()" class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs">複製邀請連結（貼到 LINE）</button></div><div class="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2"><div class="flex gap-2"><input id="entJoinCodeInput" placeholder="邀請碼" class="flex-1 h-9 px-2.5 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="px-3 bg-teal-600 text-white font-bold rounded-lg text-xs">加入</button></div><input id="entNewProjName" placeholder="或輸入新專案名稱" class="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"><button type="button" id="entCreateProject" onclick="createEnterpriseProjectPrompt()" ${ent.busy || ent.creatingProject ? 'disabled' : ''} class="w-full bg-slate-100 font-bold py-2 rounded-lg text-xs disabled:opacity-60">＋ 建立新專案</button></div></div></div>`;
     } else if (ent.activeSubTab === 'handover') {
       const pmAdmin = normalizedEmails(p.adminEmails).includes(roleEmail(p.pmEmail));
       const choices = pmAdmin
@@ -1656,7 +1696,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (isArchived(p)) { showToast('此專案已封存，無法新增稽查缺失。', 'warning'); return; }
     const desc = (byId('entInspDesc')?.value || '').trim();
     const reg = (byId('entInspReg')?.value || '').trim();
-    const contractor = (byId('entInspContractor')?.value || '').trim() || p.contractor || '';
+    const contractor = (byId('entInspContractor')?.value || '').trim() || p.contractors?.[0] || p.contractor || '';
     const location = (byId('entInspLocation')?.value || '').trim();
     const severity = byId('entInspSeverity')?.value || 'normal';
     const dueDate = byId('entInspDueDate')?.value || '';
@@ -2075,7 +2115,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
           </tr>
           <tr>
             <th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 7px; text-align:left;">主要承攬商</th>
-            <td style="border:1px solid #0f172a; padding:5px 7px;">${escapeHtml(p.contractor || '-')}</td>
+            <td style="border:1px solid #0f172a; padding:5px 7px;">${escapeHtml(p.contractors?.[0] || p.contractor || '-')}</td>
             <th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 7px; text-align:left;">當日工安摘要</th>
             <td style="border:1px solid #0f172a; padding:5px 7px;">TBM ${summary.tbmCount} 場（已核備 ${summary.tbmApproved}）｜ 稽查缺失 ${summary.inspTotal} 件（待改善 ${summary.inspOpen}）</td>
           </tr>

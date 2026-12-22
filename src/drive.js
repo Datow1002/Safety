@@ -47,6 +47,11 @@ function restoreGoogleAuthFromStorage() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.accessToken && Date.now() < parsed.expiresAt - 15000) {
+        const owner=getLocalWorkspaceOwnerEmail();
+        if (owner && parsed.user?.email?.trim().toLowerCase()!==owner) {
+          sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
+          return false;
+        }
         window.googleAuthState = parsed;
         scheduleSilentRefresh();
         return true;
@@ -130,7 +135,7 @@ async function resetLocalWorkspaceForAccountSwitch() {
     return false;
   }
   window.savedMeetings = [];
-  if (Array.isArray(window.workerRoster)) window.workerRoster = [];
+  resetRosterWorkspace();
   if (typeof createDefaultMeeting === 'function') {
     window.currentMeeting = createDefaultMeeting(true);
   }
@@ -145,6 +150,7 @@ async function finalizeGoogleAccountSignIn(user, accessToken, expiresAt, silentM
   window.googleAuthState.expiresAt = expiresAt;
   window.googleAuthState.user = user;
   setLocalWorkspaceOwnerEmail(user.email);
+  moveRosterOwner(user.email);
   saveGoogleAuthPersistence();
   scheduleSilentRefresh();
   closeCommercialWelcomeModal(false);
@@ -454,24 +460,38 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false,
   return await res.json();
 }
 
+let cloudWriteQueue = Promise.resolve();
 async function syncDatabaseToCloud(silent = true) {
-  const payload = {
-    savedMeetings: window.savedMeetings,
-    workerRoster: window.workerRoster,
-    deletedWorkerKeys: typeof loadDeletedWorkerKeys === 'function' ? loadDeletedWorkerKeys() : (window.deletedWorkerKeys || []),
-    brandProfile: window.brandProfile || DEFAULT_BRAND_PROFILE,
-    updatedAt: Date.now(),
-  };
+  const owner = window.googleAuthState.user?.email;
+  cloudWriteQueue = cloudWriteQueue.catch(()=>{}).then(()=>writeWorkspace(owner,silent));
+  return cloudWriteQueue;
+}
+async function writeWorkspace(owner,silent) {
+  const same = () => owner && window.googleAuthState.user?.email===owner && getLocalWorkspaceOwnerEmail()===owner.trim().toLowerCase();
+  if (!same()) return;
   try {
     if (isPersonalDriveConnected()) {
       const folderId = await ensurePersonalDriveFolder();
+      if (!same()) return;
       if (!window.googleAuthState.dbFileId) {
         const q = encodeURIComponent(`name='${PERSONAL_DB_FILENAME}' and '${folderId}' in parents and trashed=false`);
         const sd = await (
           await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
         ).json();
+        if (!same()) return;
         if (sd.files?.length > 0) window.googleAuthState.dbFileId = sd.files[0].id;
       }
+      // Reconcile roster changes made by other devices before replacing the workspace.
+      if (window.googleAuthState.dbFileId) {
+        const remote = await (await driveApiFetch('https://www.googleapis.com/drive/v3/files/'+window.googleAuthState.dbFileId+'?alt=media')).json();
+        if (!same()) return;
+        mergeRoster(remote);
+        if (byId('rosterModal')?.classList.contains('flex')) renderRosterModalList();
+        renderRosterChips();
+        renderFullscreenRosterStrip();
+      }
+      const payload = {savedMeetings:window.savedMeetings, ...rosterSnapshot(),
+        brandProfile:window.brandProfile || DEFAULT_BRAND_PROFILE, updatedAt:Date.now()};
       const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
       if (window.googleAuthState.dbFileId) {
         await driveApiFetch(
@@ -495,6 +515,7 @@ async function syncDatabaseToCloud(silent = true) {
             body: mp.body,
           })
         ).json();
+        if (!same()) return;
         if (!cd.id) throw Error('雲端未回傳檔案 ID');
         if (cd.id) {
           window.googleAuthState.dbFileId = cd.id;
@@ -535,7 +556,22 @@ async function listPersonalDriveProjectFiles() {
   return window.cloudDriveProjectFiles;
 }
 
+const driveProjectSaves = new Map();
 async function saveCurrentProjectToDrive() {
+  const m=window.currentMeeting;
+  if (!m) return;
+  const key=JSON.stringify([window.googleAuthState.user?.email,m.docNo]);
+  if (driveProjectSaves.has(key)) return driveProjectSaves.get(key);
+  const buttons=[...document.querySelectorAll('[onclick="saveCurrentProjectToDrive()"]')].filter(b=>!b.disabled);
+  for (const button of buttons) { button.disabled=true; button.setAttribute('aria-busy','true'); }
+  const saving=writeDriveProject().finally(()=>{
+    driveProjectSaves.delete(key);
+    for (const button of buttons) { button.disabled=false; button.removeAttribute('aria-busy'); }
+  });
+  driveProjectSaves.set(key,saving);
+  return saving;
+}
+async function writeDriveProject() {
   const m = window.currentMeeting;
   if (!m) return;
   m.isDefaultUnmodified = false;
@@ -548,6 +584,7 @@ async function saveCurrentProjectToDrive() {
     signInWithGoogleAccount(false);
     return;
   }
+  const owner=window.googleAuthState.user?.email;
   showToast('⏳ 正在儲存雲端專案...', 'info');
   try {
     const safeName =
@@ -560,10 +597,22 @@ async function saveCurrentProjectToDrive() {
       type: 'tbm_project_v5',
       savedAt: Date.now(),
       meeting: JSON.parse(JSON.stringify(m)),
-      workerRoster: window.workerRoster,
     };
+    for (const key of ['workerRoster','deletedWorkerKeys','rosterRemoved','rosterOwner']) delete payload.meeting[key];
     const folderId = await ensurePersonalDriveFolder();
+    if (owner!==window.googleAuthState.user?.email) return;
     let fileId = m.cloudProjectFileId || null;
+    if (!fileId && m.docNo) {
+      const doc = String(m.docNo).replaceAll('\\','\\\\').replaceAll("'", "\\'");
+      const q = encodeURIComponent(`'${folderId}' in parents and trashed=false and mimeType='application/json' and appProperties has { key='docNo' and value='${doc}' }`);
+      const matches = await (await driveApiFetch('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id)&pageSize=2')).json();
+      if (owner!==window.googleAuthState.user?.email) return;
+      if (matches.files?.length>1) throw Error('已有多份相同單號，請先在雲端專案選擇要更新的檔案。');
+      if (matches.files?.length===1) {
+        if (!confirm('雲端已有相同單號，確定以目前內容更新該份檔案？')) return;
+        fileId=matches.files[0].id;
+      }
+    }
     const appProps = buildSafeDriveAppProperties({
       docNo: m.docNo,
       projectName: m.projectName || '未命名工程',
@@ -580,6 +629,7 @@ async function saveCurrentProjectToDrive() {
         { method: 'PATCH', headers: { 'Content-Type': mp.contentType }, body: mp.body }
       );
       if (ur.ok) savedFile = await ur.json();
+      if (owner!==window.googleAuthState.user?.email) return;
     }
     if (!savedFile) {
       const mp = buildMultipartRelatedBody(
@@ -594,6 +644,7 @@ async function saveCurrentProjectToDrive() {
       if (!cr.ok) throw new Error(`建立雲端專案失敗 (HTTP ${cr.status})`);
       savedFile = await cr.json();
     }
+    if (owner!==window.googleAuthState.user?.email) return;
     m.cloudProjectFileId = savedFile.id;
     persistAllStateImmediately(false);
     await listPersonalDriveProjectFiles();
@@ -605,13 +656,16 @@ async function saveCurrentProjectToDrive() {
 }
 
 async function loadCloudProjectByFileId(fileId, goToSignTab = false) {
+  const account=window.googleAuthState.user?.email;
   showToast('⏳ 正在載入雲端專案...', 'info');
   try {
     const res = await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
     const data = await res.json();
+    if (account!==window.googleAuthState.user?.email) return;
     const meeting = data?.meeting || (data?.docNo ? data : null);
     if (!validMeeting(meeting)) throw new Error('此檔案缺少必要欄位或格式無法辨識');
     upsertCurrentIntoSavedList();
+    for (const key of ['workerRoster','deletedWorkerKeys','rosterRemoved','rosterOwner']) delete meeting[key];
     meeting.cloudProjectFileId = fileId;
     meeting.isDefaultUnmodified = false;
     window.currentMeeting = meeting;
@@ -724,17 +778,21 @@ async function pullFromCloudNow(silent = false) {
     if (!silent) signInWithGoogleAccount(false);
     return;
   }
+  const owner=window.googleAuthState.user?.email;
   if (!silent) showToast('⏳ 正在同步 Google 雲端資料...', 'info');
   try {
     const folderId = await ensurePersonalDriveFolder();
+    if (!owner || owner!==window.googleAuthState.user?.email || owner.trim().toLowerCase()!==getLocalWorkspaceOwnerEmail()) return;
     const q = encodeURIComponent(`name='${PERSONAL_DB_FILENAME}' and '${folderId}' in parents and trashed=false`);
     const sd = await (await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)).json();
+    if (owner!==window.googleAuthState.user?.email) return;
     if (sd.files?.length > 0) {
       window.googleAuthState.dbFileId = sd.files[0].id;
       saveGoogleAuthPersistence();
       const cloudData = await (
         await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${sd.files[0].id}?alt=media`)
       ).json();
+      if (owner!==window.googleAuthState.user?.email) return;
       mergeCloudDatabaseIntoLocal(cloudData);
     }
     await listPersonalDriveProjectFiles();
@@ -746,8 +804,8 @@ async function pullFromCloudNow(silent = false) {
 }
 
 function mergeCloudDatabaseIntoLocal(cloudData) {
-  if (!cloudData) return;
- if (Array.isArray(cloudData.savedMeetings)) {
+  if (!cloudData || cloudData.meeting || cloudData.docNo) return;
+  if (Array.isArray(cloudData.savedMeetings)) {
     const combined = [...(window.savedMeetings || []), ...cloudData.savedMeetings.filter(validMeeting)];
     const deduped = typeof dedupeSavedMeetings === 'function' ? dedupeSavedMeetings(combined) : combined;
     const curKey = typeof meetingDedupeKey === 'function' ? meetingDedupeKey(window.currentMeeting) : window.currentMeeting.docNo;
@@ -759,25 +817,7 @@ function mergeCloudDatabaseIntoLocal(cloudData) {
     }
     window.savedMeetings = deduped;
  }
-  const localDel = typeof loadDeletedWorkerKeys === 'function' ? loadDeletedWorkerKeys() : (Array.isArray(window.deletedWorkerKeys) ? window.deletedWorkerKeys : []);
-  const cloudDel = Array.isArray(cloudData.deletedWorkerKeys) ? cloudData.deletedWorkerKeys : [];
-  const deletedSet = new Set([...localDel, ...cloudDel]);
-  if (cloudDel.length && typeof saveDeletedWorkerKeys === 'function') {
-    saveDeletedWorkerKeys([...deletedSet]);
-  }
-  if (deletedSet.size && Array.isArray(window.workerRoster)) {
-    window.workerRoster = window.workerRoster.filter((w) => !deletedSet.has(workerKey(w)));
-  }
-  if (Array.isArray(cloudData.workerRoster)) {
-    const existing = new Set(window.workerRoster.map(workerKey));
-    cloudData.workerRoster.forEach((w) => {
-      const wk = w?.name ? workerKey(w) : '';
-      if (wk && !deletedSet.has(wk) && !existing.has(wk)) {
-        window.workerRoster.push(w);
-        existing.add(wk);
-      }
-    });
-  }
+  mergeRoster(cloudData);
   if (cloudData.brandProfile && typeof cloudData.brandProfile === 'object') {
     const cloudTs = Number(cloudData.brandProfile.updatedAt || 0);
     const localTs = Number(window.brandProfile?.updatedAt || 0);

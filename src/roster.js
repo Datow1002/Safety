@@ -234,18 +234,114 @@ function renderFullscreenRosterStrip() {
       .join('');
 }
 
-const DELETED_ROSTER_KEY = 'tbm_deleted_worker_keys_v1';
-function loadDeletedWorkerKeys() {
-  if (Array.isArray(window.deletedWorkerKeys)) return window.deletedWorkerKeys;
-  try {
-    const arr = JSON.parse(localStorage.getItem(DELETED_ROSTER_KEY) || '[]');
-    window.deletedWorkerKeys = Array.isArray(arr) ? arr : [];
-  } catch { window.deletedWorkerKeys = []; }
-  return window.deletedWorkerKeys;
+// A roster belongs to the workspace. A blank contractor stays blank across meetings.
+const rosterKey = w => JSON.stringify([String(w.name || '').trim(), String(w.contractor || '').trim()]);
+const rosterStorageKey = owner => 'tbm_roster_v2_' + encodeURIComponent(owner || 'local');
+let rosterOwner = null;
+let rosterRemoved = new Map();
+function rosterEntry(w) {
+  const name = String(w.name || '').trim(), contractor = String(w.contractor || '').trim();
+  return {name,contractor,role:String(w.role || '施工人員'),
+    workerId:w.workerId || 'legacy-' + sha256HexSync(rosterKey(w)),
+    changedAt:Number(w.changedAt) || 0, restoredAt:Number(w.restoredAt) || 0};
 }
-function saveDeletedWorkerKeys(keys) {
-  window.deletedWorkerKeys = [...new Set(keys)].slice(-500);
-  try { localStorage.setItem(DELETED_ROSTER_KEY, JSON.stringify(window.deletedWorkerKeys)); } catch {}
+function rosterSnapshot() {
+  return {rosterOwner, workerRoster:window.workerRoster.map(w=>({...w})), rosterRemoved:Object.fromEntries(rosterRemoved)};
+}
+function saveRosterState() {
+  if (rosterOwner === null) rosterOwner = getLocalWorkspaceOwnerEmail();
+  if (rosterOwner !== getLocalWorkspaceOwnerEmail()) return;
+  try { localStorage.setItem(rosterStorageKey(rosterOwner),JSON.stringify(rosterSnapshot())); } catch {}
+}
+function mergeRoster(data, persist = true) {
+  if (!data || data.meeting || data.docNo || (data.rosterOwner && data.rosterOwner!==rosterOwner)) return;
+  const editing = window.workerRoster[window.editingRosterIdx];
+  const incoming = new Map(Object.entries(data.rosterRemoved || {}));
+  for (const k of Array.isArray(data.deletedWorkerKeys) ? data.deletedWorkerKeys : []) {
+    if (typeof k === 'string' && !incoming.has(k)) incoming.set(k,1);
+  }
+  for (const [key,at] of incoming) {
+    if (Number.isSafeInteger(at) && at>0) rosterRemoved.set(key,Math.max(at,rosterRemoved.get(key)||0));
+  }
+  const byId = new Map(), byKey = new Map();
+  const candidates = [...window.workerRoster,...(Array.isArray(data.workerRoster)?data.workerRoster:[])];
+  for (const raw of candidates) {
+    if (typeof raw?.name !== 'string' || !raw.name.trim()) continue;
+    const w=rosterEntry(raw), key=rosterKey(w);
+    const removed=rosterRemoved.get(key);
+    if (removed && removed>=w.restoredAt) continue;
+    const prior=byId.get(w.workerId);
+    if (!prior || prior.changedAt<w.changedAt) byId.set(w.workerId,w);
+  }
+  for (const w of byId.values()) {
+    const key=rosterKey(w), prior=byKey.get(key);
+    if (!prior || prior.changedAt<w.changedAt) byKey.set(key,w);
+  }
+  window.workerRoster=[...byKey.values()];
+  if (editing) {
+    const nextIndex=window.workerRoster.findIndex(w=>w.workerId===editing.workerId);
+    if (nextIndex<0 || window.workerRoster[nextIndex].changedAt!==editing.changedAt) {
+      cancelEditRosterWorker();
+      showToast('名冊已在別處變更，請重新選擇人員。','info');
+    } else window.editingRosterIdx=nextIndex;
+  }
+  if (persist) saveRosterState();
+}
+function initRoster(bundle) {
+  rosterOwner=getLocalWorkspaceOwnerEmail();
+  rosterRemoved=new Map();
+  if (bundle?.rosterOwner && bundle.rosterOwner!==rosterOwner) {
+    window.workerRoster=[];
+    bundle=null;
+  }
+  let saved,legacy;
+  try {
+    saved=JSON.parse(localStorage.getItem(rosterStorageKey(rosterOwner)) || 'null');
+    legacy=JSON.parse(localStorage.getItem('tbm_deleted_worker_keys_v1') || '[]');
+  } catch {}
+  // Read both sources before persisting the combined state, even on first migration.
+  mergeRoster({rosterRemoved:bundle?.rosterRemoved,deletedWorkerKeys:legacy},false);
+  if (saved) mergeRoster(saved,false);
+  saveRosterState();
+  try {
+    if (localStorage.getItem(rosterStorageKey(rosterOwner))) localStorage.removeItem('tbm_deleted_worker_keys_v1');
+  } catch {}
+}
+function moveRosterOwner(email) {
+  const owner=String(email||'').trim().toLowerCase();
+  if (rosterOwner===owner) return;
+  const initial=rosterOwner==='' ? rosterSnapshot() : null;
+  window.workerRoster=[];
+  initRoster();
+  if (initial) {
+    mergeRoster(initial);
+    try {localStorage.removeItem(rosterStorageKey(''));} catch {}
+  }
+}
+function resetRosterWorkspace() {
+  window.workerRoster=[];
+  rosterOwner=null;
+  rosterRemoved=new Map();
+  window.editingRosterIdx=-1;
+  localStorage.removeItem('tbm_deleted_worker_keys_v1');
+}
+function rememberRosterRemoval(w) {
+  const key=rosterKey(w);
+  rosterRemoved.set(key,Math.max(Date.now(),(w.changedAt||0)+1,(w.restoredAt||0)+1,(rosterRemoved.get(key)||0)+1));
+}
+function writeRosterPerson(person, prior=null) {
+  const key=rosterKey(person);
+  if (prior && rosterKey(prior)!==key) rememberRosterRemoval(prior);
+  const stamp=Math.max(Date.now(),(prior?.changedAt||0)+1,(rosterRemoved.get(key)||0)+1);
+  return rosterEntry({...person,workerId:prior?.workerId || crypto.randomUUID?.() || generateMeetingKey(),changedAt:stamp,restoredAt:stamp});
+}
+function autoRememberWorker(person) {
+  if (!byId('autoSaveWorkerToRoster')?.checked) return;
+  const key=rosterKey(person);
+  if (window.workerRoster.some(w=>rosterKey(w)===key || workerKey(w)===workerKey(person))) return;
+  if (rosterRemoved.has(key) || rosterRemoved.has(rosterKey({name:person.name}))) return;
+  window.workerRoster.push(rosterEntry({...person,workerId:crypto.randomUUID?.() || generateMeetingKey(),changedAt:Date.now()}));
+  saveRosterState();
 }
 
 function deleteWorkerFromRoster(idx) {
@@ -253,10 +349,10 @@ function deleteWorkerFromRoster(idx) {
   if (!w) return;
   if (window.editingRosterIdx === idx) cancelEditRosterWorker();
   else if (window.editingRosterIdx > idx) window.editingRosterIdx--;
-  const delKeys = loadDeletedWorkerKeys();
-  const dk = workerKey(w);
-  if (!delKeys.includes(dk)) saveDeletedWorkerKeys([...delKeys, dk]);
+  rememberRosterRemoval(w);
   window.workerRoster.splice(idx, 1);
+  saveRosterState();
+  renderFullscreenRosterStrip();
   renderRosterChips();
   renderRosterModalList();
   persistAllStateImmediately(true);
@@ -339,12 +435,13 @@ function addWorkerToRosterFromModal() {
   }
   if (
     window.workerRoster.some(
-      (worker, i) => i !== window.editingRosterIdx && workerKey(worker) === workerKey({ name, contractor })
+      (worker, i) => i !== window.editingRosterIdx && rosterKey(worker) === rosterKey({ name, contractor })
     )
   )
     return showToast('同一廠商已有此姓名。', 'error');
   if (window.editingRosterIdx >= 0 && window.workerRoster[window.editingRosterIdx]) {
-    window.workerRoster[window.editingRosterIdx] = { name, contractor, role };
+    window.workerRoster[window.editingRosterIdx] = writeRosterPerson({name,contractor,role},window.workerRoster[window.editingRosterIdx]);
+    saveRosterState();
     cancelEditRosterWorker();
     updateRosterContractorSuggestions();
     renderRosterChips();
@@ -352,10 +449,8 @@ function addWorkerToRosterFromModal() {
     persistAllStateImmediately(true);
     showToast(`已更新人員資料：${name}`, 'success');
   } else {
-    const dk = workerKey({ name, contractor });
-    const delKeys = loadDeletedWorkerKeys();
-    if (delKeys.includes(dk)) saveDeletedWorkerKeys(delKeys.filter((k) => k !== dk));
-    window.workerRoster.push({ name, contractor, role });
+    window.workerRoster.push(writeRosterPerson({name,contractor,role}));
+    saveRosterState();
     document.getElementById('newRosterName').value = '';
     updateRosterContractorSuggestions();
     renderRosterChips();

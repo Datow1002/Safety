@@ -117,10 +117,13 @@ function getCurrentMeetingBriefObject() {
         .filter((w) => w.name && (!allowedContractors || allowedContractors.has(w.contractor)))
         .slice(0, rosterLimit)
     : [];
-  const allowedNames = new Set(roster.map((w) => w.name));
-  const signedNames = allowRoster
-    ? Array.from(new Set((m.signatures || []).map((s) => String(s?.name || '').trim()).filter((n) => n && (!allowedContractors || allowedNames.has(n)))))
-    : [];
+  const allowed = new Set(roster.map(guestWorkerKey));
+  const signed = allowRoster ? (m.signatures || []).map(s=>({
+    name:s.name, contractor:s.contractor || m.contractor || '未分類廠商'
+  })).filter(w=>allowed.has(guestWorkerKey(w))) : [];
+  const signedWorkerKeys = [...new Set(signed.map(guestWorkerKey))];
+  // Older clients can only represent unambiguous names.
+  const signedNames = [...new Set(signed.filter(s=>roster.filter(w=>w.name===s.name).length===1).map(s=>s.name))];
   return {
     revision: m.relayRevision || '',
     docNo: m.docNo || '',
@@ -138,7 +141,7 @@ function getCurrentMeetingBriefObject() {
     ppe: m.ppe || [],
     notes: m.notes || '',
     roster,
-    signedNames,
+    signedNames, signedWorkerKeys,
   };
 }
 
@@ -312,6 +315,14 @@ function isGuestModeUrl() {
 
 const GUEST_SELF_PROFILES_KEY = 'tbm_guest_self_profiles_v1';
 let guestRemoteRoster = [];
+function guestWorkerKey(w) {
+  return JSON.stringify([String(w.name || '').trim(), String(w.contractor || '').trim()]);
+}
+function signedGuestKeys(brief, roster) {
+  if (Array.isArray(brief.signedWorkerKeys)) return new Set(brief.signedWorkerKeys);
+  const names = new Set(Array.isArray(brief.signedNames) ? brief.signedNames : []);
+  return new Set(roster.filter(w=>names.has(w.name) && roster.filter(r=>r.name===w.name).length===1).map(guestWorkerKey));
+}
 let guestSignedNamesSet = new Set();
 let guestActiveContractorFilter = '__ALL__';
 
@@ -377,7 +388,7 @@ function renderGuestSelfProfiles() {
   const curName = (document.getElementById('guestInputName')?.value || '').trim();
   chipsEl.innerHTML = list
     .map((p, idx) => {
-      const active = curName === p.name;
+      const active = curName === p.name && byId('guestInputContractor').value.trim() === (p.contractor || '');
       const safeName = eventArg(p.name);
       const safeCon = eventArg(p.contractor || '');
       const safeRole = eventArg(p.role || '施工人員');
@@ -507,8 +518,8 @@ function renderGuestRosterPicker() {
                 <div class="flex flex-wrap gap-1.5">
                     ${items
                       .map((w) => {
-                        const done = guestSignedNamesSet.has(w.name);
-                        const selected = curName === w.name;
+                        const done = guestSignedNamesSet.has(guestWorkerKey(w));
+                        const selected = curName === w.name && byId('guestInputContractor').value.trim() === w.contractor;
                         const safeName = eventArg(w.name);
                         const safeCon = eventArg(w.contractor || '');
                         const safeRole = eventArg(w.role || '施工人員');
@@ -570,7 +581,7 @@ function applyGuestMeetingBrief(b) {
         (w) => typeof w?.name === 'string' && typeof w?.contractor === 'string' && typeof w?.role === 'string'
       )
     : [];
-  guestSignedNamesSet = new Set(Array.isArray(b.signedNames) ? b.signedNames : []);
+  guestSignedNamesSet = signedGuestKeys(b,guestRemoteRoster);
   guestRosterForceExpandAll = false;
   const meetingCon = (b.contractor || '').trim();
   const hasMatchingCon = meetingCon && guestRemoteRoster.some((w) => (w.contractor || '').trim() === meetingCon);
@@ -611,13 +622,16 @@ function setGuestDeclLang(lang) {
   ).body;
 }
 
-const GUEST_SIGNED_DOCS_KEY = 'tbm_guest_signed_docs_v1';
+const GUEST_SIGNED_DOCS_KEY = 'tbm_guest_signed_docs_v2';
+function guestSignScope(docNo) {
+  return JSON.stringify([docNo,guestPageParams?.revision || '']);
+}
 
 function hasGuestSignedDocLocally(docNo, name) {
   if (!docNo || !name) return false;
   try {
     const map = JSON.parse(localStorage.getItem(GUEST_SIGNED_DOCS_KEY) || '{}');
-    const list = Array.isArray(map[docNo]) ? map[docNo] : [];
+    const list = Array.isArray(map[guestSignScope(docNo)]) ? map[guestSignScope(docNo)] : [];
     return list.includes(name);
   } catch (e) {
     return false;
@@ -628,9 +642,9 @@ function markGuestSignedDocLocally(docNo, name) {
   if (!docNo || !name) return;
   try {
     const map = JSON.parse(localStorage.getItem(GUEST_SIGNED_DOCS_KEY) || '{}');
-    const list = Array.isArray(map[docNo]) ? map[docNo] : [];
+    const list = Array.isArray(map[guestSignScope(docNo)]) ? map[guestSignScope(docNo)] : [];
     if (!list.includes(name)) list.push(name);
-    map[docNo] = list.slice(-80);
+    map[guestSignScope(docNo)] = list.slice(-80);
     const keys = Object.keys(map);
     if (keys.length > 20) delete map[keys[0]];
     localStorage.setItem(GUEST_SIGNED_DOCS_KEY, JSON.stringify(map));
@@ -662,7 +676,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   if (
     !bypassDuplicateCheck &&
     !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, name) || guestSignedNamesSet.has(name))
+    (hasGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor})) || guestSignedNamesSet.has(guestWorkerKey({name,contractor})))
   ) {
     openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${docNo}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
@@ -716,9 +730,9 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   }
 
   hideOfflineCode();
-  guestSignedNamesSet.add(name);
+  guestSignedNamesSet.add(guestWorkerKey({name,contractor}));
   if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, name);
+    markGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor}));
     if (document.getElementById('guestRememberMeToggle')?.checked) {
       saveGuestSelfProfile(name, contractor, role);
     }

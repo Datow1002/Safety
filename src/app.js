@@ -622,6 +622,7 @@ async function restoreAllLocalState() {
     window.savedMeetings = [];
     window.workerRoster = [...DEFAULT_WORKERS];
   }
+  initRoster(bestBundle);
 }
 
 // =========================================================================

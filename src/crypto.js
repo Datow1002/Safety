@@ -423,7 +423,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   if (
     !bypassDuplicateCheck &&
     !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, name) || guestSignedNamesSet.has(name))
+    (hasGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor})) || guestSignedNamesSet.has(guestWorkerKey({name,contractor})))
   ) {
     openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${formatDisplayDocNo(docNo)}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
@@ -483,9 +483,9 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   }
 
   hideOfflineCode();
-  guestSignedNamesSet.add(name);
+  guestSignedNamesSet.add(guestWorkerKey({name,contractor}));
   if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, name);
+    markGuestSignedDocLocally(docNo, guestWorkerKey({name,contractor}));
     if (document.getElementById('guestRememberMeToggle')?.checked) {
       saveGuestSelfProfile(name, contractor, role);
     }

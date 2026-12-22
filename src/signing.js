@@ -118,20 +118,7 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
     time: getLocalTimeString(),
     signatureDataUrl: sigDataUrl,
   });
-  if (document.getElementById('autoSaveWorkerToRoster')?.checked) {
-    if (!window.workerRoster.some((w) => workerKey(w) === workerKey({ name, contractor }))) {
-      window.workerRoster.push({
-        name,
-        contractor: contractor || window.currentMeeting.contractor || '',
-        role: role || '施工人員',
-      });
-      if (typeof loadDeletedWorkerKeys === 'function' && typeof saveDeletedWorkerKeys === 'function') {
-        const dk = workerKey({ name, contractor: contractor || window.currentMeeting.contractor || '' });
-        const del = loadDeletedWorkerKeys();
-        if (del.includes(dk)) saveDeletedWorkerKeys(del.filter((k) => k !== dk));
-      }
-    }
-  }
+  autoRememberWorker({name, contractor:contractor || window.currentMeeting.contractor || '', role:role || '施工人員'});
   renderRosterChips();
   renderSignedWorkersList();
   const fsCountEl = document.getElementById('fsSignedCountLabel');

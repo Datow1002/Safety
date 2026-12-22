@@ -126,7 +126,7 @@ function persistAllStateImmediately(triggerCloud = true) {
   const bundle = {
     currentMeeting: m,
     savedMeetings: window.savedMeetings,
-    workerRoster: window.workerRoster,
+    ...rosterSnapshot(),
     savedAt,
     uiState: {
       docNo: m.docNo,

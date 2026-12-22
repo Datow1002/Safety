@@ -218,14 +218,7 @@ function acceptIncomingGuestSignature(sig, silent = false) {
     signatureDataUrl: sig.signatureDataUrl,
     time: sig.time || getLocalTimeString(),
   });
-  if (byId('autoSaveWorkerToRoster').checked && !window.workerRoster.some((w) => workerKey(w) === workerKey(person))) {
-    window.workerRoster.push(person);
-    if (typeof loadDeletedWorkerKeys === 'function' && typeof saveDeletedWorkerKeys === 'function') {
-      const dk = workerKey(person);
-      const del = loadDeletedWorkerKeys();
-      if (del.includes(dk)) saveDeletedWorkerKeys(del.filter((k) => k !== dk));
-    }
-  }
+  autoRememberWorker({...person,contractor: person.contractor === '-' ? '' : person.contractor});
   if (!silent) {
     renderRosterChips();
     renderSignedWorkersList();
