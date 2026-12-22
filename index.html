@@ -12923,6 +12923,16 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   function getPlanOverride() {
     try {
+      const qs = new URLSearchParams(window.location.search || '');
+      const qp = String(qs.get('plan') || '').trim().toLowerCase();
+      if (qp === 'reset') {
+        localStorage.removeItem('tbm_plan_override_v1');
+        return '';
+      }
+      if (qp === 'free' || qp === 'pro' || qp === 'enterprise') {
+        localStorage.setItem('tbm_plan_override_v1', qp);
+        return qp;
+      }
       const v = String(localStorage.getItem('tbm_plan_override_v1') || '').trim().toLowerCase();
       return v === 'free' || v === 'pro' || v === 'enterprise' ? v : '';
     } catch (_) {
@@ -12969,6 +12979,46 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return 'free';
     }
   }
+
+  function getPlanMeta(plan) {
+    if (plan === 'enterprise') {
+      return {
+        label: '企業版',
+        cls: 'bg-amber-100 text-amber-900 border border-amber-300',
+        desc: '目前方案：企業版（無浮水印、無限歷史紀錄、企業專案檔案室與完整雲端歸檔）',
+      };
+    }
+    if (plan === 'pro') {
+      return {
+        label: '專業版 Pro',
+        cls: 'bg-teal-50 text-teal-800 border border-teal-200',
+        desc: '目前方案：專業版 Pro（無浮水印、無限歷史紀錄、自訂抬頭與雲端備份）',
+      };
+    }
+    return {
+      label: '免費版',
+      cls: 'bg-slate-100 text-slate-600 border border-slate-300',
+      desc: '目前方案：免費版（本機保留 30 天、QR 掃碼名冊上限 20 人、A4 匯出含低調浮水印）',
+    };
+  }
+
+  window.showCurrentPlanInfo = function () {
+    const meta = getPlanMeta(window.getAccountPlan());
+    const isPreview = Boolean(getPlanOverride());
+    showToast(isPreview ? `${meta.desc}［預覽模式］` : meta.desc, 'info');
+  };
+
+  window.renderAccountPlanBadges = function () {
+    const plan = window.getAccountPlan();
+    const meta = getPlanMeta(plan);
+    const isPreview = Boolean(getPlanOverride());
+    document.querySelectorAll('[data-plan-badge]').forEach((el) => {
+      el.className = `inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.68rem] font-bold cursor-pointer select-none whitespace-nowrap ${meta.cls}`;
+      el.textContent = isPreview ? `${meta.label}・預覽` : meta.label;
+      el.title = meta.desc;
+      el.onclick = () => window.showCurrentPlanInfo();
+    });
+  };
   let fbReadyPromise = null;
   try { ent.selectedProjectId = localStorage.getItem(ACTIVE_KEY) || ''; } catch (_) {}
 
@@ -13023,11 +13073,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
           if (ent.user) {
             await loadUserEntitlement(ent.user.uid);
+            window.renderAccountPlanBadges();
             if (typeof renderReport === 'function') renderReport();
             if (ent.pendingJoinCode) { const c = ent.pendingJoinCode; ent.pendingJoinCode = ''; await window.joinEnterpriseProjectByCode(c); }
             else await window.refreshEnterpriseProjects();
           } else {
             ent.plan = 'free';
+            window.renderAccountPlanBadges();
             ent.projects = []; ent.records = []; ent.handoverLogs = [];
             renderEnterpriseWorkspace();
             const tok = window.googleAuthState?.accessToken;
@@ -13585,11 +13637,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限建案初始管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
-    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）</p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
+    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）< <span data-plan-badge class="ml-1"></span>/p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
+    window.renderAccountPlanBadges();
   }
   window.renderEnterpriseWorkspace = renderEnterpriseWorkspace;
 
   window.addEventListener('DOMContentLoaded', () => {
+    window.renderAccountPlanBadges();
     if (isGuest()) return;
     const j = new URLSearchParams(location.search).get('join');
     if (j) ent.pendingJoinCode = j.trim().toUpperCase();
