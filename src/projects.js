@@ -14,7 +14,7 @@
     sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
     user: null, projects: [],
     selectedProjectId: '', activeSubTab: 'archive', archiveFilter: 'all',
-    records: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], pendingJoinCode: '',
+    records: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
   });
   // --- Plan & Entitlements Skeleton (Scheme A) ---
   // Flip PLAN_LIMITS_ENFORCED to true after seeding your own UID in Firestore `entitlements/{uid}`.
@@ -853,6 +853,7 @@
     } else if (ent.activeSubTab === 'dailylog') {
       const dateStr = ent.dailyLogDate || getTodayLocalIso();
       const summary = buildDailyLogSummary(dateStr);
+      const draft = getDailyLogDraft(p.id, dateStr, summary.weather);
       const attBadge = summary.contractors.length
         ? summary.contractors.map((c) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-teal-50 text-teal-800 border border-teal-200">${escapeHtml(c.name)} ${c.uniqueCount} 人</span>`).join('')
         : '<span class="text-[0.72rem] text-slate-400">當日尚無 TBM 簽到紀錄</span>';
@@ -871,11 +872,11 @@
             <div class="flex flex-wrap gap-1.5">${attBadge}</div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="entDailyWeather" value="${escapeHtml(summary.weather || '')}" placeholder="天氣（例：晴、陰、陣雨）" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
-            <input id="entDailyEquipment" placeholder="使用機具／主要材料（選填）" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
+            <input id="entDailyWeather" value="${escapeHtml(draft.weather ?? summary.weather ?? '')}" oninput="saveDailyLogDraftField('weather', this.value)" placeholder="天氣（例：晴、陰、陣雨）" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
+            <input id="entDailyEquipment" value="${escapeHtml(draft.equipment || '')}" oninput="saveDailyLogDraftField('equipment', this.value)" placeholder="使用機具／主要材料（選填）" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
           </div>
-          <textarea id="entDailyWorkItems" rows="3" placeholder="今日主要施工項目與進度說明..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg"></textarea>
-          <textarea id="entDailyNotes" rows="2" placeholder="其他重要事項／業主監造指示（選填）" class="w-full p-2.5 text-xs border border-slate-300 rounded-lg"></textarea>
+          <textarea id="entDailyWorkItems" rows="3" oninput="saveDailyLogDraftField('workItems', this.value)" placeholder="今日主要施工項目與進度說明..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg">${escapeHtml(draft.workItems || '')}</textarea>
+          <textarea id="entDailyNotes" rows="2" oninput="saveDailyLogDraftField('notes', this.value)" placeholder="其他重要事項／業主監造指示（選填）" class="w-full p-2.5 text-xs border border-slate-300 rounded-lg">${escapeHtml(draft.notes || '')}</textarea>
           <div class="flex flex-wrap items-center gap-2">
             <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍照／加入施工照（${(ent.dailyLogPhotos || []).length}/4）</span><input type="file" accept="image/*" multiple class="hidden" onchange="onDailyLogPhotosSelected(this)"></label>
             <div class="ml-auto flex flex-wrap gap-1.5">
@@ -1172,6 +1173,31 @@
     };
   }
 
+  function getDailyLogDraft(projId, dateStr, fallbackWeather) {
+    const k = `${projId || ''}::${dateStr || ''}`;
+    if (ent.dailyLogDrafts && ent.dailyLogDrafts[k]) return ent.dailyLogDrafts[k];
+    try {
+      const raw = localStorage.getItem(`tbm_dl_draft_${k}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          ent.dailyLogDrafts[k] = parsed;
+          return parsed;
+        }
+      }
+    } catch (_) {}
+    return { weather: fallbackWeather || '', equipment: '', workItems: '', notes: '' };
+  }
+  window.saveDailyLogDraftField = function (field, val) {
+    const p = getProj();
+    const dateStr = byId('entDailyDate')?.value || ent.dailyLogDate || getTodayLocalIso();
+    if (!p) return;
+    const k = `${p.id}::${dateStr}`;
+    if (!ent.dailyLogDrafts) ent.dailyLogDrafts = {};
+    if (!ent.dailyLogDrafts[k]) ent.dailyLogDrafts[k] = getDailyLogDraft(p.id, dateStr, '');
+    ent.dailyLogDrafts[k][field] = String(val || '');
+    try { localStorage.setItem(`tbm_dl_draft_${k}`, JSON.stringify(ent.dailyLogDrafts[k])); } catch (_) {}
+  };
   window.setDailyLogDate = function (dateStr) {
     ent.dailyLogDate = dateStr || getTodayLocalIso();
     renderEnterpriseWorkspace();
@@ -1236,6 +1262,7 @@
         updatedAtMs: Date.now(),
       };
       await db.collection('projects').doc(p.id).collection('dailyLogs').doc(dateStr).set(payload, { merge: true });
+      delete ent.dailyLogDrafts[`${p.id}::${dateStr}`]; try { localStorage.removeItem(`tbm_dl_draft_${p.id}::${dateStr}`); } catch (_) {}
       await loadDetails();
       showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`, 'success');
     } catch (e) {
