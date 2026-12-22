@@ -125,6 +125,11 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
         contractor: contractor || window.currentMeeting.contractor || '',
         role: role || '施工人員',
       });
+      if (typeof loadDeletedWorkerKeys === 'function' && typeof saveDeletedWorkerKeys === 'function') {
+        const dk = workerKey({ name, contractor: contractor || window.currentMeeting.contractor || '' });
+        const del = loadDeletedWorkerKeys();
+        if (del.includes(dk)) saveDeletedWorkerKeys(del.filter((k) => k !== dk));
+      }
     }
   }
   renderRosterChips();
