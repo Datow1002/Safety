@@ -1256,6 +1256,10 @@ img,video{
 .bg-slate-50\/80{
   background-color:rgb(248 250 252 / 0.8);
 }
+.bg-slate-700{
+  --tw-bg-opacity:1;
+  background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1));
+}
 .bg-slate-800{
   --tw-bg-opacity:1;
   background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1));
@@ -6619,8 +6623,7 @@ function loadSavedMeetingByDocNo(docNo) {
   const target = window.savedMeetings.find((m) => m.docNo === docNo);
   if (!target) return;
   if (typeof window.isMeetingExpiredForFree === 'function' && window.isMeetingExpiredForFree(target)) {
-    showToast('此紀錄已超過免費版 30 天保留期，請升級專業版 Pro 或企業版以重新載入與匯出（資料仍安全保留於本機）。', 'warning');
-    return;
+    showToast('此紀錄已超過 30 天，免費版仍可查閱與逐筆匯出 PDF（含浮水印）。', 'info');
   }
   upsertCurrentIntoSavedList();
   window.currentMeeting = JSON.parse(JSON.stringify(target));
@@ -6768,7 +6771,7 @@ isCurrent ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200 hover
                     <div class="flex items-center gap-2">
                         <span class="text-xs font-bold text-slate-900 truncate">${escapeHtml(m.projectName || '（未填寫工程名稱）')}</span>
                         ${isCurrent ? '<span class="text-[0.72rem] font-bold bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full">編輯中</span>' : ''}
-                        ${isExpiredFree ? '<span class="text-[0.72rem] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">超過 30 天已鎖定</span>' : ''}
+                        ${isExpiredFree ? '<span class="text-[0.72rem] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">超過 30 天（可查閱）</span>' : ''}
               </div>
                     <div class="text-[0.78rem] text-slate-500 mt-0.5 tabular-nums">
                         <span class="font-mono">${escapeHtml(formatDisplayDocNo(m.docNo))}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${(m.signatures || []).length}</strong> 人
@@ -6776,7 +6779,7 @@ isCurrent ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200 hover
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" onclick="cloneMeetingAsToday('${eventArg(m.docNo)}')" class="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold px-2.5 py-1.5 rounded-lg text-xs" title="複製工程與危害為今日新單">複製為今日</button>
-                    ${isExpiredFree ? `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}');" class="bg-slate-200 text-slate-600 font-semibold px-3 py-1.5 rounded-lg text-xs">已鎖定</button>` : `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}'); switchTab(1);" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">載入</button>`}
+                    ${isExpiredFree ? `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}'); switchTab(3);" class="bg-slate-700 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">查閱／PDF</button>` : `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}'); switchTab(1);" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">載入</button>`}
                     <button type="button" onclick="deleteSavedMeeting('${eventArg(m.docNo)}')" class="bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 font-semibold px-2.5 py-1.5 rounded-lg text-xs">刪除</button>
                 </div>
             </div>
