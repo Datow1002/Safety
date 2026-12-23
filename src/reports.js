@@ -185,7 +185,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
       ? `<div style="font-size:11px; font-weight:800; color:#334155; letter-spacing:0.5px;">${escapeHtml(bp.name)}</div>`
       : '';
 
-  const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
+  const draftBadge = '';
 
   const sigHeaderSuffix = m.isBlankSheet
     ? page1Sigs.length < totalSigsCount
@@ -336,7 +336,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
     ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
     : `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
 
-  const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
+  const draftBadge = '';
 
   return `
     <div class="report-body" style="display:flex; flex-direction:column; gap:6px; flex:1;">
@@ -419,7 +419,7 @@ function buildA4HazardContinuationPageHtml(
   const isoLogoCell = logoSrc
     ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
     : `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
-  const draftBadge = audit.ready ? '' : ' <span class="draft-mark">（草稿）</span>';
+  const draftBadge = '';
   const hRange = sliceHazards.length ? `第 ${hStartIdx + 1}–${hStartIdx + sliceHazards.length} 項／共 ${totalHazards} 項` : '本頁無續項';
   const mRange = sliceMeasures.length ? `第 ${mStartIdx + 1}–${mStartIdx + sliceMeasures.length} 項／共 ${totalMeasures} 項` : '本頁無續項';
 
