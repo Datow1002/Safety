@@ -36,8 +36,6 @@ function syncFormFromCurrentMeeting() {
   renderHazardPresetsGrid();
   renderHazardsAndMeasures();
   renderPpeList();
-  renderJhaAssessmentPanel();
-  renderEnvConfirmationPanel();
   renderPreChecksList();
   renderSitePhotosPreview();
   renderRosterChips();
@@ -275,7 +273,6 @@ function cloneMeetingAsToday(sourceDocNo = null) {
 
     preChecks: [],
     notApplicable: [],
-    ...(src.envConfirmation?.jhaRef ? { envConfirmation: { jhaRef: src.envConfirmation.jhaRef, status: '', changes: [], extraHazard: '' } } : {}),
     notes: src.notes || '',
     photos: [],
     signatures: [],
@@ -486,7 +483,6 @@ function toggleHazardPreset(presetId) {
   renderHazardPresetsGrid();
   renderHazardsAndMeasures();
   renderPpeList();
-  renderJhaAssessmentPanel();
   persistAllStateImmediately(true);
 }
 
@@ -503,7 +499,6 @@ function clearAllHazardPresets() {
   renderHazardPresetsGrid();
   renderHazardsAndMeasures();
   renderPpeList();
-  renderJhaAssessmentPanel();
   persistAllStateImmediately();
 }
 
@@ -642,227 +637,3 @@ if (typeof document !== 'undefined') {
   else initMobileKeyboardUx();
 }
 
-// ==================== Stage 1: JHA & Daily Environment Confirmation ====================
-let stage1CloudSyncTimer = null;
-function persistStage1WithDebouncedCloud() {
-  persistAllStateImmediately(false);
-  if (typeof setTimeout !== 'function') return;
-  if (stage1CloudSyncTimer && typeof clearTimeout === 'function') clearTimeout(stage1CloudSyncTimer);
-  stage1CloudSyncTimer = setTimeout(() => {
-    stage1CloudSyncTimer = null;
-    if (typeof isPersonalDriveConnected === 'function' && isPersonalDriveConnected() && typeof syncDatabaseToCloud === 'function') {
-      syncDatabaseToCloud(true);
-    }
-  }, 1500);
-}
-
-function getActiveJhaStepsForMeeting(m) {
-  if (!m) return [];
-  const selectedIds = Array.isArray(m.selectedPresets) ? m.selectedPresets : [];
-  const presetList = typeof HAZARD_PRESETS !== 'undefined' ? HAZARD_PRESETS : [];
-  const overrides = m.jhaAssessment?.overrides || {};
-  const residualMap = m.jhaAssessment?.residualMap || {};
-  const steps = [];
-  selectedIds.forEach((pid) => {
-    const preset = presetList.find((p) => p.id === pid);
-    if (!preset || typeof getPresetJhaSteps !== 'function') return;
-    getPresetJhaSteps(preset).forEach((s) => {
-      const ov = overrides[s.id] || {};
-      const l = Math.min(5, Math.max(1, Number(ov.l) || s.defaultL || 3));
-      const sVal = Math.min(5, Math.max(1, Number(ov.s) || s.defaultS || 4));
-      steps.push({ ...s, l, s: sVal, score: l * sVal, residual: residualMap[s.id] || 'pending', isCustom: false });
-    });
-  });
-  const customs = Array.isArray(m.jhaAssessment?.customSteps) ? m.jhaAssessment.customSteps : [];
-  customs.forEach((c) => {
-    const l = Math.min(5, Math.max(1, Number(c.l) || 4));
-    const sVal = Math.min(5, Math.max(1, Number(c.s) || 4));
-    steps.push({
-      id: c.id, step: c.step || '', hazard: c.hazard || '',
-      measure: c.measure || '依現場臨時防護措施執行',
-      l, s: sVal, score: l * sVal, residual: residualMap[c.id] || 'pending',
-      owner: c.owner || '現場負責人', isCustom: true,
-    });
-  });
-  return steps;
-}
-
-function summarizeJhaForMeeting(m) {
-  const steps = getActiveJhaStepsForMeeting(m);
-  let high = 0, mid = 0, low = 0, pending = 0, confirmed = 0, stopReview = 0;
-  steps.forEach((st) => {
-    if (st.score >= 15) high++; else if (st.score >= 8) mid++; else low++;
-    if (st.residual === 'pending') pending++;
-    else { confirmed++; if (st.residual === 'high') stopReview++; }
-  });
-  return { total: steps.length, high, mid, low, pending, confirmed, stopReview };
-}
-
-function ensureMutableJhaState(m) {
-  if (!m.jhaAssessment || typeof m.jhaAssessment !== 'object') {
-    m.jhaAssessment = { overrides: {}, residualMap: {}, customSteps: [] };
-  }
-  if (!m.jhaAssessment.overrides) m.jhaAssessment.overrides = {};
-  if (!m.jhaAssessment.residualMap) m.jhaAssessment.residualMap = {};
-  if (!Array.isArray(m.jhaAssessment.customSteps)) m.jhaAssessment.customSteps = [];
-  return m.jhaAssessment;
-}
-
-function ensureMutableEnvState(m) {
-  if (!m.envConfirmation || typeof m.envConfirmation !== 'object') {
-    m.envConfirmation = { jhaRef: '', status: '', changes: [], extraHazard: '' };
-  }
-  if (!Array.isArray(m.envConfirmation.changes)) m.envConfirmation.changes = [];
-  return m.envConfirmation;
-}
-
-function renderJhaAssessmentPanel() {
-  const tbody = document.getElementById('jhaStepsTableBody');
-  const riskBadge = document.getElementById('jhaSummaryRiskBadge');
-  const confirmBadge = document.getElementById('jhaSummaryConfirmBadge');
-  if (!tbody || !riskBadge || !confirmBadge) return;
-  const m = window.currentMeeting;
-  const steps = getActiveJhaStepsForMeeting(m);
-  const sum = summarizeJhaForMeeting(m);
-  const locked = Array.isArray(m?.signatures) && m.signatures.length > 0;
-  if (!steps.length) {
-    riskBadge.textContent = '尚未選取工種';
-    confirmBadge.textContent = '選填／點擊展開';
-    confirmBadge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200';
-    tbody.innerHTML = '<tr><td colspan="4" class="p-3 text-center text-slate-400">點選上方工種題庫後，將自動帶出可調整的 JHA 風險步驟</td></tr>';
-    return;
-  }
-  riskBadge.innerHTML = `<span class="text-rose-700">高 ${sum.high}</span> · <span class="text-amber-700">中 ${sum.mid}</span> · <span class="text-emerald-700">低 ${sum.low}</span>（共 ${sum.total} 步）`;
-  if (sum.stopReview > 0) {
-    confirmBadge.textContent = `🔴 高風險停工檢討 (${sum.stopReview})`;
-    confirmBadge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200';
-  } else if (sum.pending === 0) {
-    confirmBadge.textContent = '🟢 全部已現場確認';
-    confirmBadge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
-  } else {
-    confirmBadge.textContent = `🟡 待現場確認（尚餘 ${sum.pending} 項）`;
-    confirmBadge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200';
-  }
-  tbody.innerHTML = steps.map((st) => {
-    const scoreCls = st.score >= 15 ? 'bg-rose-100 text-rose-800' : st.score >= 8 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800';
-    const resCls = st.residual === 'low' ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-      : st.residual === 'mid' ? 'border-amber-300 bg-amber-50 text-amber-800'
-      : st.residual === 'high' ? 'border-rose-300 bg-rose-50 text-rose-800'
-      : 'border-slate-300 bg-white text-slate-700';
-    const dis = locked ? 'disabled' : '';
-    const opts = (cur, prefix) => [1, 2, 3, 4, 5].map((n) => `<option value="${n}" ${cur === n ? 'selected' : ''}>${prefix}${n}</option>`).join('');
-    const delBtn = st.isCustom && !locked ? `<button type="button" onclick="removeCustomJhaStep('${escapeHtml(st.id)}')" class="ml-1 text-rose-500 hover:text-rose-700 text-[0.7rem] font-bold">✕</button>` : '';
-    return `<tr class="hover:bg-slate-50/70"><td class="p-2 align-top font-bold text-slate-900">${escapeHtml(st.step)}${delBtn}</td><td class="p-2 align-top text-slate-700"><div>${escapeHtml(st.hazard)}</div><div class="text-[0.68rem] text-emerald-700 mt-0.5">對策：${escapeHtml(st.measure)}</div></td><td class="p-2 align-top text-center whitespace-nowrap"><div class="inline-flex items-center gap-1"><select ${dis} aria-label="可能性" onchange="updateJhaStepField('${escapeHtml(st.id)}','l',this.value)" class="border border-slate-200 rounded px-1 py-0.5 text-[0.7rem] bg-white">${opts(st.l, 'L')}</select><select ${dis} aria-label="嚴重度" onchange="updateJhaStepField('${escapeHtml(st.id)}','s',this.value)" class="border border-slate-200 rounded px-1 py-0.5 text-[0.7rem] bg-white">${opts(st.s, 'S')}</select><span class="px-1.5 py-0.5 rounded font-extrabold text-[0.7rem] ${scoreCls}">${st.score}</span></div></td><td class="p-2 align-top whitespace-nowrap"><select ${dis} aria-label="剩餘風險確認" onchange="updateJhaStepField('${escapeHtml(st.id)}','residual',this.value)" class="w-full px-2 py-1 rounded-lg border text-[0.72rem] font-bold ${resCls}"><option value="pending" ${st.residual === 'pending' ? 'selected' : ''}>🟡 待現場確認</option><option value="low" ${st.residual === 'low' ? 'selected' : ''}>🟢 低風險（已確認）</option><option value="mid" ${st.residual === 'mid' ? 'selected' : ''}>🟠 中風險（監控）</option><option value="high" ${st.residual === 'high' ? 'selected' : ''}>🔴 高風險（停工檢討）</option></select></td></tr>`;
-  }).join('');
-}
-
-function updateJhaStepField(stepId, field, value) {
-  const m = window.currentMeeting;
-  if (!m || m.signatures.length) return;
-  m.isDefaultUnmodified = false;
-  const jha = ensureMutableJhaState(m);
-  if (field === 'residual') jha.residualMap[stepId] = value;
-  else if (field === 'l' || field === 's') {
-    const num = Math.min(5, Math.max(1, Number(value) || 3));
-    const customItem = jha.customSteps.find((c) => c.id === stepId);
-    if (customItem) customItem[field] = num;
-    else { if (!jha.overrides[stepId]) jha.overrides[stepId] = {}; jha.overrides[stepId][field] = num; }
-  }
-  renderJhaAssessmentPanel();
-  persistStage1WithDebouncedCloud();
-}
-
-function addCustomJhaStep() {
-  const m = window.currentMeeting;
-  if (!m || m.signatures.length) return;
-  const stepEl = document.getElementById('customJhaStepInput');
-  const hazardEl = document.getElementById('customJhaHazardInput');
-  const lEl = document.getElementById('customJhaLSelect');
-  const sEl = document.getElementById('customJhaSSelect');
-  const step = stepEl?.value.trim();
-  const hazard = hazardEl?.value.trim();
-  if (!step || !hazard) { if (typeof showToast === 'function') showToast('請輸入自訂作業步驟與危害描述', 'info'); return; }
-  m.isDefaultUnmodified = false;
-  const jha = ensureMutableJhaState(m);
-  const id = 'cj_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
-  jha.customSteps.push({ id, step, hazard, measure: '依現場臨時防護對策落實執行', l: Number(lEl?.value) || 4, s: Number(sEl?.value) || 4, owner: m.host || '現場負責人' });
-  if (stepEl) stepEl.value = '';
-  if (hazardEl) hazardEl.value = '';
-  renderJhaAssessmentPanel();
-  persistStage1WithDebouncedCloud();
-}
-
-function removeCustomJhaStep(stepId) {
-  const m = window.currentMeeting;
-  if (!m || m.signatures.length || !m.jhaAssessment) return;
-  m.jhaAssessment.customSteps = (m.jhaAssessment.customSteps || []).filter((c) => c.id !== stepId);
-  if (m.jhaAssessment.residualMap) delete m.jhaAssessment.residualMap[stepId];
-  renderJhaAssessmentPanel();
-  persistStage1WithDebouncedCloud();
-}
-
-function renderEnvConfirmationPanel() {
-  const m = window.currentMeeting || {};
-  const ec = m.envConfirmation || {};
-  const refEl = document.getElementById('inputJhaRef');
-  const extraEl = document.getElementById('inputExtraHazard');
-  const badge = document.getElementById('envStatusBadge');
-  const drawer = document.getElementById('envChangeDrawer');
-  const grid = document.getElementById('envChangeOptionsGrid');
-  if (!refEl || !badge || !drawer || !grid) return;
-  refEl.value = ec.jhaRef || '';
-  if (extraEl) extraEl.value = ec.extraHazard || '';
-  const status = ec.status || '';
-  document.querySelectorAll('#envStatusButtons .env-status-btn').forEach((btn) => {
-    const active = btn.dataset.envStatus === status;
-    if (active && status === 'same') btn.className = 'env-status-btn px-2 py-1.5 rounded-lg text-[0.74rem] font-bold border border-teal-700 bg-teal-700 text-white transition';
-    else if (active && status === 'changed') btn.className = 'env-status-btn px-2 py-1.5 rounded-lg text-[0.74rem] font-bold border border-amber-600 bg-amber-500 text-white transition';
-    else if (active && status === 'pending') btn.className = 'env-status-btn px-2 py-1.5 rounded-lg text-[0.74rem] font-bold border border-rose-600 bg-rose-600 text-white transition';
-    else btn.className = 'env-status-btn px-2 py-1.5 rounded-lg text-[0.74rem] font-bold border border-slate-300 bg-white text-slate-700 hover:border-teal-400 transition';
-  });
-  if (status === 'same') { badge.textContent = '與原評估一致'; badge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200'; }
-  else if (status === 'changed') { const cnt = Array.isArray(ec.changes) ? ec.changes.length : 0; badge.textContent = `現場有變更（${cnt} 項）`; badge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200'; }
-  else if (status === 'pending') { badge.textContent = '尚未完成評估'; badge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200'; }
-  else { badge.textContent = '未填寫'; badge.className = 'text-[0.72rem] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200'; }
-  drawer.classList.toggle('hidden', status !== 'changed');
-  const opts = typeof ENV_CHANGE_OPTIONS !== 'undefined' ? ENV_CHANGE_OPTIONS : [];
-  const selectedChanges = Array.isArray(ec.changes) ? ec.changes : [];
-  const locked = Array.isArray(m.signatures) && m.signatures.length > 0;
-  grid.innerHTML = opts.map((label) => {
-    const on = selectedChanges.includes(label);
-    return `<button type="button" ${locked ? 'disabled' : ''} onclick="toggleEnvChangeItem('${escapeHtml(label)}')" class="px-2.5 py-1 rounded-lg text-[0.72rem] font-bold border transition ${on ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-slate-700 border-amber-200 hover:border-amber-400'}">${on ? '✓ ' : '+ '}${escapeHtml(label)}</button>`;
-  }).join('');
-}
-
-function setEnvConfirmStatus(status) {
-  const m = window.currentMeeting;
-  if (!m || m.signatures.length) return;
-  m.isDefaultUnmodified = false;
-  const ec = ensureMutableEnvState(m);
-  ec.status = ec.status === status ? '' : status;
-  renderEnvConfirmationPanel();
-  persistStage1WithDebouncedCloud();
-}
-
-function toggleEnvChangeItem(label) {
-  const m = window.currentMeeting;
-  if (!m || m.signatures.length) return;
-  m.isDefaultUnmodified = false;
-  const ec = ensureMutableEnvState(m);
-  const idx = ec.changes.indexOf(label);
-  if (idx >= 0) ec.changes.splice(idx, 1); else ec.changes.push(label);
-  renderEnvConfirmationPanel();
-  persistStage1WithDebouncedCloud();
-}
-
-function onEnvFieldInput() {
-  const m = window.currentMeeting;
-  if (!m || m.signatures.length) return;
-  m.isDefaultUnmodified = false;
-  const ec = ensureMutableEnvState(m);
-  const refEl = document.getElementById('inputJhaRef');
-  const extraEl = document.getElementById('inputExtraHazard');
-  if (refEl) ec.jhaRef = refEl.value.trim();
-  if (extraEl) ec.extraHazard = extraEl.value.trim();
-  persistStage1WithDebouncedCloud();
-}
