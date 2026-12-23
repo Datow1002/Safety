@@ -643,6 +643,19 @@ if (typeof document !== 'undefined') {
 }
 
 // ==================== Stage 1: JHA & Daily Environment Confirmation ====================
+let stage1CloudSyncTimer = null;
+function persistStage1WithDebouncedCloud() {
+  persistAllStateImmediately(false);
+  if (typeof setTimeout !== 'function') return;
+  if (stage1CloudSyncTimer && typeof clearTimeout === 'function') clearTimeout(stage1CloudSyncTimer);
+  stage1CloudSyncTimer = setTimeout(() => {
+    stage1CloudSyncTimer = null;
+    if (typeof isPersonalDriveConnected === 'function' && isPersonalDriveConnected() && typeof syncDatabaseToCloud === 'function') {
+      syncDatabaseToCloud(true);
+    }
+  }, 1500);
+}
+
 function getActiveJhaStepsForMeeting(m) {
   if (!m) return [];
   const selectedIds = Array.isArray(m.selectedPresets) ? m.selectedPresets : [];
@@ -756,7 +769,7 @@ function updateJhaStepField(stepId, field, value) {
     else { if (!jha.overrides[stepId]) jha.overrides[stepId] = {}; jha.overrides[stepId][field] = num; }
   }
   renderJhaAssessmentPanel();
-  persistAllStateImmediately(true);
+  persistStage1WithDebouncedCloud();
 }
 
 function addCustomJhaStep() {
@@ -776,7 +789,7 @@ function addCustomJhaStep() {
   if (stepEl) stepEl.value = '';
   if (hazardEl) hazardEl.value = '';
   renderJhaAssessmentPanel();
-  persistAllStateImmediately(true);
+  persistStage1WithDebouncedCloud();
 }
 
 function removeCustomJhaStep(stepId) {
@@ -785,7 +798,7 @@ function removeCustomJhaStep(stepId) {
   m.jhaAssessment.customSteps = (m.jhaAssessment.customSteps || []).filter((c) => c.id !== stepId);
   if (m.jhaAssessment.residualMap) delete m.jhaAssessment.residualMap[stepId];
   renderJhaAssessmentPanel();
-  persistAllStateImmediately(true);
+  persistStage1WithDebouncedCloud();
 }
 
 function renderEnvConfirmationPanel() {
@@ -828,7 +841,7 @@ function setEnvConfirmStatus(status) {
   const ec = ensureMutableEnvState(m);
   ec.status = ec.status === status ? '' : status;
   renderEnvConfirmationPanel();
-  persistAllStateImmediately(true);
+  persistStage1WithDebouncedCloud();
 }
 
 function toggleEnvChangeItem(label) {
@@ -839,7 +852,7 @@ function toggleEnvChangeItem(label) {
   const idx = ec.changes.indexOf(label);
   if (idx >= 0) ec.changes.splice(idx, 1); else ec.changes.push(label);
   renderEnvConfirmationPanel();
-  persistAllStateImmediately(true);
+  persistStage1WithDebouncedCloud();
 }
 
 function onEnvFieldInput() {
@@ -851,5 +864,5 @@ function onEnvFieldInput() {
   const extraEl = document.getElementById('inputExtraHazard');
   if (refEl) ec.jhaRef = refEl.value.trim();
   if (extraEl) ec.extraHazard = extraEl.value.trim();
-  persistAllStateImmediately(true);
+  persistStage1WithDebouncedCloud();
 }
