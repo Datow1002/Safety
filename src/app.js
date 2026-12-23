@@ -734,40 +734,53 @@ function handlePhotoUpload(event) {
     showToast('最多可附加 2 張現場佐證照片', 'error');
     return;
   }
+  const failed = () => {
+    if (window.currentMeeting === targetMeeting) showToast('無法讀取照片，請選擇 JPG 或 PNG。', 'error');
+  };
   const reader = new FileReader();
+  reader.onerror = failed;
   reader.onload = (e) => {
+    if (targetMeeting !== window.currentMeeting) return;
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
       if (targetMeeting !== window.currentMeeting || targetMeeting.photos.length >= 2) return;
-      const maxW = 960;
-      const scale = Math.min(1, maxW / Math.max(img.width, img.height));
-      const w = Math.round(img.width * scale),
-        h = Math.round(img.height * scale);
-      const cvs = document.createElement('canvas');
-      cvs.width = w;
-      cvs.height = h;
-      const ctx = cvs.getContext('2d');
-      ctx.drawImage(img, 0, 0, w, h);
-      const m = window.currentMeeting || {};
-      const timeStamp = `加入 ${getLocalDateString()} ${getLocalTimeString()}`;
-      const locLabel = [m.projectName, m.location].filter(Boolean).join('｜').slice(0, 28);
-      const fullStamp = locLabel ? `${timeStamp}｜${locLabel}` : timeStamp;
-      ctx.font = 'bold 12px sans-serif';
-      const textW = Math.min(w - 24, Math.ceil(ctx.measureText(fullStamp).width) + 18);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-      ctx.fillRect(w - textW - 8, h - 30, textW, 22);
-      ctx.fillStyle = '#fbbf24';
-      ctx.fillText(fullStamp, w - textW + 1, h - 15, textW - 14);
-      window.currentMeeting.isDefaultUnmodified = false;
-      window.currentMeeting.photos.push(cvs.toDataURL('image/jpeg', 0.72));
+      let photo;
+      try {
+        const maxW = 960;
+        const scale = Math.min(1, maxW / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale),
+          h = Math.round(img.height * scale);
+        const cvs = document.createElement('canvas');
+        cvs.width = w;
+        cvs.height = h;
+        const ctx = cvs.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        const m = window.currentMeeting || {};
+        const timeStamp = `加入 ${getLocalDateString()} ${getLocalTimeString()}`;
+        const locLabel = [m.projectName, m.location].filter(Boolean).join('｜').slice(0, 28);
+        const fullStamp = locLabel ? `${timeStamp}｜${locLabel}` : timeStamp;
+        ctx.font = 'bold 12px sans-serif';
+        const textW = Math.min(w - 24, Math.ceil(ctx.measureText(fullStamp).width) + 18);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.fillRect(w - textW - 8, h - 30, textW, 22);
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillText(fullStamp, w - textW + 1, h - 15, textW - 14);
+        photo = cvs.toDataURL('image/jpeg', 0.72);
+        if (!imageSource(photo)) return failed();
+      } catch { return failed(); }
+      targetMeeting.isDefaultUnmodified = false;
+      targetMeeting.photos.push(photo);
       renderSitePhotosPreview();
-      persistAllStateImmediately(true);
+      let saved = false;
+      try { saved = await persistAllStateImmediately(true); } catch {}
+      if (targetMeeting !== window.currentMeeting || !targetMeeting.photos.includes(photo)) return;
+      if (!saved) return showToast('照片已加入預覽，但本機存檔未確認，請勿關閉頁面。', 'error');
       showToast('已加入現場佐證照（含時間浮水印）', 'success');
     };
-    img.onerror = () => showToast('無法讀取照片，請選擇 JPG 或 PNG。', 'error');
+    img.onerror = failed;
     img.src = e.target.result;
   };
-  reader.readAsDataURL(file);
+  try { reader.readAsDataURL(file); } catch { failed(); }
 }
 
 function renderSitePhotosPreview() {
@@ -790,11 +803,39 @@ function renderSitePhotosPreview() {
     .join('');
 }
 
-function removeSitePhoto(idx) {
-  window.currentMeeting.isDefaultUnmodified = false;
-  window.currentMeeting.photos.splice(idx, 1);
-  renderSitePhotosPreview();
-  persistAllStateImmediately(true);
+const photoRemovalLocks = new WeakSet();
+async function removeSitePhoto(idx) {
+  const m = window.currentMeeting;
+  if (!m?.photos?.[idx] || photoRemovalLocks.has(m)) return;
+  photoRemovalLocks.add(m);
+  const original = [...m.photos];
+  const next = {...m, photos:original.filter((_,i) => i !== idx), updatedAt:Date.now(), isDefaultUnmodified:false};
+  try {
+    const savedMeetings = dedupeSavedMeetings([next, ...window.savedMeetings.filter(row => row.docNo !== m.docNo)]);
+    let saved = false;
+    try {
+      saved = await persistAllStateImmediately(false, true, {currentMeeting:next, savedMeetings});
+    } catch {}
+    if (window.currentMeeting !== m || window.switchingWorkspace || window.__tbmWipingLocalData) return;
+    if (!saved) return showToast('照片刪除存檔未確認，請核對後重試。', 'error');
+    if (m.photos.length !== original.length || original.some((photo,i) => photo !== m.photos[i])) {
+      await persistAllStateImmediately(false);
+      return showToast('照片已變更，請重新確認。','info');
+    }
+    m.photos = next.photos;
+    m.updatedAt = next.updatedAt;
+    m.isDefaultUnmodified = false;
+    upsertCurrentIntoSavedList();
+    renderSitePhotosPreview();
+    if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
+    if (isPersonalDriveConnected()) {
+      clearTimeout(cloudAutoSyncDebounce);
+      cloudAutoSyncDebounce = setTimeout(() => syncDatabaseToCloud(true), 1800);
+    }
+  } finally {
+    // A second tap at the same coordinates can land on the next photo.
+    setTimeout(() => photoRemovalLocks.delete(m), 400);
+  }
 }
 
 // =========================================================================

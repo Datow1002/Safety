@@ -100,8 +100,33 @@ function mapOpenMeteoToTbmWeather(weatherCode, tempC, windKmh) {
   return '陰天';
 }
 
+function canUpdateMeetingFields(m) {
+  if (m !== window.currentMeeting) return false;
+  if (m.signatures.length || (m.relayKey && m.relayPublished !== false)) {
+    showToast('已簽名或正在掃碼收件，會議資料已鎖定。', 'info');
+    return false;
+  }
+  return true;
+}
+
+async function saveUpdatedFields(m, values, message) {
+  m.isDefaultUnmodified = false;
+  Object.assign(m, values);
+  let saved = false;
+  try { saved = await persistAllStateImmediately(true); } catch {}
+  if (window.currentMeeting !== m || Object.keys(values).some(key => m[key] !== values[key])) return;
+  if (!saved) return showToast('本機存檔未確認，請勿關閉頁面，請重新儲存。','error');
+  showToast(message, 'success');
+}
+
 async function fetchLiveLocationWeather() {
   const original = window.currentMeeting;
+  if (!canUpdateMeetingFields(original)) return;
+  const field = document.getElementById('inputWeather');
+  const initial = field.value;
+  const previous = original.weather;
+  const relevant = () => original === window.currentMeeting && field.value === initial &&
+    original.weather === previous && !original.signatures.length && !window.switchingWorkspace;
   const btn = document.getElementById('liveWeatherBtn');
   const btnText = document.getElementById('liveWeatherBtnText');
   if (!navigator.geolocation) {
@@ -118,6 +143,7 @@ async function fetchLiveLocationWeather() {
         maximumAge: 300000,
       });
     });
+    if (!relevant()) return;
     const lat = pos.coords.latitude.toFixed(4);
     const lon = pos.coords.longitude.toFixed(4);
     if (btnText) btnText.textContent = '取得天氣...';
@@ -127,24 +153,21 @@ async function fetchLiveLocationWeather() {
     if (!res.ok) throw new Error('天氣服務暫時無法連線');
     const data = await res.json();
     const cur = data && data.current ? data.current : null;
-    if (!cur) throw new Error('查無即時天氣資料');
+    if (!cur || ![cur.temperature_2m, cur.wind_speed_10m, cur.weather_code].every(Number.isFinite))
+      throw new Error('即時天氣資料不完整');
 
     const tempC = Math.round(Number(cur.temperature_2m));
     const windKmh = Math.round(Number(cur.wind_speed_10m));
     const mapped = mapOpenMeteoToTbmWeather(cur.weather_code, tempC, windKmh);
 
-    if (original !== window.currentMeeting || original.signatures.length) return;
-    const m = window.currentMeeting;
-    m.isDefaultUnmodified = false;
-    m.weather = mapped;
-    m.weatherTemp = Number.isFinite(tempC) ? tempC : '';
-    m.weatherWind = Number.isFinite(windKmh) ? windKmh : null;
-
-    document.getElementById('inputWeather').value = mapped;
+    if (!relevant() || !canUpdateMeetingFields(original)) return;
+    field.value = mapped;
+    const saved = saveUpdatedFields(original, {weather:mapped, weatherTemp:tempC, weatherWind:windKmh},
+      `已更新定位即時天氣：${mapped}（${tempC}°C），仍可手動微調`);
     renderLiveWeatherMeta();
-    persistAllStateImmediately(true);
-    showToast(`已更新定位即時天氣：${mapped}（${tempC}°C），仍可手動微調`, 'success');
+    await saved;
   } catch (err) {
+    if (!relevant()) return;
     const denied = err && err.code === 1;
     showToast(
       denied
@@ -160,6 +183,12 @@ async function fetchLiveLocationWeather() {
 
 async function fetchLiveLocationAddress() {
   const original = window.currentMeeting;
+  if (!canUpdateMeetingFields(original)) return;
+  const field = document.getElementById('inputLocation');
+  const initial = field.value;
+  const previous = original.location;
+  const relevant = () => original === window.currentMeeting && field.value === initial &&
+    original.location === previous && !original.signatures.length && !window.switchingWorkspace;
   const btn = document.getElementById('liveLocBtn');
   const btnText = document.getElementById('liveLocBtnText');
   if (!navigator.geolocation) {
@@ -176,6 +205,7 @@ async function fetchLiveLocationAddress() {
         maximumAge: 180000,
       });
     });
+    if (!relevant()) return;
     const lat = pos.coords.latitude.toFixed(5);
     const lon = pos.coords.longitude.toFixed(5);
     let resolvedText = `GPS ${lat}, ${lon}`;
@@ -194,11 +224,11 @@ async function fetchLiveLocationAddress() {
         if (parts.length > 0) resolvedText = parts.join('');
       }
     } catch (e) {}
-    if (original !== window.currentMeeting || original.signatures.length) return;
-    document.getElementById('inputLocation').value = resolvedText;
-    onFormFieldInput();
-    showToast(`已帶入定位地點：${resolvedText}（可再補充樓層或區段）`, 'success');
+    if (!relevant() || !canUpdateMeetingFields(original)) return;
+    field.value = resolvedText;
+    await saveUpdatedFields(original, {location:resolvedText}, `已帶入定位地點：${resolvedText}（可再補充樓層或區段）`);
   } catch (err) {
+    if (!relevant()) return;
     const denied = err && err.code === 1;
     showToast(denied ? '未授權定位權限，請手動輸入作業地點。' : '無法取得定位座標，請手動輸入作業地點。', 'warning');
   } finally {
@@ -307,21 +337,22 @@ function onDateInputChanged() {
   onFormFieldInput();
 }
 
+function updateMeetingClock(date, time, message) {
+  const m = window.currentMeeting;
+  if (!canUpdateMeetingFields(m)) return;
+  const values = {};
+  if (date) values.date = byId('inputDate').value = getLocalDateString();
+  if (time) values.time = byId('inputTime').value = getLocalTimeString();
+  return saveUpdatedFields(m, values, message);
+}
 function setTodayDate() {
-  document.getElementById('inputDate').value = getLocalDateString();
-  onDateInputChanged();
-  showToast('已更新為今日日期', 'success');
+  return updateMeetingClock(true, false, '已更新為今日日期');
 }
 function setNowTime() {
-  document.getElementById('inputTime').value = getLocalTimeString();
-  onFormFieldInput();
-  showToast('已更新為現在時間', 'success');
+  return updateMeetingClock(false, true, '已更新為現在時間');
 }
 function syncNowDateTime() {
-  document.getElementById('inputDate').value = getLocalDateString();
-  document.getElementById('inputTime').value = getLocalTimeString();
-  onDateInputChanged();
-  showToast('已同步為當下日期與時間', 'success');
+  return updateMeetingClock(true, true, '已同步為當下日期與時間');
 }
 
 let activePresetTradeTab = 'favorites';
