@@ -112,9 +112,9 @@ function buildSignatureTableRowsHtml(sliceSigs, startIdx, minRows, sigRowHeight)
   return rowsHtml;
 }
 
-function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {}, hazardOpts = {}) {
-  const m = window.currentMeeting;
-  const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {}, hazardOpts = {}, report = {}) {
+  const m = report.meeting ?? window.currentMeeting;
+  const bp = report.brand ?? window.brandProfile ?? DEFAULT_BRAND_PROFILE;
   const audit = meetingAudit(m);
   const mode = hazardOpts.mode || 'full';
   const pageNum = hazardOpts.pageNum || 1;
@@ -323,9 +323,9 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
       `;
 }
 
-function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, totalSigsCount) {
-  const m = window.currentMeeting;
-  const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, totalSigsCount, report = {}) {
+  const m = report.meeting ?? window.currentMeeting;
+  const bp = report.brand ?? window.brandProfile ?? DEFAULT_BRAND_PROFILE;
   const audit = meetingAudit(m);
   const rows = Math.ceil(sliceSigs.length / 2);
   const sigRowHeight = rows <= 10 ? 44 : rows <= 14 ? 36 : 32;
@@ -410,10 +410,11 @@ function buildA4HazardContinuationPageHtml(
   totalHazards,
   totalMeasures,
   pageNum,
-  totalPages
+  totalPages,
+  report = {}
 ) {
-  const m = window.currentMeeting;
-  const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+  const m = report.meeting ?? window.currentMeeting;
+  const bp = report.brand ?? window.brandProfile ?? DEFAULT_BRAND_PROFILE;
   const audit = meetingAudit(m);
   const logoSrc = imageSource(bp.logoDataUrl);
   const isoLogoCell = logoSrc
@@ -503,12 +504,12 @@ function measureHtmlFitsA4(html, densityClass) {
   return fits;
 }
 
-function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}) {
-  return measureHtmlFitsA4(buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts, hazardOpts), densityClass);
+function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}, report) {
+  return measureHtmlFitsA4(buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts, hazardOpts, report), densityClass);
 }
 
-function pickBestPhotoOpts(densityClass, renderFn) {
-  const photos = (window.currentMeeting?.photos || []).map((src) => imageSource(src)).filter(Boolean);
+function pickBestPhotoOpts(densityClass, renderFn, meeting) {
+  const photos = (meeting?.photos || []).map((src) => imageSource(src)).filter(Boolean);
   if (!photos.length) {
     return measureHtmlFitsA4(renderFn({ photoHeight: 0, compact: false }), densityClass)
       ? { photoHeight: 0, compact: false }
@@ -534,8 +535,8 @@ function fitSequentialCount(total, testCountFn) {
   return best;
 }
 
-function buildA4PagesPlan() {
-  const m = window.currentMeeting;
+function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile || DEFAULT_BRAND_PROFILE) {
+  const report = { meeting: m, brand };
   const sigs = m.signatures || [];
   const hazards = m.hazards || [];
   const measures = m.measures || [];
@@ -544,37 +545,37 @@ function buildA4PagesPlan() {
   const minPhotoOpts = { photoHeight: 62, compact: true };
 
   let page1SigCount = sigs.length;
-  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts)) {
+  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts, {}, report)) {
     let candidate = Math.min(sigs.length - 2, 16);
     if (candidate % 2 !== 0) candidate -= 1;
-    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts)) candidate -= 2;
+    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts, {}, report)) candidate -= 2;
     page1SigCount = Math.max(4, candidate);
   }
   const candidatePage1Sigs = sigs.slice(0, page1SigCount);
-  if (measurePage1FitsSingleA4(candidatePage1Sigs, densityClass, minPhotoOpts)) {
-    const photoOpts = pickBestPhotoOpts(densityClass, (opts) => buildA4Page1Html(candidatePage1Sigs, sigs.length, 1, opts));
+  if (measurePage1FitsSingleA4(candidatePage1Sigs, densityClass, minPhotoOpts, {}, report)) {
+    const photoOpts = pickBestPhotoOpts(densityClass, (opts) => buildA4Page1Html(candidatePage1Sigs, sigs.length, 1, opts, {}, report), m);
     const overflowSigs = sigs.slice(page1SigCount);
     const sigChunks = [];
     for (let i = 0; i < overflowSigs.length; i += 32) sigChunks.push(overflowSigs.slice(i, i + 32));
     const totalPages = 1 + sigChunks.length;
-    const pagesHtml = [buildA4Page1Html(candidatePage1Sigs, sigs.length, totalPages, photoOpts)];
+    const pagesHtml = [buildA4Page1Html(candidatePage1Sigs, sigs.length, totalPages, photoOpts, {}, report)];
     let runningStart = page1SigCount;
     sigChunks.forEach((chunk, idx) => {
-      pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, idx + 2, totalPages, sigs.length));
+      pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, idx + 2, totalPages, sigs.length, report));
       runningStart += chunk.length;
     });
     return { densityClass, pagesHtml };
   }
 
   const p1HmCount = fitSequentialCount(maxItems, (n) =>
-    measureHtmlFitsA4(buildA4Page1Html([], sigs.length, 2, { photoHeight: 0, compact: false }, { mode: 'hazards-only', hLimit: n, mLimit: n }), densityClass)
+    measureHtmlFitsA4(buildA4Page1Html([], sigs.length, 2, { photoHeight: 0, compact: false }, { mode: 'hazards-only', hLimit: n, mLimit: n }, report), densityClass)
   );
   const hazardContSlices = [];
   let cursor = p1HmCount;
   while (cursor < maxItems) {
     const rem = maxItems - cursor;
     const take = fitSequentialCount(rem, (n) =>
-      measureHtmlFitsA4(buildA4HazardContinuationPageHtml(hazards.slice(cursor, cursor + n), cursor, measures.slice(cursor, cursor + n), cursor, hazards.length, measures.length, 2, 3), densityClass)
+      measureHtmlFitsA4(buildA4HazardContinuationPageHtml(hazards.slice(cursor, cursor + n), cursor, measures.slice(cursor, cursor + n), cursor, hazards.length, measures.length, 2, 3, report), densityClass)
     );
     hazardContSlices.push({ start: cursor, count: take });
     cursor += take;
@@ -585,7 +586,7 @@ function buildA4PagesPlan() {
     const lastSl = hazardContSlices[hazardContSlices.length - 1];
     const probeSigs = sigs.slice(0, Math.min(sigs.length, 8));
     const mergedOpts = { mode: 'cont-with-sign', pageNum: 2, hStart: lastSl.start, hLimit: lastSl.start + lastSl.count, mStart: lastSl.start, mLimit: lastSl.start + lastSl.count };
-    if (measureHtmlFitsA4(buildA4Page1Html(probeSigs, sigs.length, 2, minPhotoOpts, mergedOpts), densityClass)) {
+    if (measureHtmlFitsA4(buildA4Page1Html(probeSigs, sigs.length, 2, minPhotoOpts, mergedOpts, report), densityClass)) {
       mergedLastSlice = hazardContSlices.pop();
     }
   }
@@ -599,7 +600,8 @@ function buildA4PagesPlan() {
       opts,
       mergedLastSlice
         ? { mode: 'cont-with-sign', pageNum, hStart: mergedLastSlice.start, hLimit: mergedLastSlice.start + mergedLastSlice.count, mStart: mergedLastSlice.start, mLimit: mergedLastSlice.start + mergedLastSlice.count }
-        : { mode: 'ppe-and-sign', pageNum }
+        : { mode: 'ppe-and-sign', pageNum },
+      report
     );
   if (sigs.length > 0 && !measureHtmlFitsA4(renderPpePage(sigs, 2, 2, minPhotoOpts), densityClass)) {
     let candidate = Math.min(sigs.length - 2, mergedLastSlice ? 16 : 24);
@@ -608,21 +610,21 @@ function buildA4PagesPlan() {
     ppePageSigCount = Math.max(4, candidate);
   }
   const ppePageSigs = sigs.slice(0, ppePageSigCount);
-  const ppePhotoOpts = pickBestPhotoOpts(densityClass, (opts) => renderPpePage(ppePageSigs, 2, 2, opts));
+  const ppePhotoOpts = pickBestPhotoOpts(densityClass, (opts) => renderPpePage(ppePageSigs, 2, 2, opts), m);
   const overflowSigs = sigs.slice(ppePageSigCount);
   const sigChunks = [];
   for (let i = 0; i < overflowSigs.length; i += 32) sigChunks.push(overflowSigs.slice(i, i + 32));
 
   const totalPages = 1 + hazardContSlices.length + 1 + sigChunks.length;
-  const pagesHtml = [buildA4Page1Html([], sigs.length, totalPages, { photoHeight: 0, compact: false }, { mode: 'hazards-only', hLimit: p1HmCount, mLimit: p1HmCount })];
+  const pagesHtml = [buildA4Page1Html([], sigs.length, totalPages, { photoHeight: 0, compact: false }, { mode: 'hazards-only', hLimit: p1HmCount, mLimit: p1HmCount }, report)];
   let pageCursor = 2;
   hazardContSlices.forEach((sl) => {
-    pagesHtml.push(buildA4HazardContinuationPageHtml(hazards.slice(sl.start, sl.start + sl.count), sl.start, measures.slice(sl.start, sl.start + sl.count), sl.start, hazards.length, measures.length, pageCursor++, totalPages));
+    pagesHtml.push(buildA4HazardContinuationPageHtml(hazards.slice(sl.start, sl.start + sl.count), sl.start, measures.slice(sl.start, sl.start + sl.count), sl.start, hazards.length, measures.length, pageCursor++, totalPages, report));
   });
   pagesHtml.push(renderPpePage(ppePageSigs, pageCursor++, totalPages, ppePhotoOpts));
   let runningStart = ppePageSigCount;
   sigChunks.forEach((chunk) => {
-    pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, pageCursor++, totalPages, sigs.length));
+    pagesHtml.push(buildA4ContinuationPageHtml(chunk, runningStart, pageCursor++, totalPages, sigs.length, report));
     runningStart += chunk.length;
   });
   return { densityClass, pagesHtml };
@@ -639,9 +641,11 @@ function mountPrintPages() {
 window.addEventListener('beforeprint', mountPrintPages);
 window.addEventListener('afterprint', () => byId('printPages')?.remove());
 
-async function forEachReportPage(consume) {
+async function forEachReportPage(consume, meeting = window.currentMeeting) {
+  const snapshot = structuredClone(meeting);
+  const brand = structuredClone(window.brandProfile || DEFAULT_BRAND_PROFILE);
   await document.fonts?.ready;
-  const plan = buildA4PagesPlan();
+  const plan = buildA4PagesPlan(snapshot, brand);
   const stage = document.createElement('div');
   stage.style.cssText = 'position:absolute;left:-9999px;top:0;width:794px;pointer-events:none;';
   document.body.appendChild(stage);
@@ -649,7 +653,11 @@ async function forEachReportPage(consume) {
     for (let i = 0; i < plan.pagesHtml.length; i++) {
       stage.innerHTML = `<div class="a4-paper ${plan.densityClass}" style="box-shadow:none">${plan.pagesHtml[i]}</div>`;
       const sheet = stage.firstElementChild;
-      await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
+      try {
+        await Promise.all([...sheet.querySelectorAll('img')].map(img => img.decode()));
+      } catch {
+        throw Error(`第 ${i + 1} 頁圖片讀取失敗，請檢查簽名、照片及標誌後重試。`);
+      }
       const canvas = await html2canvas(sheet, {
         scale: 2,
         backgroundColor: '#fff',
@@ -677,12 +685,12 @@ function buildExportFilename(ext) {
   return `${formatDisplayDocNo(m.docNo)}_${project}_${meetingAudit(m).ready ? '會議紀錄' : '草稿'}.${ext}`;
 }
 
-async function generateSinglePagePdfBlob() {
+async function generateSinglePagePdfBlob(meeting = window.currentMeeting) {
   const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   await forEachReportPage((canvas, i) => {
     if (i) pdf.addPage();
     pdf.addImage(canvas.toDataURL('image/jpeg', 0.93), 'JPEG', 0, 0, 210, 297);
-  });
+  }, meeting);
   return pdf.output('blob');
 }
 
@@ -694,7 +702,7 @@ async function downloadSinglePagePdf() {
     triggerBlobDownload(blob, filename);
     showToast('已產生 PDF，請確認下載。', 'success');
   } catch (e) {
-    showToast('PDF 產生失敗，請改用列印。' + e.message, 'error');
+    showToast('PDF 產生失敗。' + e.message, 'error');
   }
 }
 
@@ -722,14 +730,12 @@ async function downloadBlankPaperSheetPdf() {
   try {
     const project = (orig.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
     const filename = `${formatDisplayDocNo(orig.docNo)}_${project}_空白簽到表_${count}人.pdf`;
-    window.currentMeeting = { ...orig, isBlankSheet: true, signatures: Array.from({ length: count }, () => null) };
-    const blob = await generateSinglePagePdfBlob();
+    const sheet = { ...orig, isBlankSheet: true, signatures: Array.from({ length: count }, () => null) };
+    const blob = await generateSinglePagePdfBlob(sheet);
     triggerBlobDownload(blob, filename);
     showToast(`已產生 ${count} 人空白紙本簽到表 PDF！`, 'success');
   } catch (e) {
     showToast('產生失敗，請稍後再試：' + (e.message || e), 'error');
-  } finally {
-    window.currentMeeting = orig;
   }
 }
 window.downloadBlankPaperSheetPdf = downloadBlankPaperSheetPdf;

@@ -73,7 +73,8 @@ async function exportAndUploadPdfToDrive() {
     }
     if (isGasNativeMode()) {
       await callGasNativeServer('uploadPersonalPdf', { filename, base64: await blobToBase64(pdfBlob) });
-      await syncDatabaseToCloud(true);
+      const synced=await syncDatabaseToCloud(true);
+      if (!synced) return showToast('PDF 已上傳，會議資料同步未確認。請保留本機紀錄並核對雲端版本。','error');
       showToast(`☁️ 已歸檔至個人雲端硬碟：${filename}`, 'success');
       return;
     }

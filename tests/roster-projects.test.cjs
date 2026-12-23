@@ -651,3 +651,106 @@ test('encrypted guest code stays available after failed host save and retries wi
   saved=true;await c.importOfflineGuestCode();
   assert.equal(input.value,'');assert.equal(c.currentMeeting.signatures.length,1);
 });
+
+test('blank PDF never swaps out the live meeting or restores over another project',async()=>{
+  const c=compiledApp(),first=c.currentMeeting,next={docNo:'next'};
+  let release,sheet;
+  c.prompt=()=> '16';c.triggerBlobDownload=noop;
+  c.generateSinglePagePdfBlob=async m=>{sheet=m;await new Promise(resolve=>release=resolve);return {}};
+  const pending=c.downloadBlankPaperSheetPdf(),during=c.currentMeeting;
+  c.currentMeeting=next;release();await pending;
+  assert.equal(c.currentMeeting,next);assert.equal(during,first);
+  assert.equal(sheet.isBlankSheet,true);assert.equal(sheet.signatures.length,16);
+  assert.equal(first.signatures.length,0);
+});
+test('report freezes meeting and branding before waiting for fonts',async()=>{
+  const c=compiledApp();let snapshot,brand;
+  c.currentMeeting.hazards=['舊'];c.brandProfile={name:'原公司'};
+  c.document.createElement=()=>({style:{},remove:noop});c.document.body={appendChild:noop};
+  c.buildA4PagesPlan=(m,b)=>{snapshot=m;brand=b;return {pagesHtml:[]}};
+  const pending=c.forEachReportPage(noop);
+  c.currentMeeting.hazards[0]='新';c.brandProfile.name='新公司';c.currentMeeting={};
+  await pending;assert.equal(snapshot.hazards[0],'舊');assert.equal(brand.name,'原公司');
+});
+test('delayed IndexedDB write matches the localStorage snapshot',async()=>{
+  const c=compiledApp();let stored;
+  c.storeBundle=async b=>{stored=b;return true};
+  const pending=c.persistAllStateImmediately(false);
+  c.currentMeeting.signatures.push({name:'later'});c.savedMeetings.length=0;
+  await pending;
+  const local=JSON.parse(c.localStorage.getItem('tbm_snapshot_v6'));
+  assert.deepEqual(JSON.parse(JSON.stringify(stored)),local);
+});
+function localPad(){
+  const c=compiledApp(),fields={};
+  c.document.getElementById=id=>fields[id]??={value:'',classList:{add:noop,remove:noop}};
+  Object.assign(c,{meetingAudit:()=>({}),cropSignatureCanvasToDataUrl:()=>ink,flashFieldAttention:noop,
+    clearInlineCanvas:()=>c.cleared=true,clearFullscreenCanvas:noop,openConfirmDialog:()=>c.dialog=true});
+  c.currentMeeting.contractor='甲';
+  vm.runInNewContext('inlineHasInk=true;fsHasInk=true;',c);
+  for(const id of ['signerNameInput','fsSignerName']) c.document.getElementById(id).value='林';
+  return {c,fields};
+}
+test('local signature waits for storage, blocks double taps and retries the original ID',async()=>{
+  const {c,fields}=localPad();let release;
+  c.persistAllStateImmediately=()=>new Promise(resolve=>release=resolve);
+  const pending=c.submitInlineSignature();c.submitInlineSignature();
+  const first=c.currentMeeting.signatures[0];
+  assert.ok(first);assert.ok(!c.cleared);assert.ok(!c.dialog);
+  release(false);await pending;
+  assert.equal(fields.signerNameInput.value,'林');assert.match(c.msg,/未能|未確認/);
+  c.persistAllStateImmediately=async()=>true;
+  await c.submitInlineSignature();
+  assert.equal(c.currentMeeting.signatures.length,1);assert.equal(c.currentMeeting.signatures[0],first);
+  assert.ok(!c.dialog);assert.ok(c.cleared);assert.equal(fields.signerNameInput.value,'');
+});
+test('finishing a fullscreen save cannot clear a new meeting signer',async()=>{
+  const {c,fields}=localPad();let release;
+  c.persistAllStateImmediately=()=>new Promise(resolve=>release=resolve);
+  const pending=c.submitFullscreenSignature(true);
+  c.currentMeeting={docNo:'other',signatures:[]};fields.fsSignerName.value='王';
+  release(true);await pending;
+  assert.ok(!c.cleared);assert.equal(fields.fsSignerName.value,'王');
+});
+test('failed image decoding stops report capture and releases the staging DOM',async()=>{
+  const c=compiledApp();let removed=false,captured=false;
+  c.document.createElement=()=>({style:{},remove:()=>removed=true,firstElementChild:{
+    querySelectorAll:()=>[{decode:async()=>{throw Error('broken')}}]}});
+  c.document.body={appendChild:noop};c.buildA4PagesPlan=()=>({pagesHtml:['one']});
+  c.html2canvas=async()=>{captured=true;return {}};
+  await assert.rejects(c.forEachReportPage(noop),/圖片/);
+  assert.equal(removed,true);assert.equal(captured,false);
+});
+test('100 blank places stay on the requested project across all report pages',()=>{
+  const c=compiledApp(),m=c.createDefaultMeeting(true);
+  Object.assign(m,{projectName:'原工地',isBlankSheet:true,signatures:Array(100).fill(null)});
+  c.currentMeeting={...m,projectName:'其他工地',isBlankSheet:false};
+  c.measureHtmlFitsA4=html=>html.length<30000;
+  const pages=c.buildA4PagesPlan(m).pagesHtml;
+  assert.ok(pages.length>1);
+  for(const html of pages){assert.match(html,/原工地/);assert.doesNotMatch(html,/其他工地/);assert.match(html,/空白簽名表/)}
+  assert.match(pages.at(-1),/～100 位/);
+});
+test('native PDF upload warns when workspace sync is unconfirmed',async()=>{
+  const c=compiledApp();Object.assign(c,{isFreePlanActive:()=>false,meetingAudit:()=>({ready:true}),isGasNativeMode:()=>true,
+    computePdfArchiveRevision:()=>1,buildExportFilename:()=> 'a.pdf',generateSinglePagePdfBlob:async()=>({}),
+    blobToBase64:async()=>'',callGasNativeServer:async()=>true,syncDatabaseToCloud:async()=>false});
+  await c.exportAndUploadPdfToDrive();assert.match(c.msg,/PDF 已上傳，會議資料同步未確認/);
+});
+test('100 rapid signature taps with a rejected write keep the same worker and allow retry',async()=>{
+  const {c,fields}=localPad();let writes=0;
+  c.workerRoster=[{...lin,workerId:'one'},{...lin,workerId:'two'}];c.selectedSignerId='two';
+  c.persistAllStateImmediately=async()=>{writes++;throw Error('quota')};
+  await Promise.all(Array.from({length:100},()=>c.submitFullscreenSignature(true)));
+  assert.equal(writes,1);assert.equal(c.currentMeeting.signatures.length,1);
+  assert.equal(c.currentMeeting.signatures[0].workerId,'two');assert.equal(fields.fsSignerName.value,'林');
+  c.persistAllStateImmediately=async()=>true;await c.submitFullscreenSignature(true);
+  assert.ok(!c.dialog);assert.equal(c.currentMeeting.signatures.length,1);assert.ok(c.cleared);
+});
+test('auto-remembering a new worker does not invalidate a pending signature retry',async()=>{
+  const {c}=localPad();c.workerRoster=[];c.document.getElementById('autoSaveWorkerToRoster').checked=true;
+  c.persistAllStateImmediately=async()=>false;await c.submitInlineSignature();
+  assert.equal(c.workerRoster.length,1);assert.ok(c.workerRoster[0].workerId);
+  c.persistAllStateImmediately=async()=>true;await c.submitInlineSignature();
+  assert.ok(!c.dialog);assert.ok(c.cleared);assert.equal(c.currentMeeting.signatures.length,1);
+});

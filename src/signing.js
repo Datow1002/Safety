@@ -110,9 +110,9 @@ function toggleBrowserFullscreen() {
 
 function commitWorkerSignature(name, contractor, role, sigDataUrl) {
   window.currentMeeting.isDefaultUnmodified = false;
+  autoRememberWorker({name, contractor:contractor || window.currentMeeting.contractor || '', role:role || '施工人員'});
   const matches=window.workerRoster.filter(w=>workerKey(w)===workerKey({name,contractor}));
   const selected=matches.length===1 ? matches[0] : matches.find(w=>w.workerId===window.selectedSignerId);
-  window.selectedSignerId='';
   window.currentMeeting.signatures.push({
     workerId:selected?.workerId || '',
     id: 'sig_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
@@ -122,7 +122,6 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
     time: getLocalTimeString(),
     signatureDataUrl: sigDataUrl,
   });
-  autoRememberWorker({name, contractor:contractor || window.currentMeeting.contractor || '', role:role || '施工人員'});
   renderRosterChips();
   renderSignedWorkersList();
   const fsCountEl = document.getElementById('fsSignedCountLabel');
@@ -130,10 +129,11 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
     fsCountEl.textContent = `已簽 ${(window.currentMeeting.signatures || []).length} 人`;
     if (typeof flashFieldAttention === 'function') flashFieldAttention(fsCountEl);
   }
-  persistAllStateImmediately(true);
+  return persistAllStateImmediately(true);
 }
 
 function selectWorkerForSigning(idx, inFullscreen = false) {
+  if (window.localSigningBusy) return;
   const w = window.workerRoster[idx];
   if (!w) return;
   window.selectedSignerId=w.workerId;
