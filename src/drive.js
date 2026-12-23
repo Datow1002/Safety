@@ -983,9 +983,17 @@ function reconcileWorkspace(data) {
   for (const [id,entry] of removals) {
     if (restores.has(id)) continue;
     const doc=removalDoc(entry);
+    const versions = new Map((entry.roleVersions || []).map(([id,revision,role]) => [id,{revision,role}]));
     const changed=candidates.some(m=>m.docNo===doc && (
       (typeof entry!=='string' && Number(m.updatedAt||0)>entry.updatedAt) ||
-      (m.signatures||[]).some(sig=>!entry.seen?.includes(signatureSyncId(sig)))
+      (m.signatures || []).some(sig => {
+        const id = signatureSyncId(sig);
+        if (!entry.seen?.includes(id)) return true;
+        const seen = versions.get(id);
+        const revision = sig.roleRevision ?? 0;
+        return seen && (revision > seen.revision ||
+          (revision === seen.revision && (sig.role || '') !== seen.role));
+      })
     ));
     if (changed) {
       restores.add(id);

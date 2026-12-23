@@ -618,7 +618,7 @@ async function restoreAllLocalState() {
     } else {
       window.currentMeeting = createDefaultMeeting(true);
     }
-    if (bestBundle.uiState) {
+    if (bestBundle.uiState?.docNo === window.currentMeeting.docNo) {
       if (bestBundle.uiState.signerName)
         document.getElementById('signerNameInput').value = bestBundle.uiState.signerName;
       if (bestBundle.uiState.signerContractor)
@@ -818,6 +818,7 @@ function handleQuickHistoryChange(docNo) {
 }
 
 function loadSavedMeetingByDocNo(docNo) {
+  if (window.currentMeeting?.docNo === docNo) return;
   const target = window.savedMeetings.find((m) => m.docNo === docNo);
   if (!target) return;
   if (typeof window.isMeetingExpiredForFree === 'function' && window.isMeetingExpiredForFree(target)) {
@@ -850,24 +851,50 @@ function deleteSavedMeeting(docNo) {
   const target=window.savedMeetings.find(m=>m.docNo===docNo);
   if (!target) return;
   const basis=JSON.stringify(target);
-  openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, () => {
-    const latest=window.savedMeetings.find(m=>m.docNo===docNo);
-    if (JSON.stringify(latest)!==basis) return showToast('會議已更新，請重新確認後再刪除。','info');
-    (window.docRemovals ||= new Map()).set(generateMeetingKey(),{
-      docNo,updatedAt:Number(latest.updatedAt||0),seen:(latest.signatures||[]).map(signatureSyncId)
+  return openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, async () => {
+    if (window.deletingHistory) return showToast('正在儲存上一筆刪除，請稍後再試。','info');
+    const current = window.currentMeeting;
+    const replacing = current.docNo === docNo;
+    const latest = window.savedMeetings.find(m => m.docNo === docNo);
+    if (JSON.stringify(latest) !== basis || (replacing && JSON.stringify(current) !== basis))
+      return showToast('會議已更新，請重新確認後再刪除。','info');
+    const docRemovals = new Map(window.docRemovals || []);
+    const signatures = latest.signatures || [];
+    docRemovals.set(generateMeetingKey(), {
+      docNo, updatedAt:Number(latest.updatedAt || 0), seen:signatures.map(signatureSyncId),
+      roleVersions:signatures.map(sig => [signatureSyncId(sig), sig.roleRevision ?? 0, sig.role || ''])
     });
-    window.savedMeetings = window.savedMeetings.filter((m) => m.docNo !== docNo);
-    if (window.currentMeeting.docNo === docNo) {
-      window.currentMeeting =
-        window.savedMeetings.length > 0
-          ? JSON.parse(JSON.stringify(window.savedMeetings[0]))
-          : createDefaultMeeting(true);
-      syncFormFromCurrentMeeting();
+    const savedMeetings = window.savedMeetings.filter(m => m.docNo !== docNo);
+    const next = replacing ? (savedMeetings.length ? structuredClone(savedMeetings[0]) : createDefaultMeeting(true)) : current;
+    window.deletingHistory = true;
+    try {
+      let saved = false;
+      try {
+        saved = await persistAllStateImmediately(false, true, {currentMeeting:next, savedMeetings, docRemovals});
+      } catch {}
+      if (window.currentMeeting !== current || window.switchingWorkspace || window.__tbmWipingLocalData) return;
+      if (!saved) return showToast('刪除存檔未確認，請核對紀錄後重試。','error');
+      if ((replacing && JSON.stringify(current) !== basis) ||
+          JSON.stringify(window.savedMeetings.find(m => m.docNo === docNo)) !== basis) {
+        await persistAllStateImmediately(false);
+        return showToast('會議已更新，請重新確認後再刪除。','info');
+      }
+      window.docRemovals = docRemovals;
+      window.savedMeetings = savedMeetings;
+      if (replacing) {
+        window.currentMeeting = next;
+        syncFormFromCurrentMeeting();
+      }
+      renderSavedRecordsList();
+      renderQuickHistoryDropdown();
+      if (isPersonalDriveConnected()) {
+        clearTimeout(cloudAutoSyncDebounce);
+        cloudAutoSyncDebounce = setTimeout(() => syncDatabaseToCloud(true), 1800);
+      }
+      showToast('本機已刪除該筆紀錄', 'info');
+    } finally {
+      window.deletingHistory = false;
     }
-    renderSavedRecordsList();
-    renderQuickHistoryDropdown();
-    persistAllStateImmediately(true,true);
-    showToast('已刪除該筆紀錄', 'info');
   });
 }
 

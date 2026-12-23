@@ -318,7 +318,7 @@ test('a stale meeting deletion cannot silently erase new signatures',async()=>{
   const c=workspace();
   vm.runInNewContext(part('app','function deleteSavedMeeting','window.cabinetViewState'),c);
   Object.assign(c,{formatDisplayDocNo:String,generateMeetingKey:()=> 'remove',openConfirmDialog:(a,b,fn)=>fn(),renderSavedRecordsList:noop});
-  c.deleteSavedMeeting('doc');await c.trigger();
+  await c.deleteSavedMeeting('doc');await c.trigger();
   assert.equal(c.remote.savedMeetings.find(m=>m.docNo==='doc')?.signatures[0].id,'sig1');
 });
 test('standalone save refuses newer cloud content and preserves remote ink on compatible updates',async()=>{
@@ -870,4 +870,74 @@ test('a deleted signature cannot be reported as successfully edited during a del
   const pending=c.saveEditedSignedWorker();
   c.currentMeeting.signatures=[];release(true);await pending;
   assert.equal(c.currentMeeting.signatures.length,0);assert.match(c.msg,/重新核對/);
+});
+function historyApp(){
+  const c=compiledApp();
+  Object.assign(c,{openConfirmDialog:(_,__,fn)=>c.accept=fn,renderSavedRecordsList:noop,syncFormFromCurrentMeeting:noop,
+    generateMeetingKey:()=> 'removed',createDefaultMeeting:()=>({docNo:'empty',signatures:[],isDefaultUnmodified:true})});
+  return c;
+}
+test('failed history deletion keeps the current meeting and does not queue a cloud removal',async()=>{
+  const c=historyApp(),original=c.currentMeeting;
+  c.isPersonalDriveConnected=()=>true;c.setTimeout=()=>c.scheduled=true;
+  c.localStorage.setItem=()=>{throw Error('quota')};c.storeBundle=async()=>false;
+  c.deleteSavedMeeting(original.docNo);await c.accept();
+  assert.equal(c.currentMeeting,original);assert.equal(c.savedMeetings.length,1);
+  assert.ok(!c.docRemovals?.size);assert.ok(!c.scheduled);assert.match(c.msg,/未確認/);
+});
+test('history cannot replace a pending signature when selecting the current document again',()=>{
+  const c=historyApp();c.currentMeeting.signatures.push({...lin,id:'new',signatureDataUrl:ink});
+  c.loadSavedMeetingByDocNo(c.currentMeeting.docNo);
+  assert.equal(c.currentMeeting.signatures[0]?.id,'new');
+});
+test('history delete confirmation refuses live edits newer than the history row',async()=>{
+  const c=historyApp();c.deleteSavedMeeting(c.currentMeeting.docNo);
+  c.currentMeeting.signatures.push({...lin,id:'new',signatureDataUrl:ink});await c.accept();
+  assert.equal(c.currentMeeting.signatures[0]?.id,'new');assert.ok(!c.docRemovals?.size);
+});
+test('a newer role revision survives a stale deletion even if the other device clock lags',async()=>{
+  const c=historyApp(),m=c.currentMeeting;
+  m.signatures=[{...lin,id:'a',signatureDataUrl:ink}];c.upsertCurrentIntoSavedList();
+  const other=structuredClone(m);other.updatedAt--;Object.assign(other.signatures[0],{role:'工頭',roleRevision:1});
+  c.deleteSavedMeeting(m.docNo);await c.accept();assert.equal(c.savedMeetings.length,0);
+  c.reconcileWorkspace({savedMeetings:[other]});
+  assert.equal(c.savedMeetings[0]?.signatures[0].role,'工頭');
+});
+test('successful history deletion stores replacement, deletion marker and clean signer fields together',async()=>{
+  const c=historyApp();let bundle;c.storeBundle=async data=>{bundle=data;return true};
+  c.document.getElementById=()=>({value:'previous'});
+  c.deleteSavedMeeting(c.currentMeeting.docNo);await c.accept();
+  await vm.runInNewContext('saveQueue',c);
+  for(const b of [bundle,JSON.parse(c.localStorage.getItem('tbm_snapshot_v6'))]){
+    assert.equal(b.currentMeeting.docNo,'empty');assert.equal(b.savedMeetings.length,0);
+    assert.equal(b.docRemovals[0][1].docNo,'compiled');assert.equal(b.uiState.docNo,'empty');assert.equal(b.uiState.signerName,'');
+  }
+});
+test('reopening after deletion keeps the replacement and rejects an old cloud copy',async()=>{
+  const c=historyApp(),old=structuredClone(c.currentMeeting);
+  c.savedMeetings.push({docNo:'second',signatures:[],projectName:'工程二'});
+  c.deleteSavedMeeting(old.docNo);await c.accept();
+  const reopened=historyApp();reopened.localStorage=c.localStorage;reopened.readIdbValue=async()=>null;
+  await reopened.restoreAllLocalState();
+  assert.equal(reopened.currentMeeting.docNo,'second');assert.equal(reopened.docRemovals.size,1);
+  reopened.reconcileWorkspace({savedMeetings:[old]});
+  assert.deepEqual(Array.from(reopened.savedMeetings,m=>m.docNo),['second']);
+});
+test('a different document fallback never restores the previous signer from the bundle',async()=>{
+  const c=historyApp(),fields={};
+  c.document.getElementById=id=>fields[id]??={value:''};
+  c.readIdbValue=async()=>({savedAt:5,currentMeeting:null,savedMeetings:[{docNo:'second',signatures:[]}],
+    uiState:{docNo:'deleted',signerName:'陳',signerRole:'工頭',signerContractor:'舊廠'}});
+  await c.restoreAllLocalState();
+  assert.equal(c.currentMeeting.docNo,'second');assert.ok(!fields.signerNameInput?.value);assert.ok(!fields.signerContractorInput?.value);
+});
+test('a resolved role conflict syncs the revised role and both original signatures',async()=>{
+  const {c,sig,fields}=signedRecord();Object.assign(sig,{roleRevision:1,role:'工頭'});
+  const other=structuredClone(c.currentMeeting);other.signatures[0].role='監工';
+  other.signatures.push({...lin,id:'second',name:'王',signatureDataUrl:ink});
+  assert.throws(()=>c.mergeMeetingPair(c.currentMeeting,other),/衝突/);
+  c.openEditSignedWorkerModal(0);fields.editSignedRoleInput.value='監工';await c.saveEditedSignedWorker();
+  const merged=c.mergeMeetingPair(c.currentMeeting,other);
+  assert.equal(merged.signatures.length,2);assert.equal(merged.signatures[0].role,'監工');
+  assert.equal(merged.signatures[0].roleRevision,2);
 });

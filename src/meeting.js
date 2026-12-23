@@ -137,13 +137,17 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false, 
     upsertCurrentIntoSavedList();
   }
   const savedAt = (lastSaveTime = Math.max(Date.now(), lastSaveTime + 1));
+  const replacement = staged?.currentMeeting && staged.currentMeeting.docNo !== m.docNo;
   const bundle = structuredClone({
     currentMeeting: staged?.currentMeeting ?? m,
     savedMeetings: staged?.savedMeetings ?? window.savedMeetings,
     ...rosterSnapshot(),
-    docRemovals:[...(window.docRemovals||[])],docRestores:[...(staged?.docRestores || window.docRestores || [])],
+    docRemovals:[...(staged?.docRemovals ?? window.docRemovals ?? [])],docRestores:[...(staged?.docRestores || window.docRestores || [])],
     savedAt,
-    uiState: {
+    uiState: replacement ? {
+      docNo: staged.currentMeeting.docNo, activeTab:window.activeTab, signerName:'',
+      signerContractor:staged.currentMeeting.contractor || '', signerRole:'施工人員',
+    } : {
       docNo: m.docNo,
       activeTab: window.activeTab,
       signerName: byId('signerNameInput').value,
