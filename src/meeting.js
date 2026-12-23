@@ -138,7 +138,7 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false, 
   }
   const savedAt = (lastSaveTime = Math.max(Date.now(), lastSaveTime + 1));
   const bundle = structuredClone({
-    currentMeeting: m,
+    currentMeeting: staged?.currentMeeting ?? m,
     savedMeetings: staged?.savedMeetings ?? window.savedMeetings,
     ...rosterSnapshot(),
     docRemovals:[...(window.docRemovals||[])],docRestores:[...(staged?.docRestores || window.docRestores || [])],

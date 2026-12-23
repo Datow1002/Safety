@@ -754,3 +754,71 @@ test('auto-remembering a new worker does not invalidate a pending signature retr
   c.persistAllStateImmediately=async()=>true;await c.submitInlineSignature();
   assert.ok(!c.dialog);assert.ok(c.cleared);assert.equal(c.currentMeeting.signatures.length,1);
 });
+test('fullscreen worker selection clears both pads before changing the inline name',()=>{
+  const {c,fields}=localPad();let fullscreen=false;
+  c.clearFullscreenCanvas=()=>fullscreen=true;
+  c.workerRoster=[{...lin,name:'王',workerId:'w2'}];
+  c.selectWorkerForSigning(0,true);
+  assert.equal(fields.signerNameInput.value,'王');assert.ok(fullscreen);assert.ok(c.cleared);
+});
+test('document switch resets same-name selection and fullscreen fields',()=>{
+  const {c,fields}=localPad();
+  Object.assign(c,{selectedSignerId:'old',renderYesterdayShortcut:noop,renderLiveWeatherMeta:noop,requestAnimationFrame:noop,
+    renderHazardPresetsGrid:noop,renderHazardsAndMeasures:noop,renderPpeList:noop,renderPreChecksList:noop,
+    renderSitePhotosPreview:noop,renderSavedRecordsList:noop});
+  vm.runInNewContext("lastDoc='previous'",c);
+  c.syncFormFromCurrentMeeting();
+  assert.equal(c.selectedSignerId,'');assert.equal(fields.fsSignerName.value,'');assert.equal(fields.fsSignerContractor.value,'甲');
+});
+function signedRecord(){
+  const {c,fields}=localPad();
+  const sig={...lin,id:'gsig_1',signatureDataUrl:ink};
+  c.currentMeeting.signatures=[sig];c.upsertCurrentIntoSavedList();
+  Object.assign(c,{openConfirmDialog:(_,__,fn)=>c.accept=fn,updateRosterContractorSuggestions:noop,
+    deleteGuestSigFromRemote:async()=>{c.remote=true;return true}});
+  return {c,fields,sig};
+}
+test('failed local deletion keeps guest ink and does not call the relay',async()=>{
+  const {c,sig}=signedRecord();
+  c.localStorage.setItem=()=>{throw Error('full')};c.storeBundle=async()=>false;
+  c.deleteSignatureRecord(0);await c.accept();
+  assert.ok(!c.remote);assert.equal(c.currentMeeting.signatures[0],sig);
+  assert.equal(c.savedMeetings[0].signatures[0].id,sig.id);
+  assert.ok(!c.currentMeeting.deletedSignatureIds?.includes(sig.id));assert.match(c.msg,/未確認/);
+});
+test('guest deletion waits for confirmed storage before relay cleanup',async()=>{
+  const {c}=signedRecord();let release;
+  c.persistAllStateImmediately=()=>new Promise(r=>release=r);
+  c.deleteSignatureRecord(0);const save=c.accept();assert.ok(!c.remote);
+  release(true);await save;assert.ok(c.remote);assert.equal(c.currentMeeting.signatures.length,0);
+});
+test('failed role update keeps original ink and the edit can be retried',async()=>{
+  const {c,fields,sig}=signedRecord();c.openEditSignedWorkerModal(0);
+  fields.editSignedRoleInput.value='工頭';c.persistAllStateImmediately=async()=>false;
+  await c.saveEditedSignedWorker();assert.equal(sig.role,lin.role);assert.match(c.msg,/未確認/);
+  c.persistAllStateImmediately=async()=>true;await c.saveEditedSignedWorker();
+  assert.equal(sig.role,'工頭');assert.equal(sig.signatureDataUrl,ink);assert.match(c.msg,/已更新/);
+});
+test('a reorder during the storage wait cannot delete another signer',async()=>{
+  const {c}=signedRecord();let release;
+  const list=c.currentMeeting.signatures;list.push({...lin,id:'second'});
+  c.persistAllStateImmediately=()=>new Promise(r=>release=r);
+  c.deleteSignatureRecord(0);const write=c.accept();
+  list.reverse();release(true);await write;
+  assert.deepEqual(list.map(s=>s.id),['second']);
+});
+test('successful guest removal is durable in the meeting and history before relay cleanup',async()=>{
+  const {c}=signedRecord();let bundle;
+  c.storeBundle=async b=>{bundle=b;return true};
+  c.deleteSignatureRecord(0);await c.accept();
+  assert.ok(c.remote);
+  for(const b of [bundle,JSON.parse(c.localStorage.getItem('tbm_snapshot_v6'))]){
+    for(const m of [b.currentMeeting,b.savedMeetings[0]]){
+      assert.equal(m.signatures.length,0);assert.ok(m.deletedSignatureIds.includes('gsig_1'));
+    }
+  }
+});
+test('manual identity edits invalidate selected worker and existing ink',()=>{
+  const {c}=localPad();c.selectedSignerId='old';c.resetSignerIdentity();
+  assert.equal(c.selectedSignerId,'');assert.ok(c.cleared);
+});
