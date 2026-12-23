@@ -380,6 +380,7 @@ async function driveApiFetch(url, options = {}) {
     Object.assign({}, options, { headers: Object.assign({ Authorization: `Bearer ${token}` }, options.headers || {}) })
   );
   if (window.switchingWorkspace || owner!==window.googleAuthState.user?.email?.trim().toLowerCase() || owner!==getLocalWorkspaceOwnerEmail() || token!==window.googleAuthState.accessToken) throw Error('登入狀態變更，請重新整理。');
+  if (res.status===412) throw Error('雲端版本衝突，已停止覆寫。請先同步再重試。');
   if (res.status === 401) {
     window.googleAuthState.accessToken = null;
     saveGoogleAuthPersistence();
@@ -517,7 +518,7 @@ async function writeWorkspace(owner,silent) {
         if (!v) throw Error('無法確認雲端版本，已停止寫入。');
         return v;
       };
-      let tag,base;
+      let tag,base,guard;
       if (file) {
         base=await version();
         if (!same()) return;
@@ -529,7 +530,8 @@ async function writeWorkspace(owner,silent) {
           throw Error('雲端資料格式或帳號不符。');
         if (remote.savedMeetings.length && !await storeBundle(remote,recoveryKey(getLocalWorkspaceOwnerEmail()))) throw Error('無法備份上一版，請確認本機儲存空間。');
         if (!same()) return;
-        if (await version()!==base || file!==window.googleAuthState.dbFileId) throw Error('另一台裝置剛更新雲端，請重新同步。');
+        guard=await driveUpdateGuard(file,base,tag);
+        if (file!==window.googleAuthState.dbFileId) throw Error('另一台裝置剛更新雲端，請重新同步。');
         if (!same()) return;
         mergeCloudDatabaseIntoLocal(remote,true);
         if (byId('rosterModal')?.classList.contains('flex')) renderRosterModalList();
@@ -541,10 +543,10 @@ async function writeWorkspace(owner,silent) {
       const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
       if (window.googleAuthState.dbFileId) {
         const receipt=await driveApiFetch(
-          `https://www.googleapis.com/upload/drive/v3/files/${file}?uploadType=media&fields=id,version`,
+          `${guard.url}?uploadType=media&fields=id,version`,
           {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', ...(tag && !tag.startsWith('W/') ? {'If-Match':tag} : {}) },
+            method:guard.method,
+            headers:{'Content-Type':'application/json','If-Match':guard.tag},
             body: jsonBlob,
           }
         );
@@ -668,7 +670,7 @@ async function writeDriveProject() {
         fileId=matches.files[0].id;
       }
     }
-    let tag,base;
+    let tag,base,guard;
     if (fileId) {
       const url='https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(fileId);
       const version=async()=> (await (await driveApiFetch(url+'?fields=version')).json()).version;
@@ -677,7 +679,8 @@ async function writeDriveProject() {
       const response=await driveApiFetch(url+'?alt=media');
       const data=await response.json();
       tag=response.headers?.get('ETag');
-      if (owner!==window.googleAuthState.user?.email || base!==await version()) throw Error('雲端專案已更新，請重新載入。');
+      if (owner!==window.googleAuthState.user?.email) return;
+      guard=await driveUpdateGuard(fileId,base,tag);
       if (owner!==window.googleAuthState.user?.email || m!==window.currentMeeting) return;
       const remote=data?.meeting || data;
       if (!validMeeting(remote) || remote.docNo!==m.docNo || Number(remote.updatedAt||0)>Number(m.updatedAt||0))
@@ -696,10 +699,13 @@ async function writeDriveProject() {
     const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
     let savedFile = null;
     if (fileId) {
-      const mp = buildMultipartRelatedBody({ name: filename, appProperties: appProps }, jsonBlob, 'application/json');
+      const metadata=guard.useV2 ? {
+        title:filename,properties:Object.entries(appProps).map(([key,value])=>({key,value,visibility:'PRIVATE'}))
+      } : {name:filename,appProperties:appProps};
+      const mp=buildMultipartRelatedBody(metadata,jsonBlob,'application/json');
       const ur = await driveApiFetch(
-        `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,name,version`,
-        { method: 'PATCH', headers: { 'Content-Type': mp.contentType,...(tag && !tag.startsWith('W/')?{'If-Match':tag}:{}) }, body: mp.body }
+        `${guard.url}?uploadType=multipart&fields=id,version`,
+        {method:guard.method, headers:{'Content-Type':mp.contentType,'If-Match':guard.tag},body:mp.body}
       );
       if (!ur.ok) throw Error('原專案已移除或無法更新，請重新整理雲端清單。');
       savedFile = await verifyDriveWrite(ur,base);
@@ -902,6 +908,21 @@ async function pullFromCloudNow(silent = false) {
 
 function signatureSyncId(sig) {
   return sig.id || 'legacy-'+sha256HexSync(JSON.stringify([sig.name,sig.contractor,sig.time,sig.signatureDataUrl]));
+}
+// A media response may lack a usable strong validator. Use a matching v2
+// metadata / upload pair in that case. Never downgrade to an unconditional write.
+async function driveUpdateGuard(file,base,mediaTag) {
+  const id=encodeURIComponent(file);
+  const strong=t=>typeof t==='string' && /^"[^"\r\n]+"$/.test(t);
+  const useV2=!strong(mediaTag);
+  const meta=await (await driveApiFetch('https://www.googleapis.com/drive/'+
+    (useV2?'v2':'v3')+'/files/'+id+'?fields='+(useV2?'etag,version':'version'))).json();
+  const tag=useV2?meta.etag:mediaTag;
+  if (!base || meta.version!==base || !strong(tag)) throw Error('雲端版本衝突或缺少版本標記，已停止覆寫。請先同步再重試。');
+  return {
+    url:'https://www.googleapis.com/upload/drive/'+(useV2?'v2':'v3')+'/files/'+id,
+    method:useV2?'PUT':'PATCH',tag,useV2
+  };
 }
 async function verifyDriveWrite(response,base) {
   const result=await response.json();

@@ -442,6 +442,8 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     return;
   }
 
+  const target=guestPageParams.targetContractor;
+  if (target && contractor!==target && !confirm('本次指定「'+target+'」，確定代表「'+contractor+'」簽名？')) return;
   const identity=guestSigningIdentity(name,contractor);
   if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
   const docNo = guestPageParams?.docNo || '';
@@ -481,7 +483,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   try {
     if (!window._isInModalGuestPreview) {
       const fresh = await fetchMeetingBriefFromRemote(guestPageParams.api, docNo, guestPageParams.key || '');
-      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh)) {
+      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh) || (target||'')!==String(fresh.targetContractor||'').trim()) {
         if (fresh) {
           hideOfflineCode();
           showToast(

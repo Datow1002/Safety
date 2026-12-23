@@ -137,6 +137,10 @@ function getCurrentMeetingBriefObject() {
     host: m.host || '',
     workSummary: m.workSummary || '',
     contractor: m.contractor || '',
+    targetContractor:
+      allowRoster && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
+        ? m.shareRosterContractors[0]
+        : '',
     selectedPresets: m.selectedPresets || [],
     hazards: m.hazards || [],
     measures: m.measures || [],
@@ -224,10 +228,14 @@ async function copyGuestLineNotice() {
   const hazardLines = rawHazards.slice(0, 6).map((h, i) => `${i + 1}. ${h}`);
   if (rawHazards.length > 6) hazardLines.push(`（以上共 ${rawHazards.length} 項，其餘請於簽到頁面詳閱）`);
   const ppe = Array.from(new Set((m.ppe || []).filter(Boolean))).join('、');
+  const noticeContractor =
+    getAllowGuestRosterPick() && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
+      ? m.shareRosterContractors[0]
+      : (m.contractor || '');
   const lines = [
     '【施工前工安危害告知暨簽到通知】',
     `工程名稱：${m.projectName || '現場作業（未命名）'}`,
-    m.contractor ? `承攬廠商：${m.contractor}` : '',
+    noticeContractor ? `承攬廠商：${noticeContractor}` : '',
     `作業時間：${m.date || ''} ${m.time || ''}｜地點：${m.location || '現場'}`,
     ...(hazardLines.length > 0 ? ['重點危害提醒：', ...hazardLines] : []),
     ppe ? `應穿戴防護具：${ppe}` : '',
@@ -367,6 +375,11 @@ function removeGuestSelfProfile(idx) {
 }
 
 function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '', workerId='') {
+  const target=guestPageParams?.targetContractor;
+  if (sourceLabel==='local' && target && contractor!==target) {
+    if (!confirm('這筆記憶資料的廠商與本次指定的「'+target+'」不同。確認本人本次代表「'+target+'」簽名，僅帶入姓名與工種？')) return;
+    contractor=target;
+  }
   selectedGuestWorkerId=workerId;
   clearGuestCanvas();
   byId('guestRead').checked = false;
@@ -562,9 +575,14 @@ function applyGuestMeetingBrief(b) {
   document.getElementById('guestProjectName').textContent = b.projectName || '現場工安危害告知';
   document.getElementById('guestLocation').textContent = b.location || '-';
   document.getElementById('guestMeetingDate').textContent = `${b.date || ''}${b.time ? ' ' + b.time : ''}`;
-  document.getElementById('guestDefaultContractor').textContent = b.contractor || '-';
-  if (b.contractor && !document.getElementById('guestInputContractor').value)
-    document.getElementById('guestInputContractor').value = b.contractor;
+  const target=String(b.targetContractor || '').trim();
+  const defaultCon=target || String(b.contractor || '').trim();
+  if (guestPageParams) {
+    guestPageParams.targetContractor=target;
+    guestPageParams.contractor=defaultCon;
+  }
+  document.getElementById('guestDefaultContractor').textContent = defaultCon || '-';
+  document.getElementById('guestInputContractor').value = defaultCon;
   document.getElementById('guestHostWeather').textContent = [b.host, b.weather].filter(Boolean).join(' ｜ ') || '-';
   const hazards = b.hazards || [],
     measures = b.measures || [],
@@ -594,7 +612,7 @@ function applyGuestMeetingBrief(b) {
     : [];
   guestSignedNamesSet = signedGuestKeys(b,guestRemoteRoster);
   guestRosterForceExpandAll = false;
-  const meetingCon = (b.contractor || '').trim();
+  const meetingCon = defaultCon;
   const hasMatchingCon = meetingCon && guestRemoteRoster.some((w) => (w.contractor || '').trim() === meetingCon);
   guestActiveContractorFilter = hasMatchingCon ? meetingCon : '__ALL__';
 
@@ -604,10 +622,12 @@ function applyGuestMeetingBrief(b) {
     !document.getElementById('guestInputName').value.trim() &&
     !window._isInModalGuestPreview
   ) {
-    const last = selfList[0];
-    document.getElementById('guestInputName').value = last.name || '';
-    if (last.contractor) document.getElementById('guestInputContractor').value = last.contractor;
-    if (last.role) document.getElementById('guestInputRole').value = last.role;
+    const last=selfList[0];
+    if (!target || String(last.contractor||'').trim()===target) {
+      document.getElementById('guestInputName').value = last.name || '';
+      if (!target && last.contractor) document.getElementById('guestInputContractor').value = last.contractor;
+      if (last.role) document.getElementById('guestInputRole').value = last.role;
+    } else showToast('上次記住的廠商與本次指定廠商不同，請重新選擇人員。','info');
   }
   renderGuestRosterPicker();
   renderGuestSelfProfiles();
@@ -683,6 +703,8 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     return;
   }
 
+  const target=guestPageParams.targetContractor;
+  if (target && contractor!==target && !confirm('本次指定「'+target+'」，確定代表「'+contractor+'」簽名？')) return;
   const identity=guestSigningIdentity(name,contractor);
   if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
   const docNo = guestPageParams?.docNo || '';
@@ -722,7 +744,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   try {
     if (!window._isInModalGuestPreview) {
       const fresh = await fetchMeetingBriefFromRemote(guestPageParams.api, docNo);
-      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh)) {
+      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh) || (target||'')!==String(fresh.targetContractor||'').trim()) {
         if (fresh) {
           hideOfflineCode();
           showToast('會議已更新，請向主持人取得最新連結。', 'error');
