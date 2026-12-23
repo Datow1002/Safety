@@ -1492,5 +1492,22 @@
         </div>
     </div>
 
+    <dialog id="archiveViewer" aria-labelledby="archiveHeading">
+        <header>
+            <div><strong id="archiveHeading">企業紀錄 · 唯讀預覽</strong>
+                <div id="archiveName"></div>
+            </div>
+            <button type="button" onclick="closeArchiveViewer()" autofocus>關閉</button>
+        </header>
+        <div class="archiveActions">
+            <button type="button" onclick="exportArchiveView('pdf')">下載 PDF</button>
+            <button type="button" onclick="exportArchiveView('png')">圖片</button>
+            <button type="button" onclick="exportArchiveView('share')">分享</button>
+            <button type="button" onclick="window.print()">列印</button>
+        </div>
+        <div id="archiveNotice" role="status"></div>
+        <div id="archiveScroll"><div id="archiveScale"><div id="archiveSheet"></div></div></div>
+    </dialog>
+
     <!-- APP -->
 </body>

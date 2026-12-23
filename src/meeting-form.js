@@ -322,10 +322,10 @@ function updateKpiDashboardStrip() {
       statusPill.className =
         'px-2 py-0.5 rounded-full text-[0.72rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
       statusPill.textContent = '可歸檔';
-    } else if (!audit.briefing) {
+    } else if (audit.needsCheck || !audit.briefing) {
       statusPill.className =
         'px-2 py-0.5 rounded-full text-[0.72rem] font-bold bg-amber-50 text-amber-800 border border-amber-200';
-      statusPill.textContent = '待簽名';
+      statusPill.textContent = audit.needsCheck ? '人數待核對' : '待簽名';
     } else {
       statusPill.className = 'px-2 py-0.5 rounded-full text-[0.72rem] font-bold bg-slate-100 text-slate-600';
       statusPill.textContent = '填寫中';

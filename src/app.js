@@ -918,6 +918,7 @@ function deleteSavedMeeting(docNo) {
     const signatures = latest.signatures || [];
     docRemovals.set(generateMeetingKey(), {
       docNo, updatedAt:Number(latest.updatedAt || 0), seen:signatures.map(signatureSyncId),
+      seenPhotos:[...meetingPhotoIds(latest), ...(latest.deletedPhotoIds || [])],
       roleVersions:signatures.map(sig => [signatureSyncId(sig), sig.roleRevision ?? 0, sig.role || ''])
     });
     const savedMeetings = window.savedMeetings.filter(m => m.docNo !== docNo);

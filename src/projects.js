@@ -433,6 +433,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60],
   ];
   function clearProjectDetails() {
+    window.closeArchiveViewer?.();
     detailRequest++;
     photoEpoch++;
     for (const [key] of detailSources) ent[key] = [];
@@ -733,17 +734,11 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }
   };
 
-  window.openEnterpriseRecordInViewer = async function (recId) {
-    const r = ent.records.find((x) => x.id === recId);
-    if (!r || !getEnterpriseMeetingData(r).docNo) return showToast('此筆紀錄缺少完整內容', 'error');
-      if (typeof persistAllStateImmediately === 'function' && window.currentMeeting && !window.currentMeeting.isDefaultUnmodified) {
-      const savedOk = await persistAllStateImmediately(false);
-      if (!savedOk) return showToast('目前編輯中的會議無法完成本機存檔，已取消切換以避免草稿遺失。', 'error');
-    }
-  window.currentMeeting = JSON.parse(JSON.stringify(getEnterpriseMeetingData(r)));
-    if (typeof syncFormFromCurrentMeeting === 'function') syncFormFromCurrentMeeting();
-    if (typeof switchTab === 'function') switchTab(3);
-    showToast(`已載入 ${r.displayDocNo || r.docNo}`, 'success');
+  window.openEnterpriseRecordInViewer = function (recId) {
+    const record = ent.records.find(row => row.id === recId);
+    const snapshot = structuredClone(getEnterpriseMeetingData(record));
+    if (!record || !validMeeting(snapshot)) return showToast('此筆紀錄缺少完整內容', 'error');
+    openArchiveViewer(snapshot);
   };
 
   window.approveEnterpriseRecord = async function (recId) {

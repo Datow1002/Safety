@@ -3864,6 +3864,26 @@ body.kb-open #hostMobileBottomNav{
     display:none!important;
   }
 }
+
+#archiveViewer{
+  margin:auto; padding:0; width:min(94vw, 860px); max-width:96vw;
+  height:90vh; height:90dvh; max-height:95dvh; overflow:hidden;
+  border:0; border-radius:16px; background:#edf2f6; color:#173149;
+}
+#archiveViewer[open]{ display:flex; flex-direction:column; }
+#archiveViewer::backdrop{ background:rgba(10,27,43,.68); }
+#archiveViewer header{ display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px; color:white; background:#183148; }
+#archiveViewer header div{ min-width:0; }
+#archiveName{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#c4dced; font-size:14px; }
+#archiveViewer button{ min-height:44px; padding:6px 10px; border-radius:9px; background:white; color:#19483f; font-weight:700; white-space:nowrap; }
+#archiveViewer button:disabled{ opacity:.6; }
+.archiveActions{ display:flex; flex-wrap:wrap; gap:5px; padding:8px; font-size:14px; }
+.archiveActions button{ flex:auto; }
+#archiveViewer .archiveActions button:first-child{ background:#086c60; color:white; }
+#archiveNotice:not(:empty){ padding:0 12px 8px; font-size:14px; }
+#archiveScroll{ overflow:auto; overscroll-behavior:contain; flex:1; min-height:0; }
+#archiveScale{ display:flex; justify-content:center; align-items:flex-start; overflow:hidden; }
+@media print{ #archiveViewer[open]{ display:none!important; } }
 .a4-paper{
   justify-content:space-between;
   padding:24px 28px;
@@ -5395,6 +5415,23 @@ body.kb-open #hostMobileBottomNav{
         </div>
     </div>
 
+    <dialog id="archiveViewer" aria-labelledby="archiveHeading">
+        <header>
+            <div><strong id="archiveHeading">企業紀錄 · 唯讀預覽</strong>
+                <div id="archiveName"></div>
+            </div>
+            <button type="button" onclick="closeArchiveViewer()" autofocus>關閉</button>
+        </header>
+        <div class="archiveActions">
+            <button type="button" onclick="exportArchiveView('pdf')">下載 PDF</button>
+            <button type="button" onclick="exportArchiveView('png')">圖片</button>
+            <button type="button" onclick="exportArchiveView('share')">分享</button>
+            <button type="button" onclick="window.print()">列印</button>
+        </div>
+        <div id="archiveNotice" role="status"></div>
+        <div id="archiveScroll"><div id="archiveScale"><div id="archiveSheet"></div></div></div>
+    </dialog>
+
     <script>
 /*! Copyright (c) 2026 SafeSite TBM. All Rights Reserved. Proprietary software; unauthorized copying, redistribution, or commercial reuse is prohibited. */
 const TRADE_CATEGORIES = [
@@ -6732,6 +6769,7 @@ function deleteSavedMeeting(docNo) {
     const signatures = latest.signatures || [];
     docRemovals.set(generateMeetingKey(), {
       docNo, updatedAt:Number(latest.updatedAt || 0), seen:signatures.map(signatureSyncId),
+      seenPhotos:[...meetingPhotoIds(latest), ...(latest.deletedPhotoIds || [])],
       roleVersions:signatures.map(sig => [signatureSyncId(sig), sig.roleRevision ?? 0, sig.role || ''])
     });
     const savedMeetings = window.savedMeetings.filter(m => m.docNo !== docNo);
@@ -9024,6 +9062,7 @@ function reconcileWorkspace(data) {
     const versions = new Map((entry.roleVersions || []).map(([id,revision,role]) => [id,{revision,role}]));
     const changed=candidates.some(m=>m.docNo===doc && (
       (typeof entry!=='string' && Number(m.updatedAt||0)>entry.updatedAt) ||
+      (Array.isArray(entry.seenPhotos) && meetingPhotoIds(m).some(id => !entry.seenPhotos.includes(id))) ||
       (m.signatures || []).some(sig => {
         const id = signatureSyncId(sig);
         if (!entry.seen?.includes(id)) return true;
@@ -9513,7 +9552,7 @@ function meetingAudit(m) {
   const hazardMissing = !m.hazards.some((h) => h.trim()),
     measureMissing = !m.measures.some((h) => h.trim());
   const sigsList = (m.signatures || []).filter(Boolean);
-  const validSigs = sigsList.filter((s) => s?.name?.trim() && imageSource(s.signatureDataUrl)).length;
+  const {entries:validSigs, people, needsCheck} = meetingAttendance(m);
   const items = [
     {
       key: 'basic',
@@ -9546,9 +9585,9 @@ function meetingAudit(m) {
     {
       key: 'signatures',
       title: '人員簽名',
-      label: `已簽 ${meetingAttendance(m).people} 人`,
-      ok: validSigs > 0 && validSigs === sigsList.length,
-      detail: validSigs !== sigsList.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
+      label: needsCheck ? '人數待核對' : `已簽 ${people} 人`,
+      ok: validSigs > 0 && validSigs === sigsList.length && !needsCheck,
+      detail: needsCheck ? '同名簽名缺少人員識別，請核對名冊與簽名紀錄。' : validSigs !== sigsList.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
     },
     {
       key: 'photos',
@@ -9564,6 +9603,7 @@ function meetingAudit(m) {
     items,
     pending,
     first: pending[0],
+    needsCheck,
     ready: !pending.length,
     briefing: pending.find((item) => item.key !== 'signatures'),
   };
@@ -9704,7 +9744,7 @@ function renderProgress() {
 
 function renderAuditChecklist() {
   const a = meetingAudit(window.currentMeeting);
-  byId('auditOverallBadge').textContent = a.ready ? '表單欄位已齊備' : `草稿 · 尚缺 ${a.pending.length} 類資料`;
+  byId('auditOverallBadge').textContent = a.needsCheck ? '簽名人數待核對' : a.ready ? '表單欄位已齊備' : `草稿 · 尚缺 ${a.pending.length} 類資料`;
   byId('auditOverallBadge').className = a.ready ? 'audit-ok' : 'audit-warn';
   byId('auditChecklistItems').innerHTML = a.items
     .map(
@@ -10101,10 +10141,10 @@ function updateKpiDashboardStrip() {
       statusPill.className =
         'px-2 py-0.5 rounded-full text-[0.72rem] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
       statusPill.textContent = '可歸檔';
-    } else if (!audit.briefing) {
+    } else if (audit.needsCheck || !audit.briefing) {
       statusPill.className =
         'px-2 py-0.5 rounded-full text-[0.72rem] font-bold bg-amber-50 text-amber-800 border border-amber-200';
-      statusPill.textContent = '待簽名';
+      statusPill.textContent = audit.needsCheck ? '人數待核對' : '待簽名';
     } else {
       statusPill.className = 'px-2 py-0.5 rounded-full text-[0.72rem] font-bold bg-slate-100 text-slate-600';
       statusPill.textContent = '填寫中';
@@ -11123,6 +11163,7 @@ function computeMeetingIntegrityCode(m) {
 function reportStatus(m, audit) {
   if (m.isBlankSheet) return '空白簽名表';
   if (!(m.signatures || []).some(Boolean)) return '未簽名';
+  if (audit.needsCheck ?? meetingAttendance(m).needsCheck) return '待核對';
   return audit.ready ? '正式紀錄' : '待補齊';
 }
 
@@ -11693,10 +11734,11 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
 
 function mountPrintPages() {
   byId('printPages')?.remove();
-  if (window.activeTab !== 3 || !window.currentMeeting || window._isInModalGuestPreview) return;
+  const archive = byId('archiveViewer')?.open;
+  if (!archive && (window.activeTab !== 3 || !window.currentMeeting || window._isInModalGuestPreview)) return;
   const mount = document.createElement('div');
   mount.id = 'printPages';
-  mount.innerHTML = byId('a4ReportSheet').innerHTML;
+  mount.innerHTML = byId(archive ? 'archiveSheet' : 'a4ReportSheet').innerHTML;
   document.body.appendChild(mount);
 }
 window.addEventListener('beforeprint', mountPrintPages);
@@ -11740,8 +11782,7 @@ async function forEachReportPage(consume, meeting = window.currentMeeting) {
   }
 }
 
-function buildExportFilename(ext) {
-  const m = window.currentMeeting;
+function buildExportFilename(ext, m = window.currentMeeting) {
   const project = (m.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
   return `${formatDisplayDocNo(m.docNo)}_${project}_${reportStatus(m,meetingAudit(m))}.${ext}`;
 }
@@ -11767,17 +11808,18 @@ async function downloadSinglePagePdf() {
   }
 }
 
-async function downloadReportPng() {
-  const filename = buildExportFilename('png');
+async function downloadReportPng(meeting = window.currentMeeting, active = () => true, notify = showToast) {
+  const filename = buildExportFilename('png', meeting);
   try {
     const count = await forEachReportPage(async (canvas, i, n) => {
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('無法合成影像');
+      if (!active()) throw new Error('預覽已關閉');
       triggerBlobDownload(blob, n > 1 ? filename.replace(/\.png$/, `_P${i + 1}.png`) : filename);
-    });
-    showToast(`已產生 ${count} 張圖片，請確認瀏覽器允許多檔下載。`, 'success');
+    }, meeting);
+    if (active()) notify(`已產生 ${count} 張圖片，請確認瀏覽器允許多檔下載。`, 'success');
   } catch (e) {
-    showToast('圖片產生失敗。' + e.message, 'error');
+    if (active()) notify('圖片產生失敗。' + e.message, 'error');
   }
 }
 async function downloadBlankPaperSheetPdf() {
@@ -11831,6 +11873,7 @@ function fitA4PreviewToScreen() {
     wrapper.style.height = `${Math.ceil(totalUnscaledH * scale) + 16}px`;
   };
   scaleTarget('a4ReportScaleWrapper', 'a4ReportSheet');
+  if (byId('archiveViewer')?.open) scaleTarget('archiveScale', 'archiveSheet');
   if (window.isPcSplitMode) scaleTarget('pcSplitScaleWrapper', 'pcSplitPreviewMount');
 }
 
@@ -11839,7 +11882,9 @@ async function exportAndUploadPdfToDrive() {
     showToast('免費版不包含 Google 雲端硬碟歸檔，請升級專業版 Pro 或企業版。', 'warning');
     return;
   }
-  if (!meetingAudit(window.currentMeeting).ready) {
+  const audit = meetingAudit(window.currentMeeting);
+  if (audit.needsCheck) return showToast('同名簽名尚待核對，請先確認名冊與簽名紀錄。', 'warning');
+  if (!audit.ready) {
     showToast('尚缺資料，請先補齊。仍可下載 PDF 或列印，報表會標示目前狀態。', 'error');
     return;
   }
@@ -11905,17 +11950,7 @@ async function sharePdfWithSystemSheet() {
   try {
     const filename = buildExportFilename('pdf');
     const pdfBlob = await generateSinglePagePdfBlob();
-    const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [pdfFile] }) && typeof navigator.share === 'function') {
-      await navigator.share({
-        title: filename.replace(/\.pdf$/i, ''),
-        files: [pdfFile],
-      });
-      showToast('已開啟系統分享選單', 'success');
-      return;
-    }
-    triggerBlobDownload(pdfBlob, filename);
-    showToast('此裝置不支援直接分享檔案，已改為下載 A4 PDF。', 'info');
+    showToast(await shareOrDownloadPdf(pdfBlob, filename), 'info');
   } catch (e) {
     if (e?.name !== 'AbortError') showToast('分享失敗：' + (e.message || e), 'error');
   } finally {
@@ -11923,6 +11958,86 @@ async function sharePdfWithSystemSheet() {
   }
 }
 window.sharePdfWithSystemSheet = sharePdfWithSystemSheet;
+
+async function shareOrDownloadPdf(blob, filename) {
+  if (typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
+    const files = [new File([blob], filename, {type:'application/pdf'})];
+    if (navigator.canShare({files})) {
+      await navigator.share({title:filename.replace(/\.pdf$/i,''), files});
+      return '已開啟系統分享選單';
+    }
+  }
+  triggerBlobDownload(blob,filename);
+  return '此裝置不支援直接分享檔案，已改為下載 A4 PDF。';
+}
+
+
+let archiveView = null;
+function clearArchiveView() {
+  archiveView = null;
+  byId('archiveSheet').innerHTML = '';
+  byId('archiveName').textContent = '';
+  byId('archiveNotice').textContent = '';
+}
+
+function closeArchiveViewer() {
+  const dialog = byId('archiveViewer');
+  if (!dialog?.open) return;
+  dialog.close();
+  clearArchiveView();
+}
+window.closeArchiveViewer = closeArchiveViewer;
+
+function openArchiveViewer(snapshot) {
+  const dialog = byId('archiveViewer');
+  try {
+    const plan = buildA4PagesPlan(snapshot);
+    renderA4PagesIntoMount(byId('archiveSheet'),plan);
+    byId('archiveName').textContent = [snapshot.projectName, formatDisplayDocNo(snapshot.docNo)].filter(Boolean).join(' ｜ ');
+    byId('archiveNotice').textContent = '';
+    archiveView = {snapshot, busy:false};
+    dialog.onclose = () => { if (!dialog.open) clearArchiveView(); };
+    if (!dialog.open) dialog.showModal();
+    byId('archiveScroll').scrollTop = 0;
+    requestAnimationFrame(fitA4PreviewToScreen);
+  } catch {
+    closeArchiveViewer();
+    clearArchiveView();
+    showToast('無法顯示這份紀錄，請確認檔案內容。','error');
+  }
+}
+window.addEventListener('resize', () => {
+  if (archiveView) requestAnimationFrame(fitA4PreviewToScreen);
+});
+
+async function exportArchiveView(kind) {
+  const view = archiveView;
+  const active = () => archiveView === view && byId('archiveViewer').open;
+  if (!view || view.busy || !active()) return;
+  view.busy = true;
+  const notice = byId('archiveNotice');
+  notice.textContent = '正在準備檔案…';
+  try {
+    if (kind === 'png') {
+      await downloadReportPng(view.snapshot, active, msg => { if (active()) notice.textContent = msg; });
+      return;
+    }
+    const filename = buildExportFilename('pdf',view.snapshot);
+    const blob = await generateSinglePagePdfBlob(view.snapshot);
+    if (!active()) return;
+    if (kind === 'share') {
+      const result = await shareOrDownloadPdf(blob,filename);
+      if (active()) notice.textContent = result;
+    } else {
+      triggerBlobDownload(blob,filename);
+      notice.textContent = '已產生 PDF，請確認下載。';
+    }
+  } catch (err) {
+    if (active()) notice.textContent = err?.name === 'AbortError' ? '' : '匯出失敗，請重試。' + err.message;
+  } finally {
+    view.busy = false;
+  }
+}
 
 let relayAttempt = 0,
   relayReady = false;
@@ -14222,6 +14337,7 @@ const detailSources = [
 ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60],
 ];
 function clearProjectDetails() {
+window.closeArchiveViewer?.();
 detailRequest++;
 photoEpoch++;
 for (const [key] of detailSources) ent[key] = [];
@@ -14513,17 +14629,11 @@ if (e?.message === 'APPROVED_LOCKED') showToast('此單號已完成核備歸檔�
 else showToast('送交失敗：' + (e.message || e), 'error');
 }
 };
-window.openEnterpriseRecordInViewer = async function (recId) {
-const r = ent.records.find((x) => x.id === recId);
-if (!r || !getEnterpriseMeetingData(r).docNo) return showToast('此筆紀錄缺少完整內容', 'error');
-if (typeof persistAllStateImmediately === 'function' && window.currentMeeting && !window.currentMeeting.isDefaultUnmodified) {
-const savedOk = await persistAllStateImmediately(false);
-if (!savedOk) return showToast('目前編輯中的會議無法完成本機存檔，已取消切換以避免草稿遺失。', 'error');
-}
-window.currentMeeting = JSON.parse(JSON.stringify(getEnterpriseMeetingData(r)));
-if (typeof syncFormFromCurrentMeeting === 'function') syncFormFromCurrentMeeting();
-if (typeof switchTab === 'function') switchTab(3);
-showToast(`已載入 ${r.displayDocNo || r.docNo}`, 'success');
+window.openEnterpriseRecordInViewer = function (recId) {
+const record = ent.records.find(row => row.id === recId);
+const snapshot = structuredClone(getEnterpriseMeetingData(record));
+if (!record || !validMeeting(snapshot)) return showToast('此筆紀錄缺少完整內容', 'error');
+openArchiveViewer(snapshot);
 };
 window.approveEnterpriseRecord = async function (recId) {
 const db = getDb(), p = getProj();

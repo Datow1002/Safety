@@ -1370,3 +1370,23 @@ body.kb-open #hostMobileBottomNav {
     display: none !important;
   }
 }
+
+#archiveViewer {
+  margin:auto; padding:0; width:min(94vw, 860px); max-width:96vw;
+  height:90vh; height:90dvh; max-height:95dvh; overflow:hidden;
+  border:0; border-radius:16px; background:#edf2f6; color:#173149;
+}
+#archiveViewer[open] { display:flex; flex-direction:column; }
+#archiveViewer::backdrop { background:rgba(10,27,43,.68); }
+#archiveViewer header { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 16px; color:white; background:#183148; }
+#archiveViewer header div { min-width:0; }
+#archiveName { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#c4dced; font-size:14px; }
+#archiveViewer button { min-height:44px; padding:6px 10px; border-radius:9px; background:white; color:#19483f; font-weight:700; white-space:nowrap; }
+#archiveViewer button:disabled { opacity:.6; }
+.archiveActions { display:flex; flex-wrap:wrap; gap:5px; padding:8px; font-size:14px; }
+.archiveActions button { flex:auto; }
+#archiveViewer .archiveActions button:first-child { background:#086c60; color:white; }
+#archiveNotice:not(:empty) { padding:0 12px 8px; font-size:14px; }
+#archiveScroll { overflow:auto; overscroll-behavior:contain; flex:1; min-height:0; }
+#archiveScale { display:flex; justify-content:center; align-items:flex-start; overflow:hidden; }
+@media print { #archiveViewer[open] { display:none !important; } }

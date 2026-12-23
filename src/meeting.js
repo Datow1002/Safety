@@ -288,7 +288,7 @@ function meetingAudit(m) {
   const hazardMissing = !m.hazards.some((h) => h.trim()),
     measureMissing = !m.measures.some((h) => h.trim());
   const sigsList = (m.signatures || []).filter(Boolean);
-  const validSigs = sigsList.filter((s) => s?.name?.trim() && imageSource(s.signatureDataUrl)).length;
+  const {entries:validSigs, people, needsCheck} = meetingAttendance(m);
   const items = [
     {
       key: 'basic',
@@ -321,9 +321,9 @@ function meetingAudit(m) {
     {
       key: 'signatures',
       title: '人員簽名',
-      label: `已簽 ${meetingAttendance(m).people} 人`,
-      ok: validSigs > 0 && validSigs === sigsList.length,
-      detail: validSigs !== sigsList.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
+      label: needsCheck ? '人數待核對' : `已簽 ${people} 人`,
+      ok: validSigs > 0 && validSigs === sigsList.length && !needsCheck,
+      detail: needsCheck ? '同名簽名缺少人員識別，請核對名冊與簽名紀錄。' : validSigs !== sigsList.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
     },
     {
       key: 'photos',
@@ -339,6 +339,7 @@ function meetingAudit(m) {
     items,
     pending,
     first: pending[0],
+    needsCheck,
     ready: !pending.length,
     briefing: pending.find((item) => item.key !== 'signatures'),
   };
@@ -479,7 +480,7 @@ function renderProgress() {
 
 function renderAuditChecklist() {
   const a = meetingAudit(window.currentMeeting);
-  byId('auditOverallBadge').textContent = a.ready ? '表單欄位已齊備' : `草稿 · 尚缺 ${a.pending.length} 類資料`;
+  byId('auditOverallBadge').textContent = a.needsCheck ? '簽名人數待核對' : a.ready ? '表單欄位已齊備' : `草稿 · 尚缺 ${a.pending.length} 類資料`;
   byId('auditOverallBadge').className = a.ready ? 'audit-ok' : 'audit-warn';
   byId('auditChecklistItems').innerHTML = a.items
     .map(

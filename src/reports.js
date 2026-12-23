@@ -73,6 +73,7 @@ function computeMeetingIntegrityCode(m) {
 function reportStatus(m, audit) {
   if (m.isBlankSheet) return '空白簽名表';
   if (!(m.signatures || []).some(Boolean)) return '未簽名';
+  if (audit.needsCheck ?? meetingAttendance(m).needsCheck) return '待核對';
   return audit.ready ? '正式紀錄' : '待補齊';
 }
 
@@ -643,10 +644,11 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
 
 function mountPrintPages() {
   byId('printPages')?.remove();
-  if (window.activeTab !== 3 || !window.currentMeeting || window._isInModalGuestPreview) return;
+  const archive = byId('archiveViewer')?.open;
+  if (!archive && (window.activeTab !== 3 || !window.currentMeeting || window._isInModalGuestPreview)) return;
   const mount = document.createElement('div');
   mount.id = 'printPages';
-  mount.innerHTML = byId('a4ReportSheet').innerHTML;
+  mount.innerHTML = byId(archive ? 'archiveSheet' : 'a4ReportSheet').innerHTML;
   document.body.appendChild(mount);
 }
 window.addEventListener('beforeprint', mountPrintPages);
@@ -690,8 +692,7 @@ async function forEachReportPage(consume, meeting = window.currentMeeting) {
   }
 }
 
-function buildExportFilename(ext) {
-  const m = window.currentMeeting;
+function buildExportFilename(ext, m = window.currentMeeting) {
   const project = (m.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
   return `${formatDisplayDocNo(m.docNo)}_${project}_${reportStatus(m,meetingAudit(m))}.${ext}`;
 }
@@ -717,17 +718,18 @@ async function downloadSinglePagePdf() {
   }
 }
 
-async function downloadReportPng() {
-  const filename = buildExportFilename('png');
+async function downloadReportPng(meeting = window.currentMeeting, active = () => true, notify = showToast) {
+  const filename = buildExportFilename('png', meeting);
   try {
     const count = await forEachReportPage(async (canvas, i, n) => {
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (!blob) throw new Error('無法合成影像');
+      if (!active()) throw new Error('預覽已關閉');
       triggerBlobDownload(blob, n > 1 ? filename.replace(/\.png$/, `_P${i + 1}.png`) : filename);
-    });
-    showToast(`已產生 ${count} 張圖片，請確認瀏覽器允許多檔下載。`, 'success');
+    }, meeting);
+    if (active()) notify(`已產生 ${count} 張圖片，請確認瀏覽器允許多檔下載。`, 'success');
   } catch (e) {
-    showToast('圖片產生失敗。' + e.message, 'error');
+    if (active()) notify('圖片產生失敗。' + e.message, 'error');
   }
 }
 async function downloadBlankPaperSheetPdf() {
