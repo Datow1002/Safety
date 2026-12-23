@@ -506,11 +506,11 @@ test('explicit profile mismatch requires confirmation, unrestricted QR retains p
   const open=guestPhone('','舊廠丙');assert.equal(open.fields.guestInputContractor.value,'舊廠丙');
   open.c.resetGuestForNextWorker();assert.equal(open.fields.guestInputContractor.value,'主承甲');
 });
-test('all report page types mark incomplete copies, completed and blank forms are distinct',()=>{
+test('all report page types omit draft badge and mark blank forms',()=>{
   const c=compiledApp();c.currentMeeting=c.createDefaultMeeting(true);
   const pages=()=>[c.buildA4Page1Html([],0,3),c.buildA4ContinuationPageHtml([],0,2,3,0),
     c.buildA4HazardContinuationPageHtml([],0,[],0,0,0,3,3)];
-  for (const page of pages()) assert.match(page,/draft-mark.*草稿/);
+  for (const page of pages()) assert.doesNotMatch(page,/草稿/);
   c.meetingAudit=()=>({ready:true});
   for (const page of pages()) assert.doesNotMatch(page,/草稿/);
   c.currentMeeting.isBlankSheet=true;
