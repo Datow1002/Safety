@@ -576,7 +576,7 @@ function deleteSignatureRecord(idx) {
     const deleted = [...new Set([...(meeting.deletedSignatureIds || []), deletedId])];
     const signatures = meeting.signatures.filter((_, i) => i !== pos);
     if (!await saveSignatureChange(meeting, signatures, deleted, () => {
-      meeting.deletedSignatureIds = deleted;
+      meeting.deletedSignatureIds = [...new Set([...(meeting.deletedSignatureIds || []), ...deleted])];
       const currentIndex = meeting.signatures.findIndex(s => signatureSyncId(s) === deletedId);
       if (currentIndex >= 0) meeting.signatures.splice(currentIndex, 1);
     })) return;
@@ -607,8 +607,11 @@ async function saveSignatureChange(meeting, signatures, deletedSignatureIds, app
       showToast('簽名變更存檔未確認，請核對紀錄後重試。', 'error');
       return false;
     }
-    apply();
-    meeting.updatedAt = next.updatedAt;
+    if (apply() === false) {
+      showToast('簽名已在其他裝置變更，請重新核對。', 'error');
+      return false;
+    }
+    meeting.updatedAt = Math.max(meeting.updatedAt || 0, next.updatedAt);
     meeting.isDefaultUnmodified = false;
     upsertCurrentIntoSavedList();
     renderProgress();
@@ -632,7 +635,7 @@ let signedEditTarget=null;
 function openEditSignedWorkerModal(idx) {
   const sig = window.currentMeeting?.signatures?.[idx];
   if (!sig) return;
-  signedEditTarget={doc:window.currentMeeting.docNo,id:signatureSyncId(sig),role:sig.role};
+  signedEditTarget={doc:window.currentMeeting.docNo,id:signatureSyncId(sig),role:sig.role,revision:sig.roleRevision ?? 0};
   updateRosterContractorSuggestions();
   document.getElementById('editSignedNameInput').value = sig.name || '';
   document.getElementById('editSignedContractorInput').value =
@@ -655,7 +658,7 @@ function closeEditSignedWorkerModal() {
 
 async function saveEditedSignedWorker() {
   const sig=window.currentMeeting?.signatures?.find(s=>signatureSyncId(s)===signedEditTarget?.id);
-  if (!sig || signedEditTarget.doc!==window.currentMeeting.docNo || signedEditTarget.role!==sig.role) {
+  if (!sig || signedEditTarget.doc!==window.currentMeeting.docNo || signedEditTarget.role!==sig.role || signedEditTarget.revision!==(sig.roleRevision ?? 0)) {
     showToast('會議或簽名已更新，請重新選擇。','info');
     closeEditSignedWorkerModal();
     return;
@@ -671,8 +674,17 @@ async function saveEditedSignedWorker() {
     return showToast('更換姓名或廠商請先刪除紀錄，再由本人重簽。', 'error');
   const target = signedEditTarget;
   const meeting = window.currentMeeting;
-  const signatures = meeting.signatures.map(item => item === sig ? {...item, role} : item);
-  if (!await saveSignatureChange(meeting, signatures, meeting.deletedSignatureIds, () => { sig.role = role; })) return;
+  if (role === sig.role) return closeEditSignedWorkerModal();
+  if (!Number.isSafeInteger(target.revision) || target.revision < 0 || target.revision >= Number.MAX_SAFE_INTEGER)
+    return showToast('職務版本異常，請核對簽名紀錄。', 'error');
+  const changes = {role, roleRevision:target.revision + 1};
+  const signatures = meeting.signatures.map(item => item === sig ? {...item, ...changes} : item);
+  if (!await saveSignatureChange(meeting, signatures, meeting.deletedSignatureIds, () => {
+    const live = meeting.signatures.find(item => signatureSyncId(item) === target.id);
+    if (!live || live.role !== target.role || (live.roleRevision ?? 0) !== target.revision ||
+        live.signatureDataUrl !== sig.signatureDataUrl || live.name !== sig.name || live.contractor !== sig.contractor) return false;
+    Object.assign(live, changes);
+  })) return;
   if (signedEditTarget === target) closeEditSignedWorkerModal();
   showToast(`已更新「${name}」簽到資料（保留原簽名）`, 'success');
 }
