@@ -6583,11 +6583,13 @@ function handlePhotoUpload(event) {
         if (!imageSource(photo)) return failed();
       } catch { return failed(); }
       targetMeeting.isDefaultUnmodified = false;
+      const id = 'photo-' + (crypto.randomUUID?.() || generateMeetingKey());
+      targetMeeting.photoIds = [...meetingPhotoIds(targetMeeting), id];
       targetMeeting.photos.push(photo);
       renderSitePhotosPreview();
       let saved = false;
       try { saved = await persistAllStateImmediately(true); } catch {}
-      if (targetMeeting !== window.currentMeeting || !targetMeeting.photos.includes(photo)) return;
+      if (targetMeeting !== window.currentMeeting || !targetMeeting.photoIds?.includes(id)) return;
       if (!saved) return showToast('照片已加入預覽，但本機存檔未確認，請勿關閉頁面。', 'error');
       showToast('已加入現場佐證照（含時間浮水印）', 'success');
     };
@@ -6597,7 +6599,11 @@ function handlePhotoUpload(event) {
   try { reader.readAsDataURL(file); } catch { failed(); }
 }
 
+let photoPreviewVersion = 0;
+let displayedPhotos;
 function renderSitePhotosPreview() {
+  const version = ++photoPreviewVersion;
+  displayedPhotos = {meeting:window.currentMeeting, photos:[...(window.currentMeeting.photos || [])]};
   const container = document.getElementById('sitePhotosPreview');
   const photos = window.currentMeeting.photos || [];
   if (photos.length === 0) {
@@ -6610,7 +6616,7 @@ function renderSitePhotosPreview() {
       (src, idx) => `
         <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-video">
             <img src="${imageSource(src)}" alt="現場佐證照" class="w-full h-full object-cover">
-            <button type="button" onclick="removeSitePhoto(${idx})" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white font-bold text-xs shadow">✕</button>
+            <button type="button" onclick="removeSitePhoto(${idx}, ${version})" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white font-bold text-xs shadow">✕</button>
         </div>
     `
     )
@@ -6618,12 +6624,19 @@ function renderSitePhotosPreview() {
 }
 
 const photoRemovalLocks = new WeakSet();
-async function removeSitePhoto(idx) {
+async function removeSitePhoto(idx, version) {
   const m = window.currentMeeting;
+  if (version != null && (version !== photoPreviewVersion || displayedPhotos?.meeting !== m ||
+      displayedPhotos.photos[idx] !== m.photos[idx])) {
+    renderSitePhotosPreview();
+    return showToast('照片已更新，請重新核對後再刪除。','info');
+  }
   if (!m?.photos?.[idx] || photoRemovalLocks.has(m)) return;
+  const ids = meetingPhotoIds(m);
+  const deletedPhotoIds = [...new Set([...(m.deletedPhotoIds || []), ids[idx]])];
   photoRemovalLocks.add(m);
   const original = [...m.photos];
-  const next = {...m, photos:original.filter((_,i) => i !== idx), updatedAt:Date.now(), isDefaultUnmodified:false};
+  const next = {...m, photoIds:ids.filter((_,i) => i !== idx), deletedPhotoIds, photos:original.filter((_,i) => i !== idx), updatedAt:Date.now(), isDefaultUnmodified:false};
   try {
     const savedMeetings = dedupeSavedMeetings([next, ...window.savedMeetings.filter(row => row.docNo !== m.docNo)]);
     let saved = false;
@@ -6632,11 +6645,13 @@ async function removeSitePhoto(idx) {
     } catch {}
     if (window.currentMeeting !== m || window.switchingWorkspace || window.__tbmWipingLocalData) return;
     if (!saved) return showToast('照片刪除存檔未確認，請核對後重試。', 'error');
-    if (m.photos.length !== original.length || original.some((photo,i) => photo !== m.photos[i])) {
+    if (m.photos.length !== original.length || meetingPhotoIds(m)[idx] !== ids[idx] || original.some((photo,i) => photo !== m.photos[i])) {
       await persistAllStateImmediately(false);
       return showToast('照片已變更，請重新確認。','info');
     }
     m.photos = next.photos;
+    m.photoIds = next.photoIds;
+    m.deletedPhotoIds = deletedPhotoIds;
     m.updatedAt = next.updatedAt;
     m.isDefaultUnmodified = false;
     upsertCurrentIntoSavedList();
@@ -6662,7 +6677,7 @@ function renderQuickHistoryDropdown() {
   let opts = `<option value="${escapeHtml(curDoc)}">目前：${escapeHtml(window.currentMeeting.projectName || '未命名會議　｜　切換本機紀錄')}</option>`;
   window.savedMeetings.forEach((m) => {
     if (m.docNo === curDoc) return;
-    opts += `<option value="${escapeHtml(m.docNo)}">${escapeHtml(m.date)} ｜ ${escapeHtml(m.projectName || formatDisplayDocNo(m.docNo))} (${(m.signatures || []).length}人)</option>`;
+    opts += `<option value="${escapeHtml(m.docNo)}">${escapeHtml(m.date)} ｜ ${escapeHtml(m.projectName || formatDisplayDocNo(m.docNo))} (${meetingAttendance(m).people}人)</option>`;
   });
   sel.innerHTML = opts;
 }
@@ -6862,7 +6877,7 @@ isCurrent ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200 hover
                         ${isExpiredFree ? '<span class="text-[0.72rem] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">超過 30 天（可查閱）</span>' : ''}
               </div>
                     <div class="text-[0.78rem] text-slate-500 mt-0.5 tabular-nums">
-                        <span class="font-mono">${escapeHtml(formatDisplayDocNo(m.docNo))}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${(m.signatures || []).length}</strong> 人
+                        <span class="font-mono">${escapeHtml(formatDisplayDocNo(m.docNo))}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${meetingAttendance(m).people}</strong> 人
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
@@ -7482,14 +7497,15 @@ isEditing ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'
 
 function renderSignedWorkersList() {
   const sigs = window.currentMeeting.signatures || [];
-  document.getElementById('tabSignedBadge').textContent = sigs.length;
+  const {people,needsCheck} = meetingAttendance(window.currentMeeting);
+  document.getElementById('tabSignedBadge').textContent = people;
   updateKpiDashboardStrip();
   const mobBadge = document.getElementById('mobNavSignedBadge');
   if (mobBadge) {
-    mobBadge.textContent = sigs.length;
+    mobBadge.textContent = people;
     mobBadge.classList.toggle('hidden', sigs.length === 0);
   }
-  document.getElementById('signedCountPill').textContent = `${sigs.length} 人`;
+  document.getElementById('signedCountPill').textContent = `${people} 人・${sigs.length} 筆${needsCheck ? "（同名待核對）" : ""}`;
   const container = document.getElementById('signedWorkersList');
   if (sigs.length === 0) {
     container.innerHTML =
@@ -8669,7 +8685,7 @@ docNo: m.docNo,
 projectName: m.projectName || '未命名工程',
 date: m.date,
 location: m.location,
-signedCount: String((payload.meeting.signatures || []).length),
+signedCount: String(meetingAttendance(payload.meeting).people),
 });
 const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
 let savedFile = null;
@@ -8706,6 +8722,10 @@ m.cloudProjectFileId = savedFile.id;
 const merged=mergeMeetingPair(payload.meeting,m);
 m.signatures=merged.signatures;
 m.deletedSignatureIds=merged.deletedSignatureIds;
+m.photos=merged.photos;
+m.photoIds=merged.photoIds;
+m.deletedPhotoIds=merged.deletedPhotoIds;
+refreshSyncedEvidence();
 renderSignedWorkersList();
 renderRosterChips();
 if (await persistAllStateImmediately(false)===false) throw Error('已上傳，本機存檔失敗，請檢查剩餘空間。');
@@ -8902,6 +8922,58 @@ async function verifyDriveWrite(response,base) {
   return result;
 }
 function removalDoc(value) { return typeof value==='string'?value:value.docNo; }
+
+
+function meetingPhotoIds(m) {
+  const photos = m.photos || [];
+  if (m.photoIds != null) {
+    if (!Array.isArray(m.photoIds) || m.photoIds.length !== photos.length ||
+        new Set(m.photoIds).size !== photos.length ||
+        m.photoIds.some(id => typeof id !== 'string' || !id))
+      throw Error('照片識別資料不一致，請先核對兩端紀錄。');
+    return [...m.photoIds];
+  }
+  const occurrences = new Map();
+  return photos.map(src => {
+    const key = sha256HexSync(src);
+    const n = occurrences.get(key) || 0;
+    occurrences.set(key, n + 1);
+    return 'legacy-photo-' + key + '-' + n;
+  });
+}
+
+function mergeMeetingPhotos(a, b) {
+  const removed = new Set();
+  const images = new Map();
+  const orders = [];
+  for (const m of [a,b]) {
+    if (m.deletedPhotoIds != null && (!Array.isArray(m.deletedPhotoIds) ||
+        m.deletedPhotoIds.some(id => typeof id !== 'string' || !id)))
+      throw Error('照片刪除紀錄異常，已停止同步。');
+    for (const id of m.deletedPhotoIds || []) removed.add(id);
+    const order = meetingPhotoIds(m);
+    orders.push(order);
+    order.forEach((id,i) => {
+      if (images.has(id) && images.get(id) !== m.photos[i])
+        throw Error('同一張照片有不同內容，請先核對兩端紀錄。');
+      images.set(id,m.photos[i]);
+    });
+  }
+  for (const id of removed) images.delete(id);
+  if (images.size > 2)
+    throw Error('兩端合計超過 2 張照片，已暫停同步。請先分別匯出 PDF 備份，再移除不需要的照片後重試。');
+  const ids = [...images.keys()];
+  
+  const full = orders.filter(order => order.length === ids.length && order.every(id => images.has(id)));
+  const photoIds = full.length && full.every(order => order[0] === full[0][0]) ? full[0] : ids.sort();
+  return {photos:photoIds.map(id => images.get(id)), photoIds, deletedPhotoIds:[...removed].sort()};
+}
+
+function refreshSyncedEvidence() {
+  if (typeof renderSitePhotosPreview === 'function') renderSitePhotosPreview();
+  if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
+}
+
 function mergeMeetingPair(prev,m) {
   prev=structuredClone(prev);
   m=structuredClone(m);
@@ -8932,7 +9004,7 @@ function mergeMeetingPair(prev,m) {
     }
     signatures.set(id, merged);
   }
-  const result={...next,signatures:[...signatures.values()],deletedSignatureIds:[...deleted]};
+  const result={...next,...mergeMeetingPhotos(old,next),signatures:[...signatures.values()],deletedSignatureIds:[...deleted]};
   if (old.relayKey && old.relayPublished!==false && !next.relayKey && next.relayPublished===undefined) {
     for (const k of ['relayKey','relayRevision','relayExpiresAt','relayBasis','relayPublished']) result[k]=old[k];
   }
@@ -9042,7 +9114,7 @@ function mergeCloudDatabaseIntoLocal(cloudData,writing=false) {
     }
   }
   if (!writing || briefingKey(before)!==briefingKey(window.currentMeeting) || before.docNo!==window.currentMeeting.docNo) syncFormFromCurrentMeeting();
-  else renderSignedWorkersList();
+  else { renderSignedWorkersList(); refreshSyncedEvidence(); }
   persistAllStateImmediately(false,true);
 }
 
@@ -9166,6 +9238,31 @@ const workerKey = (person) =>
     String(person.name || '').trim(),
     String(person.contractor || window.currentMeeting?.contractor || '').trim(),
   ]);
+
+
+
+function meetingAttendance(m) {
+  const valid = (m.signatures || []).filter(s => typeof s?.name === 'string' && s.name.trim() && imageSource(s.signatureDataUrl));
+  const ids = new Set(), known = new Map(), legacy = new Set();
+  let needsCheck = false;
+  for (const s of valid) {
+    const key = JSON.stringify([s.name.trim(), String(s.contractor || m.contractor || '').trim()]);
+    if (s.workerId) {
+      ids.add(s.workerId);
+      if (!known.has(key)) known.set(key,new Set());
+      known.get(key).add(s.workerId);
+    } else {
+      if (legacy.has(key)) needsCheck = true;
+      legacy.add(key);
+    }
+  }
+  let people = ids.size;
+  for (const key of legacy) {
+    if (!known.has(key)) people++;
+    else needsCheck = true;
+  }
+  return {people, entries:valid.length, needsCheck};
+}
 
 function generateMeetingKey() {
   let id;
@@ -9449,7 +9546,7 @@ function meetingAudit(m) {
     {
       key: 'signatures',
       title: '人員簽名',
-      label: `已簽 ${validSigs} 人`,
+      label: `已簽 ${meetingAttendance(m).people} 人`,
       ok: validSigs > 0 && validSigs === sigsList.length,
       detail: validSigs !== sigsList.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
     },
@@ -9990,7 +10087,7 @@ function updateKpiDashboardStrip() {
   const hCount = (m.hazards || []).length;
   const msCount = (m.measures || []).length;
   const ppeCount = (m.ppe || []).length;
-  const sigCount = (m.signatures || []).length;
+  const sigCount = meetingAttendance(m).people;
   if (riskEl) riskEl.textContent = `危害 ${hCount}・對策 ${msCount}`;
   if (ppeEl) ppeEl.textContent = `必戴防護具 ${ppeCount} 項`;
   if (sigEl) sigEl.textContent = `${sigCount} 人`;
@@ -10398,7 +10495,7 @@ function openSoloFullscreenSignature() {
   document.getElementById('fsSignerContractor').value =
     document.getElementById('signerContractorInput').value || window.currentMeeting.contractor || '';
   document.getElementById('fsSignedCountLabel').textContent =
-    `已簽 ${(window.currentMeeting.signatures || []).length} 人`;
+    `已簽 ${meetingAttendance(window.currentMeeting).people} 人`;
   renderFullscreenRosterStrip();
   syncFullscreenModalViewport();
   requestAnimationFrame(() => {
@@ -10447,7 +10544,7 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
   renderSignedWorkersList();
   const fsCountEl = document.getElementById('fsSignedCountLabel');
   if (fsCountEl) {
-    fsCountEl.textContent = `已簽 ${(window.currentMeeting.signatures || []).length} 人`;
+    fsCountEl.textContent = `已簽 ${meetingAttendance(window.currentMeeting).people} 人`;
     if (typeof flashFieldAttention === 'function') flashFieldAttention(fsCountEl);
   }
   return persistAllStateImmediately(true);
@@ -10939,7 +11036,7 @@ async function submitLocalSignature(full, more, confirmed = null) {
   clearInlineCanvas();
   clearFullscreenCanvas();
   saveDraftUiState();
-  byId('fsSignedCountLabel').textContent = '已簽 ' + m.signatures.length + ' 人';
+  byId('fsSignedCountLabel').textContent = '已簽 ' + meetingAttendance(m).people + ' 人';
   renderFullscreenRosterStrip();
   if (full && !more) closeSoloFullscreenSignature();
   showToast(`已加入 ${name} 的簽名${more ? '，請下一位簽名' : ''}`, 'success');
@@ -11023,12 +11120,23 @@ function computeMeetingIntegrityCode(m) {
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
 }
 
+function reportStatus(m, audit) {
+  if (m.isBlankSheet) return '空白簽名表';
+  if (!(m.signatures || []).some(Boolean)) return '未簽名';
+  return audit.ready ? '正式紀錄' : '待補齊';
+}
+
+function reportAttendance(m, rows) {
+  const {people,needsCheck} = meetingAttendance(m);
+  return `實到 ${people} 人｜簽名 ${rows} 筆${needsCheck ? '（同名待核對）' : ''}`;
+}
+
 function buildReportIntegrityFooterHtml(m) {
   const code = computeMeetingIntegrityCode(m);
   const sigs = Array.isArray(m?.signatures) ? m.signatures.filter(Boolean) : [];
   const qrCnt = sigs.filter((s) => /^gsig_/.test(String(s?.id || ''))).length;
 const localCnt = sigs.length - qrCnt;
-const srcText = sigs.length ? `簽署來源：本機 ${localCnt}／掃碼 ${qrCnt}` : '紙本空白簽到表';
+const srcText = m.isBlankSheet ? '紙本空白簽到表' : sigs.length ? `簽署來源：本機 ${localCnt} 筆／掃碼 ${qrCnt} 筆` : '尚未簽名';
 const now = new Date(), z = (n) => String(n).padStart(2, '0');
 const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
 return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5px; color:#64748b; margin-top:3px; padding:0 2px; font-family:monospace;"><span>檢核碼 (SHA-256)：${code} ｜ ${srcText}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div>`;
@@ -11138,15 +11246,15 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
       ? `<div style="font-size:11px; font-weight:800; color:#334155; letter-spacing:0.5px;">${escapeHtml(bp.name)}</div>`
       : '';
 
-  const draftBadge = m.isBlankSheet ? '（空白簽名表）' : '';
+  const statusBadge = `（${reportStatus(m,audit)}）`;
 
   const sigHeaderSuffix = m.isBlankSheet
     ? page1Sigs.length < totalSigsCount
       ? `<span style="color:#fbbf24;">空白簽名欄：共 ${totalSigsCount} 位（本頁 ${page1Sigs.length} 位，續下頁）</span>`
       : `<span style="color:#fbbf24;">空白簽名欄：共 ${totalSigsCount} 位</span>`
     : page1Sigs.length < totalSigsCount
-      ? `<span style="color:#fbbf24;">實到總人數：共 ${totalSigsCount} 人（本頁 ${page1Sigs.length} 人，續下頁）</span>`
-      : `<span style="color:#fbbf24;">實到簽名人數：共 ${totalSigsCount} 人</span>`;
+      ? `<span style="color:#fbbf24;">${reportAttendance(m,totalSigsCount)}（本頁 ${page1Sigs.length} 筆）</span>`
+      : `<span style="color:#fbbf24;">${reportAttendance(m,totalSigsCount)}</span>`;
 
   return `
     <div class="report-body" style="display:flex; flex-direction:column; gap:${tableGap}px; flex:1;">
@@ -11165,7 +11273,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
           <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${statusBadge}</td>
         </tr>
       </table>
 
@@ -11289,7 +11397,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
     ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
     : `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
 
-  const draftBadge = m.isBlankSheet ? '（空白簽名表）' : '';
+  const statusBadge = `（${reportStatus(m,audit)}）`;
 
   return `
     <div class="report-body" style="display:flex; flex-direction:column; gap:6px; flex:1;">
@@ -11307,7 +11415,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
           <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${statusBadge}</td>
         </tr>
       </table>
 
@@ -11319,8 +11427,8 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
         <tr>
           <th colspan="10" style="background-color:#0f172a; color:#ffffff; text-align:left; padding:5px 8px 7px 8px;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>【續頁簽名確認】本人已清楚了解第 1 頁所述危害與防範對策並承諾確實遵守</span>
-              <span style="color:#fbbf24;">第 ${startIdx + 1}～${startIdx + sliceSigs.length} 位（${m.isBlankSheet ? '空白簽名欄共' : '全案共'} ${totalSigsCount} ${m.isBlankSheet ? '位' : '人'}）</span>
+              <span>【續頁簽名確認】本人已清楚了解本表各頁所述危害與防範對策並承諾確實遵守</span>
+              <span style="color:#fbbf24;">第 ${startIdx + 1}～${startIdx + sliceSigs.length} ${m.isBlankSheet ? `位（空白簽名欄共 ${totalSigsCount} 位）` : `筆｜${reportAttendance(m,totalSigsCount)}`}</span>
             </div>
           </th>
         </tr>
@@ -11373,7 +11481,7 @@ function buildA4HazardContinuationPageHtml(
   const isoLogoCell = logoSrc
     ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
     : `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
-  const draftBadge = m.isBlankSheet ? '（空白簽名表）' : '';
+  const statusBadge = `（${reportStatus(m,audit)}）`;
   const hRange = sliceHazards.length ? `第 ${hStartIdx + 1}–${hStartIdx + sliceHazards.length} 項／共 ${totalHazards} 項` : '本頁無續項';
   const mRange = sliceMeasures.length ? `第 ${mStartIdx + 1}–${mStartIdx + sliceMeasures.length} 項／共 ${totalMeasures} 項` : '本頁無續項';
 
@@ -11393,7 +11501,7 @@ function buildA4HazardContinuationPageHtml(
           <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${statusBadge}</td>
         </tr>
       </table>
 
@@ -11635,7 +11743,7 @@ async function forEachReportPage(consume, meeting = window.currentMeeting) {
 function buildExportFilename(ext) {
   const m = window.currentMeeting;
   const project = (m.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
-  return `${formatDisplayDocNo(m.docNo)}_${project}_${meetingAudit(m).ready ? '會議紀錄' : '草稿'}.${ext}`;
+  return `${formatDisplayDocNo(m.docNo)}_${project}_${reportStatus(m,meetingAudit(m))}.${ext}`;
 }
 
 async function generateSinglePagePdfBlob(meeting = window.currentMeeting) {
@@ -11732,7 +11840,7 @@ async function exportAndUploadPdfToDrive() {
     return;
   }
   if (!meetingAudit(window.currentMeeting).ready) {
-    showToast('尚缺資料，請先補齊。草稿可下載 PDF 或列印。', 'error');
+    showToast('尚缺資料，請先補齊。仍可下載 PDF 或列印，報表會標示目前狀態。', 'error');
     return;
   }
   if (
@@ -12281,7 +12389,7 @@ renderQrModalSignedChips();
 }
 function renderQrModalSignedChips() {
 const sigs = window.currentMeeting?.signatures || [];
-document.getElementById('qrModalSignedCount').textContent = `${sigs.length} 人`;
+document.getElementById('qrModalSignedCount').textContent = `${meetingAttendance(window.currentMeeting).people} 人`;
 document.getElementById('qrModalSignedChips').innerHTML =
 sigs.length === 0
 ? '<span class="text-slate-400">等待施工人員掃碼簽名...</span>'
@@ -14093,6 +14201,18 @@ renderEnterpriseWorkspace();
 );
 };
 const getEnterpriseMeetingData = (r) => r?.payload || r?.meetingData || {};
+function recordAttendance(record) {
+const data = getEnterpriseMeetingData(record);
+const rows = data.signatures?.filter(Boolean) || [];
+const entries = rows.length || Number(record.signersCount) || 0;
+if (!rows.length) return {people:entries ? '' : 0, entries, needsCheck:entries > 0};
+const count = meetingAttendance(data);
+return {people:count.people, entries, needsCheck:count.needsCheck || count.entries !== entries};
+}
+function recordAttendanceLabel(record) {
+const {people, entries, needsCheck} = recordAttendance(record);
+return `${people === '' ? '' : '實到 ' + people + ' 人｜'}簽名 ${entries} 筆${needsCheck ? '（待核對）' : ''}`;
+}
 let detailRequest = 0;
 let projectRequest = 0;
 let photoEpoch = 0;
@@ -14245,7 +14365,7 @@ const sigCount = (window.currentMeeting.signatures || []).length;
 if (sigCount > 0) {
 askEnterpriseConfirm(
 '目前已有人員簽名',
-`目前會議（${window.currentMeeting.docNo || ''}）已有 ${sigCount} 人簽名。為避免修改已簽署內容，是否保留原紀錄並另開新單套用「${p.name}」？`,
+`目前會議（${window.currentMeeting.docNo || ''}）已有 ${sigCount} 筆簽名。為避免修改已簽署內容，是否保留原紀錄並另開新單套用「${p.name}」？`,
 () => doApply(true)
 );
 return;
@@ -14365,6 +14485,7 @@ const snap = JSON.parse(JSON.stringify(m));
 let photosOmitted = false;
 if (JSON.stringify(snap).length > 750000 && Array.isArray(snap.photos) && snap.photos.length) {
 snap.photos = [];
+snap.photoIds = [];
 photosOmitted = true;
 }
 if (JSON.stringify(snap).length > 950000) {
@@ -15083,7 +15204,7 @@ return cnt === 0;
 }).length;
 const kpiHtml = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2"><div class="rounded-xl border px-3 py-2 ${ent.detailErrors?.includes('records') ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">今日紀錄</div><div class="text-sm font-black tabular-nums">${todayRecordLabel(todayCnt)}</div></div><div class="rounded-xl border px-3 py-2 ${pend > 0 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">待覆核</div><div class="text-sm font-black tabular-nums">${pend} 筆</div></div><div class="rounded-xl border bg-white border-slate-200 text-emerald-700 px-3 py-2"><div class="text-[0.68rem] text-slate-500">已核備歸檔</div><div class="text-sm font-black tabular-nums">${approvedCnt} 筆</div></div><div class="rounded-xl border px-3 py-2 ${missingPhotoCnt > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">缺現場照片</div><div class="text-sm font-black tabular-nums">${missingPhotoCnt} 筆</div></div></div>`;
 const archBanner = arch ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"><div><i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i><strong>此專案已結案封存</strong>（${escapeHtml(p.archivedAt || '')}），歷史紀錄保留唯讀，無法再送交新單據。</div>${isPm ? '<button type="button" onclick="setEnterpriseSubTab(\'settings\')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[0.72rem]">前往專案設定</button>' : ''}</div>` : '';
-const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
+const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ ${recordAttendanceLabel(r)}</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
 body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}${kpiHtml}${projectDayPanel(p)}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出完整備份</button><button type="button" onclick="exportEnterpriseRecordsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出 CSV 總表</button></div></div><div class="space-y-2">${rows}</div></div>`;
 } else if (ent.activeSubTab === 'inspections') {
 const f = ent.inspectionFilter || 'all';
@@ -15870,13 +15991,14 @@ ${hasPhotos ? `<div class="dl-pdf-page" style="width:794px; min-height:1123px; p
       const s = String(v ?? '');
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const header = ['單號', '會議日期', '時間', '工程名稱', '作業地點', '承攬商', '主持人', '危害數', '對策數', '照片數', '實到簽名數', '審核狀態', '送件人', '核備人'];
+    const header = ['單號', '會議日期', '時間', '工程名稱', '作業地點', '承攬商', '主持人', '危害數', '對策數', '照片數', '實到人數', '簽名筆數', '人數待核對', '審核狀態', '送件人', '核備人'];
     const lines = [header.map(esc).join(',')];
     ent.records.forEach((r) => {
       const d = getEnterpriseMeetingData(r);
       const hazardsCnt = Array.isArray(d.hazards) ? d.hazards.length : (r.hazardsCount ?? '');
       const measuresCnt = Array.isArray(d.measures) ? d.measures.length : (r.measuresCount ?? '');
       const photosCnt = Array.isArray(d.photos) ? d.photos.length : (r.photosCount ?? 0);
+      const attendance = recordAttendance(r);
       const statusText = r.status === 'approved' ? '已核備歸檔' : '待覆核';
       lines.push([
         r.displayDocNo || r.docNo || '',
@@ -15889,7 +16011,7 @@ ${hasPhotos ? `<div class="dl-pdf-page" style="width:794px; min-height:1123px; p
         hazardsCnt,
         measuresCnt,
         photosCnt,
-        r.signersCount || 0,
+        attendance.people, attendance.entries, attendance.needsCheck ? "是" : "否",
         statusText,
         r.submittedBy || '',
         r.approvedBy || '',

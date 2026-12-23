@@ -37,7 +37,7 @@ async function exportAndUploadPdfToDrive() {
     return;
   }
   if (!meetingAudit(window.currentMeeting).ready) {
-    showToast('尚缺資料，請先補齊。草稿可下載 PDF 或列印。', 'error');
+    showToast('尚缺資料，請先補齊。仍可下載 PDF 或列印，報表會標示目前狀態。', 'error');
     return;
   }
   if (

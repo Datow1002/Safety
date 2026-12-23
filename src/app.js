@@ -769,11 +769,13 @@ function handlePhotoUpload(event) {
         if (!imageSource(photo)) return failed();
       } catch { return failed(); }
       targetMeeting.isDefaultUnmodified = false;
+      const id = 'photo-' + (crypto.randomUUID?.() || generateMeetingKey());
+      targetMeeting.photoIds = [...meetingPhotoIds(targetMeeting), id];
       targetMeeting.photos.push(photo);
       renderSitePhotosPreview();
       let saved = false;
       try { saved = await persistAllStateImmediately(true); } catch {}
-      if (targetMeeting !== window.currentMeeting || !targetMeeting.photos.includes(photo)) return;
+      if (targetMeeting !== window.currentMeeting || !targetMeeting.photoIds?.includes(id)) return;
       if (!saved) return showToast('照片已加入預覽，但本機存檔未確認，請勿關閉頁面。', 'error');
       showToast('已加入現場佐證照（含時間浮水印）', 'success');
     };
@@ -783,7 +785,11 @@ function handlePhotoUpload(event) {
   try { reader.readAsDataURL(file); } catch { failed(); }
 }
 
+let photoPreviewVersion = 0;
+let displayedPhotos;
 function renderSitePhotosPreview() {
+  const version = ++photoPreviewVersion;
+  displayedPhotos = {meeting:window.currentMeeting, photos:[...(window.currentMeeting.photos || [])]};
   const container = document.getElementById('sitePhotosPreview');
   const photos = window.currentMeeting.photos || [];
   if (photos.length === 0) {
@@ -796,7 +802,7 @@ function renderSitePhotosPreview() {
       (src, idx) => `
         <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 aspect-video">
             <img src="${imageSource(src)}" alt="現場佐證照" class="w-full h-full object-cover">
-            <button type="button" onclick="removeSitePhoto(${idx})" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white font-bold text-xs shadow">✕</button>
+            <button type="button" onclick="removeSitePhoto(${idx}, ${version})" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white font-bold text-xs shadow">✕</button>
         </div>
     `
     )
@@ -804,12 +810,19 @@ function renderSitePhotosPreview() {
 }
 
 const photoRemovalLocks = new WeakSet();
-async function removeSitePhoto(idx) {
+async function removeSitePhoto(idx, version) {
   const m = window.currentMeeting;
+  if (version != null && (version !== photoPreviewVersion || displayedPhotos?.meeting !== m ||
+      displayedPhotos.photos[idx] !== m.photos[idx])) {
+    renderSitePhotosPreview();
+    return showToast('照片已更新，請重新核對後再刪除。','info');
+  }
   if (!m?.photos?.[idx] || photoRemovalLocks.has(m)) return;
+  const ids = meetingPhotoIds(m);
+  const deletedPhotoIds = [...new Set([...(m.deletedPhotoIds || []), ids[idx]])];
   photoRemovalLocks.add(m);
   const original = [...m.photos];
-  const next = {...m, photos:original.filter((_,i) => i !== idx), updatedAt:Date.now(), isDefaultUnmodified:false};
+  const next = {...m, photoIds:ids.filter((_,i) => i !== idx), deletedPhotoIds, photos:original.filter((_,i) => i !== idx), updatedAt:Date.now(), isDefaultUnmodified:false};
   try {
     const savedMeetings = dedupeSavedMeetings([next, ...window.savedMeetings.filter(row => row.docNo !== m.docNo)]);
     let saved = false;
@@ -818,11 +831,13 @@ async function removeSitePhoto(idx) {
     } catch {}
     if (window.currentMeeting !== m || window.switchingWorkspace || window.__tbmWipingLocalData) return;
     if (!saved) return showToast('照片刪除存檔未確認，請核對後重試。', 'error');
-    if (m.photos.length !== original.length || original.some((photo,i) => photo !== m.photos[i])) {
+    if (m.photos.length !== original.length || meetingPhotoIds(m)[idx] !== ids[idx] || original.some((photo,i) => photo !== m.photos[i])) {
       await persistAllStateImmediately(false);
       return showToast('照片已變更，請重新確認。','info');
     }
     m.photos = next.photos;
+    m.photoIds = next.photoIds;
+    m.deletedPhotoIds = deletedPhotoIds;
     m.updatedAt = next.updatedAt;
     m.isDefaultUnmodified = false;
     upsertCurrentIntoSavedList();
@@ -848,7 +863,7 @@ function renderQuickHistoryDropdown() {
   let opts = `<option value="${escapeHtml(curDoc)}">目前：${escapeHtml(window.currentMeeting.projectName || '未命名會議　｜　切換本機紀錄')}</option>`;
   window.savedMeetings.forEach((m) => {
     if (m.docNo === curDoc) return;
-    opts += `<option value="${escapeHtml(m.docNo)}">${escapeHtml(m.date)} ｜ ${escapeHtml(m.projectName || formatDisplayDocNo(m.docNo))} (${(m.signatures || []).length}人)</option>`;
+    opts += `<option value="${escapeHtml(m.docNo)}">${escapeHtml(m.date)} ｜ ${escapeHtml(m.projectName || formatDisplayDocNo(m.docNo))} (${meetingAttendance(m).people}人)</option>`;
   });
   sel.innerHTML = opts;
 }
@@ -1048,7 +1063,7 @@ function renderSavedRecordsList() {
                         ${isExpiredFree ? '<span class="text-[0.72rem] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">超過 30 天（可查閱）</span>' : ''}
               </div>
                     <div class="text-[0.78rem] text-slate-500 mt-0.5 tabular-nums">
-                        <span class="font-mono">${escapeHtml(formatDisplayDocNo(m.docNo))}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${(m.signatures || []).length}</strong> 人
+                        <span class="font-mono">${escapeHtml(formatDisplayDocNo(m.docNo))}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${meetingAttendance(m).people}</strong> 人
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">

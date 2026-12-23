@@ -188,7 +188,7 @@ function renderGuestQrCodeNow() {
 
 function renderQrModalSignedChips() {
   const sigs = window.currentMeeting?.signatures || [];
-  document.getElementById('qrModalSignedCount').textContent = `${sigs.length} 人`;
+  document.getElementById('qrModalSignedCount').textContent = `${meetingAttendance(window.currentMeeting).people} 人`;
   document.getElementById('qrModalSignedChips').innerHTML =
     sigs.length === 0
       ? '<span class="text-slate-400">等待施工人員掃碼簽名...</span>'
