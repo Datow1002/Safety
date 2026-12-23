@@ -11460,6 +11460,10 @@ function getCurrentMeetingBriefObject() {
     host: m.host || '',
     workSummary: m.workSummary || '',
     contractor: m.contractor || '',
+    targetContractor:
+      allowRoster && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
+        ? m.shareRosterContractors[0]
+        : '',
     selectedPresets: m.selectedPresets || [],
     hazards: m.hazards || [],
     measures: m.measures || [],
@@ -11547,10 +11551,14 @@ async function copyGuestLineNotice() {
   const hazardLines = rawHazards.slice(0, 6).map((h, i) => `${i + 1}. ${h}`);
   if (rawHazards.length > 6) hazardLines.push(`（以上共 ${rawHazards.length} 項，其餘請於簽到頁面詳閱）`);
   const ppe = Array.from(new Set((m.ppe || []).filter(Boolean))).join('、');
+  const noticeContractor =
+    getAllowGuestRosterPick() && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
+      ? m.shareRosterContractors[0]
+      : (m.contractor || '');
   const lines = [
     '【施工前工安危害告知暨簽到通知】',
     `工程名稱：${m.projectName || '現場作業（未命名）'}`,
-    m.contractor ? `承攬廠商：${m.contractor}` : '',
+    noticeContractor ? `承攬廠商：${noticeContractor}` : '',
     `作業時間：${m.date || ''} ${m.time || ''}｜地點：${m.location || '現場'}`,
     ...(hazardLines.length > 0 ? ['重點危害提醒：', ...hazardLines] : []),
     ppe ? `應穿戴防護具：${ppe}` : '',
@@ -11869,9 +11877,10 @@ function applyGuestMeetingBrief(b) {
   document.getElementById('guestProjectName').textContent = b.projectName || '現場工安危害告知';
   document.getElementById('guestLocation').textContent = b.location || '-';
   document.getElementById('guestMeetingDate').textContent = `${b.date || ''}${b.time ? ' ' + b.time : ''}`;
-  document.getElementById('guestDefaultContractor').textContent = b.contractor || '-';
-  if (b.contractor && !document.getElementById('guestInputContractor').value)
-    document.getElementById('guestInputContractor').value = b.contractor;
+  const defaultCon = (b.targetContractor || '').trim() || (b.contractor || '').trim();
+  document.getElementById('guestDefaultContractor').textContent = defaultCon || '-';
+  if (defaultCon)
+    document.getElementById('guestInputContractor').value = defaultCon;
   document.getElementById('guestHostWeather').textContent = [b.host, b.weather].filter(Boolean).join(' ｜ ') || '-';
   const hazards = b.hazards || [],
     measures = b.measures || [],
@@ -11900,7 +11909,7 @@ function applyGuestMeetingBrief(b) {
     : [];
   guestSignedNamesSet = new Set(Array.isArray(b.signedNames) ? b.signedNames : []);
   guestRosterForceExpandAll = false;
-  const meetingCon = (b.contractor || '').trim();
+  const meetingCon = defaultCon;
   const hasMatchingCon = meetingCon && guestRemoteRoster.some((w) => (w.contractor || '').trim() === meetingCon);
   guestActiveContractorFilter = hasMatchingCon ? meetingCon : '__ALL__';
 
