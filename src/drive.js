@@ -1042,6 +1042,7 @@ function reconcileWorkspace(data) {
     const versions = new Map((entry.roleVersions || []).map(([id,revision,role]) => [id,{revision,role}]));
     const changed=candidates.some(m=>m.docNo===doc && (
       (typeof entry!=='string' && Number(m.updatedAt||0)>entry.updatedAt) ||
+      (Array.isArray(entry.seenPhotos) && meetingPhotoIds(m).some(id => !entry.seenPhotos.includes(id))) ||
       (m.signatures || []).some(sig => {
         const id = signatureSyncId(sig);
         if (!entry.seen?.includes(id)) return true;

@@ -1161,3 +1161,104 @@ test('report filename and all page types carry the same status',()=>{
   check('未簽名');m.signatures=[{...lin,signatureDataUrl:ink}];check('待補齊');
   c.meetingAudit=()=>({ready:true});check('正式紀錄');m.isBlankSheet=true;m.signatures=[null];check('空白簽名表');
 });
+function archiveViewerApp(){
+  const c=compiledApp(),m=c.currentMeeting=c.createDefaultMeeting(false),els={};
+  c.document.getElementById=id=>els[id]??={value:'',style:{},classList:{add:noop,remove:noop},querySelectorAll:()=>[],clientWidth:400,
+    showModal(){this.open=true},close(){this.open=false;this.onclose?.()}};
+  c.switchTab=noop;c.syncFormFromCurrentMeeting=noop;c.requestAnimationFrame=fn=>fn();
+  c.measureHtmlFitsA4=()=>true;
+  c.enterpriseState.records=[{id:'old',payload:{...structuredClone(m),projectName:'舊檔案'}}];
+  Object.assign(m,{projectName:'現場最新版',photos:[ink],signatures:[{...lin,id:'new',signatureDataUrl:ink}]});
+  c.savedMeetings=[{docNo:'second',signatures:[]}];c.upsertCurrentIntoSavedList();
+  return {c,m,els};
+}
+test('reading an older enterprise snapshot cannot replace local ink when changing meetings',async()=>{
+  const {c,m}=archiveViewerApp();
+  await c.openEnterpriseRecordInViewer('old');
+  c.loadSavedMeetingByDocNo('second');await vm.runInNewContext('saveQueue',c);
+  const saved=JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).savedMeetings.find(row=>row.docNo===m.docNo);
+  assert.equal(saved.signatures.length,1);assert.equal(saved.photos[0],ink);assert.equal(saved.projectName,'現場最新版');
+});
+test('whole meeting deletion preserves unseen photos despite equal or slower device clocks',async()=>{
+  for(const skew of [-5000,0,5000]){
+    const c=historyApp(),m=c.currentMeeting,other=structuredClone(m);
+    other.photos=[ink];other.photoIds=['new'];other.updatedAt+=skew;
+    c.deleteSavedMeeting(m.docNo);await c.accept();c.reconcileWorkspace({savedMeetings:[other]});
+    assert.equal(c.savedMeetings[0]?.photos[0],ink);assert.ok(c.docRestores.has('removed'));
+  }
+});
+test('ambiguous legacy signers mark every page and filename for review even when all fields are filled',()=>{
+  const c=compiledApp(),m=c.currentMeeting=c.createDefaultMeeting(false);
+  vm.runInNewContext("for(const k of Object.keys(basicInfo))currentMeeting[k]='a';currentMeeting.preChecks=[...DEFAULT_PRE_CHECKS]",c);
+  m.hazards=['高處'];m.measures=['護欄'];m.signatures=[1,2].map(id=>({...lin,id:'s'+id,signatureDataUrl:ink}));
+  for(const html of [c.buildExportFilename('pdf'),c.buildA4Page1Html(m.signatures,2,3),
+    c.buildA4ContinuationPageHtml(m.signatures,0,2,3,2),c.buildA4HazardContinuationPageHtml([],0,[],0,0,0,3,3)]){
+    assert.match(html,/待核對/);assert.doesNotMatch(html,/正式紀錄/);
+  }
+  m.signatures.forEach((s,i)=>s.workerId='w'+i);
+  assert.match(c.buildExportFilename('pdf'),/正式紀錄/);
+});
+test('archive preview, print, PDF, PNG and sharing all use the detached snapshot',async()=>{
+  const {c,m,els}=archiveViewerApp();
+  const initial=JSON.stringify(c.savedMeetings),downloads=[];
+  c.openEnterpriseRecordInViewer('old');
+  assert.equal(els.archiveViewer.open,true,c.msg);
+  assert.match(els.archiveSheet.innerHTML,/舊檔案/);
+  assert.doesNotMatch(els.archiveSheet.innerHTML,/現場最新版/);
+  c.enterpriseState.records[0].payload.projectName='更新後的遠端檔案';
+  let printed,shared;
+  c.document.getElementById('printPages').remove=noop;
+  c.document.createElement=()=>({});c.document.body={appendChild:el=>printed=el.innerHTML};
+  c.mountPrintPages();assert.equal(printed,els.archiveSheet.innerHTML);
+  c.generateSinglePagePdfBlob=async snapshot=>({snapshot});
+  c.triggerBlobDownload=(blob,name)=>downloads.push({blob,name});
+  c.forEachReportPage=async(fn,snapshot)=>{await fn({toBlob:cb=>cb({snapshot})},0,1);return 1};
+  c.File=class{constructor([blob],name){this.blob=blob;this.name=name}};
+  c.navigator.canShare=()=>true;c.navigator.share=async data=>shared=data.files[0];
+  for(const kind of ['pdf','png','share']) await c.exportArchiveView(kind);
+  assert.equal(downloads.length,2);assert.ok(shared);
+  for(const {blob,name} of [...downloads,shared]){
+    assert.equal(blob.snapshot.projectName,'舊檔案');assert.match(name,/舊檔案/);
+  }
+  c.closeArchiveViewer();assert.equal(els.archiveViewer.open,false);assert.equal(els.archiveSheet.innerHTML,'');
+  assert.equal(c.currentMeeting,m);assert.equal(JSON.stringify(c.savedMeetings),initial);
+  assert.equal(c.localStorage.getItem('tbm_snapshot_v6'),null);
+});
+test('closing the archive suppresses late downloads and repeated taps create one export',async()=>{
+  const {c,els}=archiveViewerApp();let release,attempts=0,downloads=0;
+  c.openEnterpriseRecordInViewer('old');
+  c.generateSinglePagePdfBlob=async()=>{attempts++;await new Promise(r=>release=r);return {}};
+  c.triggerBlobDownload=()=>downloads++;
+  const first=c.exportArchiveView('pdf');await c.exportArchiveView('pdf');
+  assert.equal(attempts,1);c.closeArchiveViewer();c.openEnterpriseRecordInViewer('old');
+  release();await first;assert.equal(downloads,0);assert.equal(els.archiveNotice.textContent,'');
+});
+test('known photos and previously removed photos do not revive an intentionally deleted document',async()=>{
+  for(const removed of [true,false]){
+    const c=historyApp(),m=c.currentMeeting;
+    m.photos=[ink];const old=structuredClone(m);
+    if(removed){m.deletedPhotoIds=c.meetingPhotoIds(m);m.photos=[]}
+    c.upsertCurrentIntoSavedList();c.deleteSavedMeeting(m.docNo);await c.accept();
+    const snapshot=JSON.parse(c.localStorage.getItem('tbm_snapshot_v6'));
+    const reopened=historyApp();reopened.localStorage=c.localStorage;reopened.readIdbValue=async()=>snapshot;
+    await reopened.restoreAllLocalState();reopened.reconcileWorkspace({savedMeetings:[old]});
+    assert.equal(reopened.savedMeetings.length,0);
+  }
+});
+test('a newly attached copy of a known image has a new ID and survives stale deletion',async()=>{
+  const c=historyApp(),m=c.currentMeeting;m.photos=[ink];m.photoIds=['first'];c.upsertCurrentIntoSavedList();
+  const changed={...structuredClone(m),photoIds:['second'],deletedPhotoIds:['first']};
+  c.deleteSavedMeeting(m.docNo);await c.accept();
+  c.reconcileWorkspace({savedMeetings:[changed]});
+  assert.equal(c.savedMeetings[0].photoIds[0],'second');
+});
+test('a delayed archive export cannot replace or download the next live meeting',async()=>{
+  const {c,m}=archiveViewerApp();let release,download;
+  c.openEnterpriseRecordInViewer('old');
+  c.generateSinglePagePdfBlob=async data=>{await new Promise(r=>release=r);return data};
+  c.triggerBlobDownload=blob=>download=blob;
+  const pending=c.exportArchiveView('pdf');c.currentMeeting=c.createDefaultMeeting(false);const next=c.currentMeeting;
+  release();await pending;c.closeArchiveViewer();
+  assert.equal(download.projectName,'舊檔案');assert.equal(c.currentMeeting,next);
+  assert.equal(m.signatures.length,1);assert.equal(m.photos[0],ink);
+});

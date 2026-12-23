@@ -28,6 +28,7 @@ function fitA4PreviewToScreen() {
     wrapper.style.height = `${Math.ceil(totalUnscaledH * scale) + 16}px`;
   };
   scaleTarget('a4ReportScaleWrapper', 'a4ReportSheet');
+  if (byId('archiveViewer')?.open) scaleTarget('archiveScale', 'archiveSheet');
   if (window.isPcSplitMode) scaleTarget('pcSplitScaleWrapper', 'pcSplitPreviewMount');
 }
 
@@ -36,7 +37,9 @@ async function exportAndUploadPdfToDrive() {
     showToast('免費版不包含 Google 雲端硬碟歸檔，請升級專業版 Pro 或企業版。', 'warning');
     return;
   }
-  if (!meetingAudit(window.currentMeeting).ready) {
+  const audit = meetingAudit(window.currentMeeting);
+  if (audit.needsCheck) return showToast('同名簽名尚待核對，請先確認名冊與簽名紀錄。', 'warning');
+  if (!audit.ready) {
     showToast('尚缺資料，請先補齊。仍可下載 PDF 或列印，報表會標示目前狀態。', 'error');
     return;
   }
@@ -102,17 +105,7 @@ async function sharePdfWithSystemSheet() {
   try {
     const filename = buildExportFilename('pdf');
     const pdfBlob = await generateSinglePagePdfBlob();
-    const pdfFile = new File([pdfBlob], filename, { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [pdfFile] }) && typeof navigator.share === 'function') {
-      await navigator.share({
-        title: filename.replace(/\.pdf$/i, ''),
-        files: [pdfFile],
-      });
-      showToast('已開啟系統分享選單', 'success');
-      return;
-    }
-    triggerBlobDownload(pdfBlob, filename);
-    showToast('此裝置不支援直接分享檔案，已改為下載 A4 PDF。', 'info');
+    showToast(await shareOrDownloadPdf(pdfBlob, filename), 'info');
   } catch (e) {
     if (e?.name !== 'AbortError') showToast('分享失敗：' + (e.message || e), 'error');
   } finally {
@@ -120,3 +113,83 @@ async function sharePdfWithSystemSheet() {
   }
 }
 window.sharePdfWithSystemSheet = sharePdfWithSystemSheet;
+
+async function shareOrDownloadPdf(blob, filename) {
+  if (typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
+    const files = [new File([blob], filename, {type:'application/pdf'})];
+    if (navigator.canShare({files})) {
+      await navigator.share({title:filename.replace(/\.pdf$/i,''), files});
+      return '已開啟系統分享選單';
+    }
+  }
+  triggerBlobDownload(blob,filename);
+  return '此裝置不支援直接分享檔案，已改為下載 A4 PDF。';
+}
+
+// Archive snapshots never become the active meeting, including during export.
+let archiveView = null;
+function clearArchiveView() {
+  archiveView = null;
+  byId('archiveSheet').innerHTML = '';
+  byId('archiveName').textContent = '';
+  byId('archiveNotice').textContent = '';
+}
+
+function closeArchiveViewer() {
+  const dialog = byId('archiveViewer');
+  if (!dialog?.open) return;
+  dialog.close();
+  clearArchiveView();
+}
+window.closeArchiveViewer = closeArchiveViewer;
+
+function openArchiveViewer(snapshot) {
+  const dialog = byId('archiveViewer');
+  try {
+    const plan = buildA4PagesPlan(snapshot);
+    renderA4PagesIntoMount(byId('archiveSheet'),plan);
+    byId('archiveName').textContent = [snapshot.projectName, formatDisplayDocNo(snapshot.docNo)].filter(Boolean).join(' ｜ ');
+    byId('archiveNotice').textContent = '';
+    archiveView = {snapshot, busy:false};
+    dialog.onclose = () => { if (!dialog.open) clearArchiveView(); };
+    if (!dialog.open) dialog.showModal();
+    byId('archiveScroll').scrollTop = 0;
+    requestAnimationFrame(fitA4PreviewToScreen);
+  } catch {
+    closeArchiveViewer();
+    clearArchiveView();
+    showToast('無法顯示這份紀錄，請確認檔案內容。','error');
+  }
+}
+window.addEventListener('resize', () => {
+  if (archiveView) requestAnimationFrame(fitA4PreviewToScreen);
+});
+
+async function exportArchiveView(kind) {
+  const view = archiveView;
+  const active = () => archiveView === view && byId('archiveViewer').open;
+  if (!view || view.busy || !active()) return;
+  view.busy = true;
+  const notice = byId('archiveNotice');
+  notice.textContent = '正在準備檔案…';
+  try {
+    if (kind === 'png') {
+      await downloadReportPng(view.snapshot, active, msg => { if (active()) notice.textContent = msg; });
+      return;
+    }
+    const filename = buildExportFilename('pdf',view.snapshot);
+    const blob = await generateSinglePagePdfBlob(view.snapshot);
+    if (!active()) return;
+    if (kind === 'share') {
+      const result = await shareOrDownloadPdf(blob,filename);
+      if (active()) notice.textContent = result;
+    } else {
+      triggerBlobDownload(blob,filename);
+      notice.textContent = '已產生 PDF，請確認下載。';
+    }
+  } catch (err) {
+    if (active()) notice.textContent = err?.name === 'AbortError' ? '' : '匯出失敗，請重試。' + err.message;
+  } finally {
+    view.busy = false;
+  }
+}
