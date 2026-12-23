@@ -137,11 +137,15 @@ function applyBrandProfileToUi() {
     if (imageSource(bp.logoDataUrl)) {
       img.src = bp.logoDataUrl;
       img.classList.remove('hidden');
+      img.style.display = '';
       icon.classList.add('hidden');
+      icon.style.display = 'none';
     } else {
       img.src = '';
       img.classList.add('hidden');
+      img.style.display = 'none';
       icon.classList.remove('hidden');
+      icon.style.display = '';
     }
   };
   setLogoPair('headerBrandLogoImg', 'headerBrandDefaultIcon');
