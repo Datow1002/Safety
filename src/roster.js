@@ -69,11 +69,20 @@ function updateRosterContractorSuggestions() {
     .join('');
 }
 
+function rosterIdentityLabel(w) {
+  if (!window.workerRoster.some(r=>r!==w && workerKey(r)===workerKey(w))) return '';
+  return w.contractor?'・指定廠商':'・未指定廠商';
+}
+function isRosterWorkerSigned(w) {
+  const key=workerKey(w);
+  return window.currentMeeting.signatures.some(s=>s.workerId ? s.workerId===w.workerId && workerKey(s)===key :
+    workerKey(s)===key && window.workerRoster.filter(r=>workerKey(r)===key).length===1);
+}
 function renderRosterChips() {
   const container = document.getElementById('workerRosterChips');
   const searchWrap = document.getElementById('hostRosterSearchWrap');
   if (!container) return;
-  const signedNames = new Set(window.currentMeeting.signatures.map(workerKey));
+
   if (window.workerRoster.length === 0) {
     if (searchWrap) searchWrap.classList.add('hidden');
     container.innerHTML =
@@ -113,7 +122,7 @@ function renderRosterChips() {
       : '';
 
   const renderChip = ({ w, idx }) => {
-    const done = signedNames.has(workerKey(w));
+    const done = isRosterWorkerSigned(w);
     return `
             <div class="inline-flex items-center rounded-lg border text-xs overflow-hidden transition ${
               done
@@ -122,7 +131,7 @@ function renderRosterChips() {
             }">
                 <button type="button" onclick="selectWorkerForSigning(${idx}, false)" class="px-2.5 py-1.5 font-semibold flex items-center gap-1">
                     ${done ? '<i class="fa-solid fa-check text-emerald-600 text-[0.72rem]"></i>' : ''}
-                    <span>${escapeHtml(w.name)}</span>
+                    <span>${escapeHtml(w.name)}${rosterIdentityLabel(w)}</span>
                     <span class="text-[0.72rem] text-slate-400">(${escapeHtml(w.role || '人員')})</span>
                 </button>
                 <button type="button" onclick="openEditRosterWorker(${idx})" class="px-2 py-1.5 text-slate-400 hover:bg-amber-50 hover:text-amber-700 border-l border-slate-200/80" title="編輯此人員">
@@ -213,7 +222,7 @@ function renderFullscreenRosterStrip() {
   const strip = document.getElementById('fsRosterStrip');
   if (!strip) return;
   strip.hidden = !window.workerRoster.length;
-  const signedNames = new Set(window.currentMeeting.signatures.map(workerKey));
+
   const groups = getGroupedWorkerRoster();
   const showGroupTag = groups.size > 1;
   const ordered = [];
@@ -222,30 +231,135 @@ function renderFullscreenRosterStrip() {
     '<span class="text-[0.78rem] font-semibold text-slate-400 shrink-0 mr-1">點名：</span>' +
     ordered
       .map(({ w, idx, gName }) => {
-        const done = signedNames.has(workerKey(w));
+        const done = isRosterWorkerSigned(w);
         return `
                 <button type="button" onclick="selectWorkerForSigning(${idx}, true)" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
                   done
                     ? 'bg-emerald-900/50 border-emerald-500/50 text-emerald-300'
                     : 'bg-slate-800 hover:bg-amber-400 hover:text-slate-950 border-slate-700 text-white'
-                }">${done ? '✓ ' : ''}${escapeHtml(w.name)}${showGroupTag ? ` <span class="opacity-65 text-[0.68rem]">[${escapeHtml(gName.slice(0, 4))}]</span>` : ''}</button>
+                }">${done ? '✓ ' : ''}${escapeHtml(w.name)}${rosterIdentityLabel(w)}${showGroupTag ? ` <span class="opacity-65 text-[0.68rem]">[${escapeHtml(gName.slice(0, 4))}]</span>` : ''}</button>
             `;
       })
       .join('');
 }
 
-const DELETED_ROSTER_KEY = 'tbm_deleted_worker_keys_v1';
-function loadDeletedWorkerKeys() {
-  if (Array.isArray(window.deletedWorkerKeys)) return window.deletedWorkerKeys;
-  try {
-    const arr = JSON.parse(localStorage.getItem(DELETED_ROSTER_KEY) || '[]');
-    window.deletedWorkerKeys = Array.isArray(arr) ? arr : [];
-  } catch { window.deletedWorkerKeys = []; }
-  return window.deletedWorkerKeys;
+// A roster belongs to the workspace. A blank contractor stays blank across meetings.
+const rosterKey = w => JSON.stringify([String(w.name || '').trim(), String(w.contractor || '').trim()]);
+const rosterStorageKey = owner => 'tbm_roster_v2_' + encodeURIComponent(owner || 'local');
+let rosterOwner = null;
+let rosterRemoved = new Map();
+function rosterEntry(w) {
+  const name = String(w.name || '').trim(), contractor = String(w.contractor || '').trim();
+  return {name,contractor,role:String(w.role || '施工人員'),
+    workerId:w.workerId || 'legacy-' + sha256HexSync(rosterKey(w)),
+    changedAt:Number(w.changedAt) || 0, restoredAt:Number(w.restoredAt) || 0};
 }
-function saveDeletedWorkerKeys(keys) {
-  window.deletedWorkerKeys = [...new Set(keys)].slice(-500);
-  try { localStorage.setItem(DELETED_ROSTER_KEY, JSON.stringify(window.deletedWorkerKeys)); } catch {}
+function rosterSnapshot() {
+  return {rosterOwner, workerRoster:window.workerRoster.map(w=>({...w})), rosterRemoved:Object.fromEntries(rosterRemoved)};
+}
+function saveRosterState() {
+  if (rosterOwner === null) rosterOwner = getLocalWorkspaceOwnerEmail();
+  if (rosterOwner !== getLocalWorkspaceOwnerEmail()) return;
+  try { localStorage.setItem(rosterStorageKey(rosterOwner),JSON.stringify(rosterSnapshot())); } catch {}
+}
+function mergeRoster(data, persist = true) {
+  if (!data || data.meeting || data.docNo || (data.rosterOwner && data.rosterOwner!==rosterOwner)) return;
+  const editing = window.workerRoster[window.editingRosterIdx];
+  const incoming = new Map(Object.entries(data.rosterRemoved || {}));
+  for (const k of Array.isArray(data.deletedWorkerKeys) ? data.deletedWorkerKeys : []) {
+    if (typeof k !== 'string') continue;
+    if (!incoming.has(k)) incoming.set(k,1);
+    // v1 substituted the current meeting contractor for blank entries.
+    try {
+      const pair=JSON.parse(k);
+      if (data.fromLegacyStorage && Array.isArray(pair) && pair[0]) incoming.set('legacy:'+pair[0],1);
+    } catch {}
+  }
+  for (const [key,at] of incoming) {
+    if (Number.isSafeInteger(at) && at>0) rosterRemoved.set(key,Math.max(at,rosterRemoved.get(key)||0));
+  }
+  const byId = new Map(), byKey = new Map();
+  const candidates = [...window.workerRoster,...(Array.isArray(data.workerRoster)?data.workerRoster:[])];
+  for (const raw of candidates) {
+    if (typeof raw?.name !== 'string' || !raw.name.trim()) continue;
+    const w=rosterEntry(raw), key=rosterKey(w);
+    // Never revive a deleted identity through an offline rename.
+    if (rosterRemoved.has('id:'+w.workerId)) continue;
+    if (!w.contractor && !w.restoredAt && rosterRemoved.has('legacy:'+w.name)) continue;
+    const removed=rosterRemoved.get(key);
+    if (removed && removed>=w.restoredAt) continue;
+    const prior=byId.get(w.workerId);
+    if (!prior || prior.changedAt<w.changedAt) byId.set(w.workerId,w);
+  }
+  for (const w of byId.values()) {
+    const key=rosterKey(w), prior=byKey.get(key);
+    if (!prior || prior.changedAt<w.changedAt) byKey.set(key,w);
+  }
+  window.workerRoster=[...byKey.values()];
+  if (editing) {
+    const nextIndex=window.workerRoster.findIndex(w=>w.workerId===editing.workerId);
+    if (nextIndex<0 || window.workerRoster[nextIndex].changedAt!==editing.changedAt) {
+      cancelEditRosterWorker();
+      showToast('名冊已在別處變更，請重新選擇人員。','info');
+    } else window.editingRosterIdx=nextIndex;
+  }
+  if (persist) saveRosterState();
+}
+function initRoster(bundle) {
+  rosterOwner=getLocalWorkspaceOwnerEmail();
+  rosterRemoved=new Map();
+  if (bundle?.rosterOwner && bundle.rosterOwner!==rosterOwner) {
+    window.workerRoster=[];
+    bundle=null;
+  }
+  let saved,legacy;
+  try {
+    saved=JSON.parse(localStorage.getItem(rosterStorageKey(rosterOwner)) || 'null');
+    legacy=JSON.parse(localStorage.getItem('tbm_deleted_worker_keys_v1') || '[]');
+  } catch {}
+  // Read both sources before persisting the combined state, even on first migration.
+  mergeRoster({rosterRemoved:bundle?.rosterRemoved,fromLegacyStorage:true,deletedWorkerKeys:legacy},false);
+  if (saved) mergeRoster(saved,false);
+  saveRosterState();
+  try {
+    if (localStorage.getItem(rosterStorageKey(rosterOwner))) localStorage.removeItem('tbm_deleted_worker_keys_v1');
+  } catch {}
+}
+function moveRosterOwner(email) {
+  const owner=String(email||'').trim().toLowerCase();
+  if (rosterOwner===owner) return;
+  const initial=rosterOwner==='' ? rosterSnapshot() : null;
+  window.workerRoster=[];
+  initRoster();
+  if (initial) {
+    mergeRoster(initial);
+    try {localStorage.removeItem(rosterStorageKey(''));} catch {}
+  }
+}
+function resetRosterWorkspace() {
+  window.workerRoster=[];
+  rosterOwner=null;
+  rosterRemoved=new Map();
+  window.editingRosterIdx=-1;
+  localStorage.removeItem('tbm_deleted_worker_keys_v1');
+}
+function rememberRosterRemoval(w) {
+  const key=rosterKey(w);
+  rosterRemoved.set(key,Math.max(Date.now(),(w.changedAt||0)+1,(w.restoredAt||0)+1,(rosterRemoved.get(key)||0)+1));
+}
+function writeRosterPerson(person, prior=null) {
+  const key=rosterKey(person);
+  if (prior && rosterKey(prior)!==key) rememberRosterRemoval(prior);
+  const stamp=Math.max(Date.now(),(prior?.changedAt||0)+1,(rosterRemoved.get(key)||0)+1);
+  return rosterEntry({...person,workerId:prior?.workerId || crypto.randomUUID?.() || generateMeetingKey(),changedAt:stamp,restoredAt:stamp});
+}
+function autoRememberWorker(person) {
+  if (!byId('autoSaveWorkerToRoster')?.checked) return;
+  const key=rosterKey(person);
+  if (window.workerRoster.some(w=>rosterKey(w)===key || workerKey(w)===workerKey(person))) return;
+  if ((!person.contractor && rosterRemoved.has("legacy:"+person.name)) || rosterRemoved.has(key) || rosterRemoved.has(rosterKey({name:person.name}))) return;
+  window.workerRoster.push(rosterEntry({...person,workerId:crypto.randomUUID?.() || generateMeetingKey(),changedAt:Date.now()}));
+  saveRosterState();
 }
 
 function deleteWorkerFromRoster(idx) {
@@ -253,13 +367,14 @@ function deleteWorkerFromRoster(idx) {
   if (!w) return;
   if (window.editingRosterIdx === idx) cancelEditRosterWorker();
   else if (window.editingRosterIdx > idx) window.editingRosterIdx--;
-  const delKeys = loadDeletedWorkerKeys();
-  const dk = workerKey(w);
-  if (!delKeys.includes(dk)) saveDeletedWorkerKeys([...delKeys, dk]);
+  rememberRosterRemoval(w);
+  if (w.workerId) rosterRemoved.set("id:"+w.workerId,rosterRemoved.get(rosterKey(w)));
   window.workerRoster.splice(idx, 1);
+  saveRosterState();
+  renderFullscreenRosterStrip();
   renderRosterChips();
   renderRosterModalList();
-  persistAllStateImmediately(true);
+  persistAllStateImmediately(true,true);
   showToast(`已移除常用人員：${w.name}`, 'info');
 }
 
@@ -339,28 +454,27 @@ function addWorkerToRosterFromModal() {
   }
   if (
     window.workerRoster.some(
-      (worker, i) => i !== window.editingRosterIdx && workerKey(worker) === workerKey({ name, contractor })
+      (worker, i) => i !== window.editingRosterIdx && rosterKey(worker) === rosterKey({ name, contractor })
     )
   )
     return showToast('同一廠商已有此姓名。', 'error');
   if (window.editingRosterIdx >= 0 && window.workerRoster[window.editingRosterIdx]) {
-    window.workerRoster[window.editingRosterIdx] = { name, contractor, role };
+    window.workerRoster[window.editingRosterIdx] = writeRosterPerson({name,contractor,role},window.workerRoster[window.editingRosterIdx]);
+    saveRosterState();
     cancelEditRosterWorker();
     updateRosterContractorSuggestions();
     renderRosterChips();
     renderRosterModalList();
-    persistAllStateImmediately(true);
+    persistAllStateImmediately(true,true);
     showToast(`已更新人員資料：${name}`, 'success');
   } else {
-    const dk = workerKey({ name, contractor });
-    const delKeys = loadDeletedWorkerKeys();
-    if (delKeys.includes(dk)) saveDeletedWorkerKeys(delKeys.filter((k) => k !== dk));
-    window.workerRoster.push({ name, contractor, role });
+    window.workerRoster.push(writeRosterPerson({name,contractor,role}));
+    saveRosterState();
     document.getElementById('newRosterName').value = '';
     updateRosterContractorSuggestions();
     renderRosterChips();
     renderRosterModalList();
-    persistAllStateImmediately(true);
+    persistAllStateImmediately(true,true);
     showToast(`已新增 ${name} 至常用名冊`, 'success');
   }
 }
@@ -453,15 +567,17 @@ function renderSignedWorkersList() {
 function deleteSignatureRecord(idx) {
   const sig = window.currentMeeting.signatures[idx];
   if (!sig) return;
+  const docNo=window.currentMeeting.docNo;
+  const deletedId=signatureSyncId(sig);
   openConfirmDialog('刪除簽名紀錄', `確定要刪除「${sig.name}」的簽名嗎？（將同步從遠端後台移除）`, async () => {
-    const deletedId = sig.id || '';
-    const docNo = window.currentMeeting.docNo || '';
+    const pos=window.currentMeeting.signatures.findIndex(s=>signatureSyncId(s)===deletedId);
+    if (window.currentMeeting.docNo!==docNo || pos<0) return showToast('會議或簽名已更新，請重新選擇。','info');
     if (deletedId) {
       if (!Array.isArray(window.currentMeeting.deletedSignatureIds)) window.currentMeeting.deletedSignatureIds = [];
       if (!window.currentMeeting.deletedSignatureIds.includes(deletedId))
         window.currentMeeting.deletedSignatureIds.push(deletedId);
     }
-    window.currentMeeting.signatures.splice(idx, 1);
+    window.currentMeeting.signatures.splice(pos, 1);
     renderSignedWorkersList();
     renderRosterChips();
     if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
@@ -475,12 +591,12 @@ function deleteSignatureRecord(idx) {
   });
 }
 
-let editingSignedWorkerIdx = -1;
+let signedEditTarget=null;
 
 function openEditSignedWorkerModal(idx) {
   const sig = window.currentMeeting?.signatures?.[idx];
   if (!sig) return;
-  editingSignedWorkerIdx = idx;
+  signedEditTarget={doc:window.currentMeeting.docNo,id:signatureSyncId(sig),role:sig.role};
   updateRosterContractorSuggestions();
   document.getElementById('editSignedNameInput').value = sig.name || '';
   document.getElementById('editSignedContractorInput').value =
@@ -493,7 +609,7 @@ function openEditSignedWorkerModal(idx) {
 }
 
 function closeEditSignedWorkerModal() {
-  editingSignedWorkerIdx = -1;
+  signedEditTarget=null;
   const modal = document.getElementById('editSignedWorkerModal');
   if (modal) {
     modal.classList.add('hidden');
@@ -502,8 +618,9 @@ function closeEditSignedWorkerModal() {
 }
 
 function saveEditedSignedWorker() {
-  const sig = window.currentMeeting?.signatures?.[editingSignedWorkerIdx];
-  if (!sig) {
+  const sig=window.currentMeeting?.signatures?.find(s=>signatureSyncId(s)===signedEditTarget?.id);
+  if (!sig || signedEditTarget.doc!==window.currentMeeting.docNo || signedEditTarget.role!==sig.role) {
+    showToast('會議或簽名已更新，請重新選擇。','info');
     closeEditSignedWorkerModal();
     return;
   }

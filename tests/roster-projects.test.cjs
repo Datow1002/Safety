@@ -1,0 +1,579 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
+const noop=()=>{}, crypto=require('node:crypto').webcrypto;
+function part(file,a,b) {
+  const src=fs.readFileSync(path.join(__dirname,'../src/'+file+'.js'),'utf8');
+  const start=src.indexOf(a), end=src.indexOf(b,start+1);
+  assert.ok(start>=0&&end>start,a);
+  return src.slice(start,end);
+}
+function storage() {
+  const data=new Map();
+  return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+}
+const lin={name:'林',contractor:'甲',role:'施工人員'}, ink='data:image/png;base64,AAAA';
+function client(workers=[lin],localStorage=storage()) {
+  const fields={newRosterName:{value:'林'},newRosterContractor:{value:'甲'},newRosterRole:{value:'工頭'},autoSaveWorkerToRoster:{checked:true}};
+  const c={fields,crypto,TextEncoder,Blob,structuredClone,localStorage,sessionStorage:storage(),STORAGE_KEYS:{},
+    document:{getElementById:k=>fields[k],querySelectorAll:()=>[]},workerRoster:structuredClone(workers),
+    currentMeeting:{docNo:'doc',projectName:'工程',contractor:'甲',signatures:[]},editingRosterIdx:-1,
+    renderRosterChips:noop,renderFullscreenRosterStrip:noop,renderSignedWorkersList:noop,renderRosterModalList:noop,
+    persistAllStateImmediately:noop,syncFormFromCurrentMeeting:noop,showToast:m=>c.msg=m,cancelEditRosterWorker:noop,
+    updateRosterContractorSuggestions:noop,getLocalTimeString:()=>'',validMeeting:()=>true,upsertCurrentIntoSavedList:noop,
+    closeCloudProjectsModal:noop,switchTab:noop,getAllowGuestRosterPick:()=>true,googleAuthState:{user:{email:'a@demo.test'}},
+    guestPageParams:{revision:'1'},savedMeetings:[],isPersonalDriveConnected:()=>true,ensurePersonalDriveFolder:async()=>'folder',
+    buildSafeDriveAppProperties:obj=>obj,buildMultipartRelatedBody:(_,blob)=>({body:blob}),PROJECT_FILE_PREFIX:'P',
+    listPersonalDriveProjectFiles:noop,renderCloudProjectsModalList:noop,confirm:()=>true};
+  c.window=c;
+  vm.runInNewContext([
+    part('reports','function sha256HexSync','function computeMeetingIntegrityCode'),
+    part('meeting','const byId','function generateMeetingKey'),
+    part('drive','const LOCAL_OWNER_EMAIL_KEY','async function finalizeGoogleAccountSignIn'),
+    part('roster','const rosterKey =','function openEditRosterWorker'),
+    part('roster','function addWorkerToRosterFromModal','function renderRosterModalList'),
+    part('drive','function signatureSyncId','function renderDrivePdfFilesList'),
+    part('drive','const driveProjectSaves','function confirmDeleteCloudProject'),
+    part('signing','function commitWorkerSignature','function selectWorkerForSigning'),
+    part('relay','function briefingKey','function openGuestQrModal'),
+    part('relay','function acceptIncomingGuestSignature','function validBrief'),
+    part('guest','function getCurrentMeetingBriefObject','function buildGuestSigningUrl'),
+    part('guest','let guestRemoteRoster','let guestSignedNamesSet'),
+    part('guest','const GUEST_SIGNED_DOCS_KEY','async function submitGuestSignature')
+  ].join('\n'),c);
+  c.setLocalWorkspaceOwnerEmail('a@demo.test');c.initRoster();
+  return c;
+}
+test('old Drive files and database sync cannot repopulate removed people, signatures remain',async()=>{
+  const c=client();c.deleteWorkerFromRoster(0);
+  c.driveApiFetch=async()=>({json:async()=>({workerRoster:[lin],meeting:{docNo:'OLD',projectName:'P',signatures:[lin]}})});
+  await c.loadCloudProjectByFileId('old');
+  c.mergeCloudDatabaseIntoLocal({workerRoster:[lin]});
+  assert.equal(c.workerRoster.length,0); assert.equal(c.currentMeeting.signatures.length,1);
+  assert.equal(client([lin],c.localStorage).workerRoster.length,0);
+});
+test('deletion of unclassified worker is independent of active contractor',()=>{
+  const blank={...lin,contractor:''},c=client([blank]);
+  c.deleteWorkerFromRoster(0); c.currentMeeting.contractor='乙';
+  c.mergeCloudDatabaseIntoLocal({workerRoster:[blank]});
+  assert.equal(c.workerRoster.length,0);
+});
+test('auto-save respects removals for local and QR signing but still admits newcomers',()=>{
+  const c=client();c.deleteWorkerFromRoster(0);
+  c.commitWorkerSignature('林','甲','工頭',ink);
+  c.acceptIncomingGuestSignature({...lin,id:'gsig_123456',docNo:'doc',signatureDataUrl:ink},true);
+  assert.equal(c.workerRoster.length,0);assert.equal(c.currentMeeting.signatures.length,2);
+  c.commitWorkerSignature('林','乙','工頭',ink);assert.equal(c.workerRoster[0].contractor,'乙');
+});
+test('manual restoration supersedes stale cloud deletions; a newer deletion wins',()=>{
+  const a=client(), b=client();a.deleteWorkerFromRoster(0);const removed=a.rosterSnapshot();
+  b.mergeRoster(removed);assert.equal(b.workerRoster.length,0);
+  b.addWorkerToRosterFromModal(); b.mergeRoster(removed);
+  assert.equal(b.workerRoster.length,1);
+  a.mergeRoster(b.rosterSnapshot());assert.equal(a.workerRoster.length,1);
+  a.deleteWorkerFromRoster(0);b.mergeRoster(a.rosterSnapshot());assert.equal(b.workerRoster.length,0);
+});
+test('editing a worker preserves ID and rejects old names from earlier snapshots',()=>{
+  const c=client(), prior=c.rosterSnapshot();
+  c.editingRosterIdx=0;c.fields.newRosterName.value='林二';c.addWorkerToRosterFromModal();
+  c.mergeRoster(prior);c.mergeRoster({workerRoster:[lin]});
+  assert.equal(c.workerRoster.length,1);assert.equal(c.workerRoster[0].name,'林二');
+  assert.equal(c.workerRoster[0].workerId,prior.workerRoster[0].workerId);
+});
+test('account switch isolates deletion history, including when switching back',async()=>{
+  const c=client();c.deleteWorkerFromRoster(0);
+  await c.resetLocalWorkspaceForAccountSwitch();c.setLocalWorkspaceOwnerEmail('b@demo.test');c.moveRosterOwner('b@demo.test');
+  c.mergeRoster({workerRoster:[lin]});assert.equal(c.workerRoster.length,1);
+  await c.resetLocalWorkspaceForAccountSwitch();c.setLocalWorkspaceOwnerEmail('a@demo.test');c.moveRosterOwner('a@demo.test');
+  c.mergeRoster({workerRoster:[lin]});assert.equal(c.workerRoster.length,0);
+});
+test('QR identifies contractor and name together, including local duplicate checks by revision',()=>{
+  const other={...lin,contractor:'乙'},c=client([lin,other]);c.currentMeeting.signatures=[lin];
+  const b=c.getCurrentMeetingBriefObject(),keys=c.signedGuestKeys(b,b.roster);
+  assert.equal(keys.has(c.guestWorkerKey(lin)),true);
+  assert.equal(keys.has(c.guestWorkerKey(other)),false);
+  assert.equal(c.signedGuestKeys({signedNames:['林']},b.roster).size,0);
+  c.markGuestSignedDocLocally('d',c.guestWorkerKey(lin));
+  assert.ok(c.hasGuestSignedDocLocally('d',c.guestWorkerKey(lin)));
+  assert.equal(c.hasGuestSignedDocLocally('d',c.guestWorkerKey(other)),false);
+  c.guestPageParams.revision='2';assert.equal(c.hasGuestSignedDocLocally('d',c.guestWorkerKey(lin)),false);
+});
+test('Drive first save deduplicates concurrent taps and excludes the workspace roster',async()=>{
+  const c=client(),uploads=[];
+  c.driveApiFetch=async(url,opts)=>{if(!opts)return {headers:{get:()=>'"rev"'},json:async()=>url.endsWith('fields=version')?{version:'4'}:url.endsWith('alt=media')?uploads[0][1]:{files:[]}};
+    uploads.push([opts.method,JSON.parse(await opts.body.text())]);return {ok:true,json:async()=>({id:'file',version:'5'})}};
+  await Promise.all(Array.from({length:5},()=>c.saveCurrentProjectToDrive()));
+  assert.equal(uploads.length,1);assert.equal(uploads[0][0],'POST');
+  assert.equal('workerRoster' in uploads[0][1],false);assert.equal(c.currentMeeting.cloudProjectFileId,'file');
+  await c.saveCurrentProjectToDrive();assert.equal(uploads[1][0],'PATCH');
+});
+test('Drive retry after lost acknowledgement finds and updates existing file',async()=>{
+  const c=client(),ops=[];
+  c.driveApiFetch=async(url,opts)=>{
+    if(!opts)return {headers:{get:()=>'"rev"'},json:async()=>url.endsWith('fields=version')?{version:'1'}:url.endsWith('alt=media')?{meeting:structuredClone(c.currentMeeting)}:{files:ops.length?[{id:'x'}]:[]}};
+    ops.push(opts.method);if(ops.length===1)throw Error('network');
+    return {ok:true,json:async()=>({id:'x',version:'2'})};
+  };
+  await c.saveCurrentProjectToDrive();await c.saveCurrentProjectToDrive();
+  assert.deepEqual(ops,['POST','PATCH']);
+});
+function enterprise(failure) {
+  const input={value:'空調案'},button={textContent:'建立'},docs=new Map(),attempts=[];
+  let seq=0;
+  const ref=path=>({id:path.split('/').pop(),path,collection:k=>ref(path+'/'+k),
+    doc:(id='P'+ ++seq)=>ref(path+'/'+id),where:()=>({get:async()=>({docs:[...docs.keys()].filter(k=>/^projects\/[^/]+$/.test(k)).map(ref)})})});
+  const db={collection:ref,batch:()=>{const queue=[];return {set:(r,data)=>queue.push([r.path,data]),
+    commit:async()=>{attempts.push(queue);if(failure==='deny'&&attempts.length===1)throw Error('denied');
+      queue.forEach(([k,v])=>docs.set(k,v));if(failure==='lost'&&attempts.length===1)throw Error('network')}}}};
+  const c={crypto,TextEncoder,sessionStorage:storage(),getDb:()=>db,byId:k=>({entNewProjName:input,entCreateProject:button})[k],
+    nowStr:()=>'',showToast:noop,ent:{projects:[],user:{uid:'u',email:'a',name:'林'}},
+    refreshEnterpriseProjects:async()=>{c.ent.projects=[{id:c.ent.selectedProjectId}]}};
+  c.window=c;
+  vm.runInNewContext(part('reports','function sha256HexSync','function computeMeetingIntegrityCode')+
+    part('projects','const pendingProjectCreates','window.joinEnterpriseProjectByCode'),c);
+  return {c,attempts,docs,button};
+}
+test('enterprise creation submits three writes once for 20 taps',async()=>{
+  const {c,attempts,docs,button}=enterprise();
+  await Promise.all(Array.from({length:20},()=>c.createEnterpriseProjectPrompt()));
+  assert.equal(attempts.length,1);assert.equal(docs.size,3);assert.equal(button.disabled,false);
+});
+test('failed batch and lost acknowledgement are both retryable without duplicate projects',async()=>{
+  for(const mode of ['deny','lost']){
+    const {c,attempts,docs,button}=enterprise(mode);
+    await c.createEnterpriseProjectPrompt();assert.equal(docs.size,mode==='deny'?0:3);
+    assert.equal(button.disabled,false);await c.createEnterpriseProjectPrompt();
+    assert.equal(docs.size,3);assert.equal(c.ent.selectedProjectId,'P1');
+    assert.equal(attempts.length,mode==='deny'?2:1);
+  }
+});
+test('migration preserves legacy deletions beyond 500 entries across restart',()=>{
+  const local=storage(),key=JSON.stringify(['林','甲']);
+  local.setItem('tbm_deleted_worker_keys_v1',JSON.stringify([key]));
+  const c=client([lin],local);
+  assert.equal(c.workerRoster.length,0);
+  c.mergeRoster({deletedWorkerKeys:Array.from({length:510},(_,i)=>JSON.stringify([String(i),'乙']))});
+  const next=client([lin],local);
+  assert.equal(Object.keys(next.rosterSnapshot().rosterRemoved).filter(k=>k.startsWith('[')).length,511);
+  assert.equal(next.workerRoster.length,0);
+});
+test('fresh device accepts same account only and repeated sync is stable',()=>{
+  const c=client([]),snapshot=client().rosterSnapshot();
+  c.mergeRoster({...snapshot,rosterOwner:'other@demo.test'});
+  assert.equal(c.workerRoster.length,0);
+  c.mergeRoster(snapshot); c.mergeRoster(snapshot);
+  assert.equal(c.workerRoster.length,1);
+  assert.equal(c.workerRoster[0].workerId,snapshot.workerRoster[0].workerId);
+});
+test('legacy flat project keeps signatures but sheds embedded roster fields',async()=>{
+  const c=client([]);
+  c.driveApiFetch=async()=>({json:async()=>({workerRoster:[lin],rosterRemoved:{},docNo:'OLD',projectName:'P',signatures:[lin]})});
+  await c.loadCloudProjectByFileId('old');
+  assert.equal(c.currentMeeting.workerRoster,undefined);
+  assert.equal(c.currentMeeting.signatures.length,1);
+  assert.equal(c.workerRoster.length,0);
+});
+test('daily PDF template fills contractor and paginates 0, 1 and 4 photos',async()=>{
+  const c={window:null,byId:()=>null,addEventListener:noop,escapeHtml:String,showToast:noop,imageSource:x=>x||'',triggerBlobDownload:noop};
+  c.window=c;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);c.isEnterprisePlanActive=()=>true;
+  let stage,images,added;
+  c.document={body:{appendChild:noop},createElement:()=>stage={style:{},remove:noop,querySelectorAll:s=>s==='img'?[]:stage.innerHTML.match(/class="dl-pdf-page"/g)}};
+  c.html2canvas=async()=>({toDataURL:()=>''});
+  c.jspdf={jsPDF:class{addImage(){images++}addPage(){added++}output(){}}};
+  const date='2026-12-23';
+  Object.assign(c.enterpriseState,{user:{name:'甲'},selectedProjectId:'1',projects:[{id:'1',name:'A',contractors:['空調甲廠']} ]});
+  for(let k of [0,1,4]){
+   c.enterpriseState.dailyLogs=[{date,summary:{contractors:[],actualWorkers:0,totalHeadcount:0},photos:Array.from({length:k},(_,i)=>({dataUrl:'data:image/jpeg;base64,AAAA',caption:'TEST'+i}))}];images=0;added=0;
+   await c.downloadDailyLogA4Pdf(date);
+   assert.equal(images,k?2:1);
+   assert.equal(added,k?1:0);
+   assert.equal((stage.innerHTML.match(/TEST/g)||[]).length,k);
+   assert.match(stage.innerHTML,/主要承攬商<\/th>\s*<td[^>]*>空調甲廠<\/td>/);
+  }
+});
+
+function workspace(){
+  const c=client(),backups=new Map(),writes=[];
+  Object.assign(c,{clearTimeout:noop,setTimeout:fn=>{c.trigger=fn},cloudAutoSyncDebounce:0,
+    showSaveStatus:noop,storeBundle:async(data,key)=>{backups.set(key,structuredClone(data));return true},
+    readIdbValue:async key=>backups.get(key),updateKpiDashboardStrip:noop,renderQuickHistoryDropdown:noop,
+    renderProgress:noop,brandProfile:{name:'舊',updatedAt:1},DEFAULT_BRAND_PROFILE:{name:'default'},applyBrandProfileToUi:noop,
+    createDefaultMeeting:()=>({docNo:'blank',isDefaultUnmodified:true}),version:'5',backups,writes});
+  for(const k of ['signerNameInput','signerContractorInput','signerRoleInput']) c.fields[k]={value:''};
+  vm.runInNewContext([part('app','function meetingDedupeKey','function saveDraftUiState'),
+    part('meeting','function validMeeting','async function readIdbValue'),
+    part('meeting','let livePreviewTimer','function showSaveStatus'),
+    part('meeting','function persistAllStateImmediately','function computePdfArchiveRevision'),
+    part('relay','function briefingKey','function openGuestQrModal'),
+    part('drive','let cloudWriteQueue','async function listPersonalDrivePdfFiles')].join('\n'),c);
+  c.googleAuthState.dbFileId='db';
+  c.currentMeeting.updatedAt=1;c.upsertCurrentIntoSavedList();
+  c.remote={savedMeetings:[{...c.currentMeeting,updatedAt:2,signatures:[{...lin,id:'sig1',signatureDataUrl:ink}]},
+    {docNo:'other'}],brandProfile:{name:'新',updatedAt:2}};
+  c.driveApiFetch=async(url,opts)=>{
+    if (url.endsWith('fields=version')) return {json:async()=>({version:c.version})};
+    if (!opts) return {headers:{get:()=>'"rev5"'},json:async()=>structuredClone(c.remote)};
+    writes.push(opts);c.remote=JSON.parse(await opts.body.text());return {ok:true,json:async()=>({id:'db',version:String(Number(c.version)+1)})};
+  };
+  return c;
+}
+test('roster-only deletion keeps meeting timestamp, newer signatures, other remote meetings and branding',async()=>{
+  const c=workspace();c.deleteWorkerFromRoster(0);assert.equal(c.currentMeeting.updatedAt,1);
+  await c.trigger();assert.equal(c.writes.length,1,c.msg);
+  assert.equal(c.writes[0].headers['If-Match'],'"rev5"');
+  assert.equal(c.remote.savedMeetings.length,2);assert.equal(c.remote.savedMeetings[0].signatures[0].id,'sig1');
+  assert.equal(c.remote.brandProfile.name,'新');assert.equal(c.currentMeeting.signatures.length,1);
+});
+test('same briefing unions distinct signatures and honors explicit deletions on pull and push',async()=>{
+  const c=workspace();c.currentMeeting.signatures=[{...lin,id:'local'}];c.upsertCurrentIntoSavedList();
+  c.mergeCloudDatabaseIntoLocal(c.remote);assert.equal(c.currentMeeting.signatures.length,2);
+  c.currentMeeting.deletedSignatureIds=['sig1'];c.upsertCurrentIntoSavedList();
+  await c.syncDatabaseToCloud();assert.equal(c.writes.length,1,c.msg);
+  assert.deepEqual(c.remote.savedMeetings[0].signatures.map(s=>s.id),['local']);
+});
+test('conflicting signed briefings, wrong owner and malformed records block upload',async()=>{
+  for(const mode of ['brief','owner','bad','ink']){
+    const c=workspace();
+    if(mode==='brief'){c.currentMeeting.signatures=[{...lin,id:'before'}];c.upsertCurrentIntoSavedList();c.remote.savedMeetings[0].location='B';}
+    if(mode==='owner')c.remote.rosterOwner='other';
+    if(mode==='bad')c.remote.savedMeetings.push({});
+    if(mode==='ink'){c.currentMeeting.signatures=[{...lin,id:'sig1',signatureDataUrl:'different'}];c.upsertCurrentIntoSavedList();}
+    await c.syncDatabaseToCloud();assert.equal(c.writes.length,0);assert.match(c.msg,/同步失敗/);
+  }
+});
+test('version change or failed backup prevents stale upload',async()=>{
+  for (const ok of [true,false]){
+    const c=workspace();c.storeBundle=async()=>{c.version='6';return ok};
+    await c.syncDatabaseToCloud();assert.equal(c.writes.length,0);assert.match(c.msg,/同步失敗/);
+  }
+});
+test('intentional removal survives sync and explicit recovery survives the next write',async()=>{
+  const c=workspace();c.docRemovals=new Map([['remove1','other']]);
+  await c.syncDatabaseToCloud();assert.equal(c.remote.savedMeetings.length,1);
+  await c.restoreMissingMeetings();assert.equal(c.savedMeetings.length,2);
+  await c.syncDatabaseToCloud();assert.equal(c.remote.savedMeetings.length,2,c.msg);
+  assert.equal(c.remote.savedMeetings[0].signatures.length,1);
+});
+test('deletion follows original ID even if offline peer renamed it',()=>{
+  const a=client(),b=client();a.deleteWorkerFromRoster(0);b.editingRosterIdx=0;
+  b.fields.newRosterName.value='林二';b.addWorkerToRosterFromModal();a.mergeRoster(b.rosterSnapshot());
+  assert.equal(a.workerRoster.length,0);b.mergeRoster(a.rosterSnapshot());assert.equal(b.workerRoster.length,0);
+});
+test('legacy inherited contractor cannot reintroduce unassigned worker',()=>{
+  const local=storage();local.setItem('tbm_deleted_worker_keys_v1',JSON.stringify([JSON.stringify(['林','甲'])]));
+  const c=client([],local);c.mergeRoster({workerRoster:[{...lin,contractor:''},{...lin,contractor:'乙'}]});
+  assert.equal(c.workerRoster.length,1);assert.equal(c.workerRoster[0].contractor,'乙');
+});
+test('ambiguous QR roster requires explicit selection and tracks only selected worker',()=>{
+  const c=client([lin,{...lin,contractor:''}]);
+  c.currentMeeting.signatures=[{...lin,workerId:c.workerRoster[1].workerId}];
+  c.brief=c.getCurrentMeetingBriefObject();const [x,y]=c.brief.roster;
+  vm.runInNewContext('guestRemoteRoster=brief.roster',c);
+  assert.equal(c.guestSigningIdentity('林','甲'),undefined);
+  vm.runInNewContext('selectedGuestWorkerId=brief.roster[1].workerId',c);
+  assert.equal(c.guestSigningIdentity('林','甲').workerId,y.workerId);
+  assert.notEqual(c.guestWorkerKey(x),c.guestWorkerKey(y));
+  assert.deepEqual([...c.brief.signedWorkerKeys],[c.guestWorkerKey(y)]);
+});
+test('existing enterprise name requires explicit confirmation',async()=>{
+  const {c,attempts}=enterprise();c.ent.projects=[{name:'空調案'}];c.confirm=()=>false;
+  await c.createEnterpriseProjectPrompt();assert.equal(attempts.length,0);
+  c.confirm=()=>true;await c.createEnterpriseProjectPrompt();assert.equal(attempts.length,1);
+});
+test('legacy signature without ID stays deleted after repeated sync',async()=>{
+  const c=workspace(),sig=c.remote.savedMeetings[0].signatures[0];delete sig.id;
+  c.currentMeeting.deletedSignatureIds=[c.signatureSyncId(sig)];c.upsertCurrentIntoSavedList();
+  await c.syncDatabaseToCloud();assert.equal(c.writes.length,1,c.msg);assert.equal(c.remote.savedMeetings[0].signatures.length,0);
+});
+test('onsite and incoming QR signatures retain distinct IDs under same effective contractor',()=>{
+  const c=client([lin,{...lin,contractor:''}]);
+  vm.runInNewContext(part('roster','function rosterIdentityLabel','function renderRosterChips'),c);
+  const [a,b]=c.workerRoster;c.selectedSignerId=b.workerId;
+  c.commitWorkerSignature('林','甲','工頭',ink);
+  assert.equal(c.isRosterWorkerSigned(a),false);assert.equal(c.isRosterWorkerSigned(b),true);
+  c.acceptIncomingGuestSignature({...a,id:'gsig_test',signatureDataUrl:ink,docNo:'doc'},true);
+  assert.equal(c.isRosterWorkerSigned(a),true);
+});
+test('signature confirmation follows ID after reorder and refuses a changed meeting',async()=>{
+  const c=workspace();c.openConfirmDialog=(_,__,fn)=>{c.accept=fn};
+  vm.runInNewContext(part('roster','function deleteSignatureRecord','let signedEditTarget'),c);
+  const sigs=c.currentMeeting.signatures=[{name:'A',id:'s1'},{name:'B',id:'s2'}];
+  c.deleteSignatureRecord(0);sigs.reverse();await c.accept();
+  assert.deepEqual(sigs.map(s=>s.id),['s2']);
+  c.deleteSignatureRecord(0);c.currentMeeting.docNo='other';await c.accept();
+  assert.equal(sigs.length,1);
+});
+test('opening an old single Drive project never drops newer local ink',async()=>{
+  const c=workspace();c.currentMeeting.signatures=[{id:'onsite',...lin,signatureDataUrl:ink}];
+  c.currentMeeting.updatedAt=10;c.upsertCurrentIntoSavedList();
+  await c.loadCloudProjectByFileId('x');
+  // Workspace files cannot be opened as a project.
+  assert.equal(c.currentMeeting.signatures.length,1);
+  c.driveApiFetch=async()=>({json:async()=>({meeting:c.remote.savedMeetings[0]})});
+  await c.loadCloudProjectByFileId('x');
+  assert.deepEqual([...c.currentMeeting.signatures.map(s=>s.id)].sort(),['onsite','sig1']);
+});
+test('a stale meeting deletion cannot silently erase new signatures',async()=>{
+  const c=workspace();
+  vm.runInNewContext(part('app','function deleteSavedMeeting','window.cabinetViewState'),c);
+  Object.assign(c,{formatDisplayDocNo:String,generateMeetingKey:()=> 'remove',openConfirmDialog:(a,b,fn)=>fn(),renderSavedRecordsList:noop});
+  c.deleteSavedMeeting('doc');await c.trigger();
+  assert.equal(c.remote.savedMeetings.find(m=>m.docNo==='doc')?.signatures[0].id,'sig1');
+});
+test('standalone save refuses newer cloud content and preserves remote ink on compatible updates',async()=>{
+  const c=workspace();c.currentMeeting.cloudProjectFileId='file';
+  const fetch=c.driveApiFetch;c.driveApiFetch=async(url,opts)=>{
+    if(url.endsWith('?alt=media'))return {headers:{get:()=>'"v5"'},json:async()=>({meeting:c.remote.savedMeetings[0]})};
+    if(!opts)return fetch(url,opts);
+    c.writes.push(opts);return {ok:true,json:async()=>({id:'file',version:'6'})};
+  };
+  await c.saveCurrentProjectToDrive();assert.equal(c.writes.length,0);
+  assert.match(c.msg,/雲端專案較新/);
+  c.currentMeeting.updatedAt=3;
+  await c.saveCurrentProjectToDrive();assert.equal(c.writes.length,1,c.msg);
+  assert.equal(JSON.parse(await c.writes[0].body.text()).meeting.signatures[0].id,'sig1');
+  assert.equal(c.writes[0].headers['If-Match'],'"v5"');
+});
+test('local storage failure during load keeps the previous meeting available',async()=>{
+  const c=workspace(),before=c.currentMeeting;c.persistAllStateImmediately=async()=>false;
+  c.driveApiFetch=async()=>({json:async()=>({meeting:{docNo:'other',projectName:'new'}})});
+  await c.loadCloudProjectByFileId('x');
+  assert.equal(c.currentMeeting.docNo,before.docNo);
+  assert.doesNotMatch(c.msg,/已載入專案/);
+});
+test('switching accounts clears branding, lists and pending actions',async()=>{
+  const c=workspace();c.STORAGE_KEYS.BRAND='brand';c.localStorage.setItem('brand','old');
+  c.cloudDrivePdfFiles=['old'];c.cloudDriveProjectFiles=['old'];c._pendingCloudAction='uploadPdf';
+  await c.resetLocalWorkspaceForAccountSwitch();
+  assert.equal(c.localStorage.getItem('brand'),null);assert.equal(c.brandProfile.name,'default');
+  assert.equal(c.cloudDrivePdfFiles.length+c.cloudDriveProjectFiles.length,0);
+  assert.equal(c._pendingCloudAction,null);
+});
+test('a stale tab cannot persist its old workspace after another tab switched owner',async()=>{
+  const c=workspace();c.setLocalWorkspaceOwnerEmail('b@demo.test');
+  assert.equal(await c.persistAllStateImmediately(true),false);
+  assert.equal(c.localStorage.getItem('tbm_snapshot_v6'),null);
+});
+test('delayed folder lookup cannot assign a folder to the next account',async()=>{
+  const c=workspace();Object.assign(c,{PERSONAL_DRIVE_FOLDER_NAME:'tbm',saveGoogleAuthPersistence:noop,updateGoogleAccountUi:noop});
+  vm.runInNewContext(part('drive','async function ensurePersonalDriveFolder','function buildSafeDriveAppProperties'),c);
+  c.driveApiFetch=async()=>({json:async()=>{c.googleAuthState.user={email:'b@demo.test'};return {files:[{id:'old'}]}}});
+  await assert.rejects(c.ensurePersonalDriveFolder());assert.ok(!c.googleAuthState.folderId);
+});
+test('two intervening versions without a strong ETag never report success',async()=>{
+  const c=workspace(),f=c.driveApiFetch;
+  c.driveApiFetch=async(url,opts)=>{
+    if(opts)return {ok:true,json:async()=>({id:'db',version:'7'})};
+    if(url.endsWith('fields=etag,version'))return {json:async()=>({version:'5',etag:'"rev5"'})};
+    const res=await f(url);return {...res,headers:{get:()=>null}};
+  };
+  await c.syncDatabaseToCloud(false);assert.match(c.msg,/競爭|並行|同時|版本衝突/);
+});
+function compiledApp(){
+  const c={window:null,console,document:{addEventListener:noop,querySelector:()=>null,getElementById:()=>null,querySelectorAll:()=>[]},
+    location:{search:'',hostname:'test'},localStorage:storage(),sessionStorage:storage(),URLSearchParams,TextEncoder,TextDecoder,crypto,structuredClone,
+    navigator:{userAgent:''},clearTimeout:noop,setTimeout:noop,addEventListener:noop,AbortSignal,clearInterval:noop};
+  c.window=c;
+  const page=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+  const app=[...page.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].find(s=>s[1].includes('function persistAllStateImmediately'));
+  vm.runInNewContext(app[1],c);
+  Object.assign(c,{renderRosterChips:noop,renderFullscreenRosterStrip:noop,renderRosterModalList:noop,renderSignedWorkersList:noop,
+    showToast:m=>c.msg=m,showSaveStatus:noop,storeBundle:async()=>true,renderProgress:noop,renderQuickHistoryDropdown:noop,
+    renderQrModalSignedChips:noop,updateKpiDashboardStrip:noop,currentMeeting:{docNo:'compiled',updatedAt:10,signatures:[]},
+    workerRoster:[lin],isPersonalDriveConnected:()=>false});
+  c.document.getElementById=()=>({value:'',classList:{add:noop,remove:noop}});
+  c.initRoster();c.upsertCurrentIntoSavedList();return c;
+}
+test('built application keeps meeting revision unchanged on roster edits',()=>{
+  const c=compiledApp();c.deleteWorkerFromRoster(0);
+  assert.equal(c.currentMeeting.updatedAt,10);
+  assert.equal(JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).workerRoster.length,0);
+});
+test('assembled page does not discard a published collection key on late edits',async()=>{
+  const c=compiledApp(),m=c.currentMeeting;
+  Object.assign(m,{projectName:'工程',relayRevision:'r1',relayKey:'k',relayPublished:true});
+  m.relayBasis=c.briefingKey(m);c.upsertCurrentIntoSavedList();c.syncFormFromCurrentMeeting=noop;
+  m.projectName='新案';await c.persistAllStateImmediately(true);
+  assert.equal(c.currentMeeting.relayKey,'k');assert.equal(c.currentMeeting.projectName,'工程');
+});
+test('assembled page rejects same QR ID with different ink',()=>{
+  const c=compiledApp(),sig={...lin,id:'gsig_one',docNo:'compiled',signatureDataUrl:ink};
+  assert.equal(c.acceptIncomingGuestSignature(sig,true),'added');
+  assert.equal(c.acceptIncomingGuestSignature(sig,true),'duplicate');
+  assert.equal(c.acceptIncomingGuestSignature({...sig,signatureDataUrl:ink+'A'},true),false);
+});
+test('assembled page clears stale selection when handing phone to next guest',()=>{
+  const c=compiledApp();Object.assign(c,{hideOfflineCode:noop,clearGuestCanvas:noop,renderGuestRosterPicker:noop,renderGuestSelfProfiles:noop,requestAnimationFrame:noop});
+  vm.runInNewContext("selectedGuestWorkerId='a';guestRemoteRoster=[{name:'林',contractor:'甲',workerId:'a'},{name:'林',contractor:'甲',workerId:'b'}]",c);
+  c.resetGuestForNextWorker();assert.equal(c.guestSigningIdentity('林','甲'),undefined);
+});
+test('two devices converge over 100 offline edits, repeated pulls, removals and delayed snapshots',()=>{
+  const a=workspace(),b=workspace(),expected=new Set(),stale=[];
+  for(let i=1;i<=100;i++){
+    const c=i%2?a:b;
+    c.currentMeeting.signatures.push({id:'s'+i,...lin,signatureDataUrl:ink});
+    expected.add('s'+i);
+    if (i%7===0) {
+      const id=c.currentMeeting.signatures[0].id;
+      (c.currentMeeting.deletedSignatureIds ||= []).push(id);
+      c.currentMeeting.signatures=c.currentMeeting.signatures.filter(s=>s.id!==id);
+      expected.delete(id);
+    }
+    c.currentMeeting.updatedAt=i+1;c.upsertCurrentIntoSavedList();
+    const snapshot=x=>({savedMeetings:structuredClone(x.savedMeetings),...x.rosterSnapshot()});
+    if (i%3===0) stale.push(snapshot(c));
+    if (i%4===0) {
+      a.mergeCloudDatabaseIntoLocal(snapshot(b));
+      b.mergeCloudDatabaseIntoLocal(snapshot(a));
+      if (stale.length) a.mergeCloudDatabaseIntoLocal(stale.shift());
+      for(const x of [a,b])assert.deepEqual([...x.currentMeeting.signatures.map(s=>s.id)].sort(),[...expected].sort());
+    }
+  }
+});
+test('built page never uploads a project to an account that changed during folder lookup',async()=>{
+  const c=compiledApp();c.googleAuthState.user={email:'a'};c.isPersonalDriveConnected=()=>true;
+  c.ensurePersonalDriveFolder=async()=>{c.googleAuthState.user={email:'b'};return 'folder'};
+  let attempts=0;c.driveApiFetch=async()=>{attempts++;throw Error('unexpected upload')};
+  await c.saveCurrentProjectToDrive();assert.equal(attempts,0);
+});
+test('assembled expiry cleanup skips a newer QR revision without any delete',async()=>{
+  const c=compiledApp();Object.assign(c.currentMeeting,{relayExpiresAt:1,relayRevision:'old',relayKey:'key'});
+  c.upsertCurrentIntoSavedList();const events=[];
+  Object.assign(c,{relayEndpoint:()=>'mock',detectRemoteRelayType:()=>'firebase',fetch:async(url,opts)=>{
+    events.push(opts.method||'GET');return {ok:true,headers:{get:()=>'"v"'},json:async()=>({revision:'new'})};
+  }});
+  await c.cleanupExpiredRemoteRelays();assert.deepEqual(events,['GET']);assert.equal(c.currentMeeting.relayKey,'key');
+});
+test('assembled QR publishing requires matching remote revision and conditional write',async()=>{
+  const c=compiledApp();Object.assign(c.currentMeeting,{relayRevision:'local',relayKey:'k'});
+  let revision='other';const writes=[];
+  Object.assign(c,{normalizeRemoteRelayUrl:x=>x,detectRemoteRelayType:()=>'firebase',isWebCryptoAvailable:()=>true,
+    getCurrentMeetingBriefObject:()=>({docNo:'compiled',revision:'local'}),e2eeEncryptJson:async()=>({ct:'data',iv:'iv'}),
+    fetch:async(url,opts)=>{if(opts.method==='PUT')writes.push(opts.headers['If-Match']);
+      return {ok:true,headers:{get:()=>'"remote"'},json:async()=>({revision})}}});
+  assert.equal(await c.pushMeetingBriefToRemote('mock'),false);assert.equal(writes.length,0);
+  revision='local';assert.equal(await c.pushMeetingBriefToRemote('mock'),true);assert.deepEqual(writes,['"remote"']);
+});
+test('built page preserves the second meeting and new signature after roster-only deletion',async()=>{
+  const c=compiledApp();c.setLocalWorkspaceOwnerEmail('a@demo.test');c.moveRosterOwner('a@demo.test');
+  c.googleAuthState={user:{email:'a@demo.test'},dbFileId:'db'};
+  const remote={savedMeetings:[{...c.currentMeeting,updatedAt:11,signatures:[{...lin,id:'incoming',signatureDataUrl:ink}]},{docNo:'other'}]};
+  let payload;
+  Object.assign(c,{Blob,isPersonalDriveConnected:()=>true,ensurePersonalDriveFolder:async()=>'folder',syncFormFromCurrentMeeting:noop,
+    setTimeout:fn=>{c.trigger=fn},driveApiFetch:async(url,opts)=>{
+      if(opts){payload=JSON.parse(await opts.body.text());return {json:async()=>({id:'db',version:'7'})};}
+      return {headers:{get:()=>'"rev"'},json:async()=>url.endsWith('fields=version')?{version:'6'}:remote};
+    }});
+  c.document.getElementById=()=>({value:'',classList:{contains:()=>false}});
+  c.deleteWorkerFromRoster(0);assert.equal(await c.trigger(),true,c.msg);
+  assert.equal(payload.savedMeetings.length,2);assert.equal(payload.savedMeetings[0].signatures[0].id,'incoming');
+  assert.equal(payload.workerRoster.length,0);
+});
+test('built page never shows full PDF archive success if database sync failed',async()=>{
+  const c=compiledApp();Object.assign(c,{isFreePlanActive:()=>false,meetingAudit:()=>({ready:true}),isPersonalDriveConnected:()=>true,
+    computePdfArchiveRevision:()=>1,buildExportFilename:()=> 'a.pdf',generateSinglePagePdfBlob:async()=>({}),
+    uploadPdfToPersonalDriveOAuth:async()=>true,syncDatabaseToCloud:async()=>false,listPersonalDrivePdfFiles:noop});
+  await c.exportAndUploadPdfToDrive();assert.match(c.msg,/PDF 已上傳，會議資料同步未確認/);
+});
+
+function guestPhone(target='分包乙',last='舊廠丙') {
+  const c=compiledApp(),fields={};
+  const el=id=>fields[id]||=( {value:'',classList:{add:noop,remove:noop}} );
+  c.document.getElementById=el;
+  Object.assign(c,{requestAnimationFrame:noop,clearGuestCanvas:noop,renderGuestRosterPicker:noop,renderGuestSelfProfiles:noop,
+    loadGuestSelfProfiles:()=>last?[{name:'甲員',contractor:last,role:'工頭'}]:[]});
+  vm.runInNewContext("guestPageParams={contractor:'主承甲'}",c);
+  c.applyGuestMeetingBrief({contractor:'主承甲',targetContractor:target});
+  return {c,fields};
+}
+test('targeted QR stays on target for next signer and ignores a mismatched remembered profile',()=>{
+  for(const last of ['舊廠丙','分包乙','']){
+    const {c,fields}=guestPhone('分包乙',last);
+    assert.equal(fields.guestDefaultContractor.textContent,'分包乙');
+    assert.equal(fields.guestInputContractor.value,'分包乙');
+    assert.equal(fields.guestInputName?.value||'',last==='分包乙'?'甲員':'');
+    c.resetGuestForNextWorker();assert.equal(fields.guestInputContractor.value,'分包乙');
+    assert.equal(fields.guestInputName.value,'');
+  }
+});
+test('explicit profile mismatch requires confirmation, unrestricted QR retains personal defaults',()=>{
+  const {c,fields}=guestPhone();c.confirm=()=>false;
+  c.applyGuestWorkerSelection('舊員','舊廠丙','工頭','local');
+  assert.equal(fields.guestInputName.value,'');
+  c.confirm=()=>true;c.applyGuestWorkerSelection('舊員','舊廠丙','工頭','local');
+  assert.equal(fields.guestInputContractor.value,'分包乙');assert.equal(fields.guestInputName.value,'舊員');
+  const open=guestPhone('','舊廠丙');assert.equal(open.fields.guestInputContractor.value,'舊廠丙');
+  open.c.resetGuestForNextWorker();assert.equal(open.fields.guestInputContractor.value,'主承甲');
+});
+test('all report page types mark incomplete copies, completed and blank forms are distinct',()=>{
+  const c=compiledApp();c.currentMeeting=c.createDefaultMeeting(true);
+  const pages=()=>[c.buildA4Page1Html([],0,3),c.buildA4ContinuationPageHtml([],0,2,3,0),
+    c.buildA4HazardContinuationPageHtml([],0,[],0,0,0,3,3)];
+  for (const page of pages()) assert.match(page,/draft-mark.*草稿/);
+  c.meetingAudit=()=>({ready:true});
+  for (const page of pages()) assert.doesNotMatch(page,/草稿/);
+  c.currentMeeting.isBlankSheet=true;
+  for (const page of pages()) assert.match(page,/空白簽名表/);
+});
+test('missing, weak or stale validator prevents workspace and project writes',async()=>{
+  for (const meta of [{version:'5'},{version:'5',etag:'W/"old"'},{version:'6',etag:'"new"'}]) {
+    const c=workspace();c.currentMeeting.cloudProjectFileId='file';let requests=0;
+    c.driveApiFetch=async(url,opts)=>{
+      if (opts){requests++;throw Error('unsafe write')}
+      return {headers:{get:()=>null},json:async()=>url.endsWith('fields=version')?{version:'5'}:
+        url.endsWith('fields=etag,version')?meta:url.includes('/file?')?{meeting:c.currentMeeting}:c.remote};
+    };
+    assert.equal(await c.syncDatabaseToCloud(),false);
+    await c.saveCurrentProjectToDrive();assert.equal(requests,0);assert.match(c.msg,/版本衝突/);
+  }
+});
+test('fallback validator binds both writes to the checked file version with no unconditional retry',async()=>{
+  for (const project of [true,false]){
+    const c=workspace();c.currentMeeting.cloudProjectFileId='file';const writes=[];
+    c.driveApiFetch=async(url,opts)=>{
+      if (opts){writes.push([url,opts]);throw Error('412')}
+      return {headers:{get:()=>null},json:async()=>url.endsWith('fields=version')?{version:'5'}:
+        url.endsWith('fields=etag,version')?{version:'5',etag:'"v5"'}:project?{meeting:c.currentMeeting}:c.remote};
+    };
+    if(project) await c.saveCurrentProjectToDrive();else await c.syncDatabaseToCloud();
+    assert.equal(writes.length,1);assert.match(writes[0][0],/upload\/drive\/v2\/files/);
+    assert.equal(writes[0][1].method,'PUT');assert.equal(writes[0][1].headers['If-Match'],'"v5"');
+    assert.match(c.msg,/412/);
+  }
+});
+test('two simultaneous workspace writers without media ETag converge on retry after a conditional rejection',async()=>{
+  const a=workspace(),b=workspace();
+  let db={savedMeetings:[]},version=1,attempts=0,release;
+  const both=new Promise(resolve=>release=resolve);
+  for(const [device,id] of [[a,'A'],[b,'B']]){
+    device.currentMeeting.signatures=[{...lin,id,signatureDataUrl:ink}];
+    device.upsertCurrentIntoSavedList();
+    device.driveApiFetch=async(url,opts)=>{
+      if(!opts){
+        const snapshot=structuredClone(db),v=String(version);
+        return {json:async()=>url.endsWith('alt=media')?snapshot:{version:v,etag:'"'+v+'"'}};
+      }
+      const body=JSON.parse(await opts.body.text());
+      if(++attempts===2)release();
+      await both;
+      if(opts.headers['If-Match']!=='"'+version+'"')throw Error('412');
+      db=body;const next=String(++version);return {ok:true,json:async()=>({id:'db',version:next})};
+    };
+  }
+  const result=await Promise.all([a.syncDatabaseToCloud(),b.syncDatabaseToCloud()]);
+  assert.equal(result.filter(Boolean).length,1);assert.equal(attempts,2);
+  const retry=result[0]?b:a;assert.equal(await retry.syncDatabaseToCloud(),true);
+  assert.deepEqual(db.savedMeetings[0].signatures.map(s=>s.id).sort(),['A','B']);
+});
+test('target changed by host rejects a signature prepared against the previous QR',async()=>{
+  const {c,fields}=guestPhone('乙','');
+  let uploaded=false;
+  Object.assign(c,{cropSignatureCanvasToDataUrl:()=>ink,validBrief:()=>true,briefingKey:()=> 'same',
+    fetchMeetingBriefFromRemote:async()=>({targetContractor:'丙'}),uploadGuestSigToRemote:async()=>{uploaded=true;return {ok:true}},
+    hideOfflineCode:noop,getLocalTimeString:()=> '08:30'});
+  vm.runInNewContext("guestPageParams.content='same';guestPageParams.docNo='d';guestHasInk=true;guestSigCanvas={};",c);
+  c.document.getElementById('guestRead').checked=true;
+  c.document.getElementById('guestInputName').value='林';
+  await c.submitGuestSignature();assert.equal(uploaded,false);assert.match(c.msg,/會議已更新/);
+});

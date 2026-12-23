@@ -110,6 +110,8 @@ function getCurrentMeetingBriefObject() {
     ? (window.workerRoster || [])
         .slice(0, 500)
         .map((w) => ({
+          workerId:w.workerId || '',
+          unassigned:!w.contractor,
           name: String(w?.name || '').trim(),
           contractor: String(w?.contractor || '').trim() || String(m.contractor || '').trim() || '未分類廠商',
           role: String(w?.role || '施工人員').trim(),
@@ -117,10 +119,13 @@ function getCurrentMeetingBriefObject() {
         .filter((w) => w.name && (!allowedContractors || allowedContractors.has(w.contractor)))
         .slice(0, rosterLimit)
     : [];
-  const allowedNames = new Set(roster.map((w) => w.name));
-  const signedNames = allowRoster
-    ? Array.from(new Set((m.signatures || []).map((s) => String(s?.name || '').trim()).filter((n) => n && (!allowedContractors || allowedNames.has(n)))))
-    : [];
+  for (const w of roster) w.ambiguous=roster.some(r=>r!==w && r.name===w.name && r.contractor===w.contractor);
+  const signed=roster.filter(w=>(m.signatures||[]).some(s=>
+    s.name===w.name && (s.contractor||m.contractor||'未分類廠商')===w.contractor &&
+    (s.workerId ? s.workerId===w.workerId : !w.ambiguous)));
+  const signedWorkerKeys=[...new Set(signed.map(guestWorkerKey))];
+  // Older clients can only represent unambiguous names.
+  const signedNames = [...new Set(signed.filter(s=>roster.filter(w=>w.name===s.name).length===1).map(s=>s.name))];
   return {
     revision: m.relayRevision || '',
     docNo: m.docNo || '',
@@ -142,7 +147,7 @@ function getCurrentMeetingBriefObject() {
     ppe: m.ppe || [],
     notes: m.notes || '',
     roster,
-    signedNames,
+    signedNames, signedWorkerKeys,
   };
 }
 
@@ -320,6 +325,21 @@ function isGuestModeUrl() {
 
 const GUEST_SELF_PROFILES_KEY = 'tbm_guest_self_profiles_v1';
 let guestRemoteRoster = [];
+let selectedGuestWorkerId='';
+function guestSigningIdentity(name,contractor) {
+  const matches=guestRemoteRoster.filter(w=>w.name===name && w.contractor===contractor);
+  if (matches.length<2) return matches[0] || {name,contractor};
+  return matches.find(w=>w.workerId && w.workerId===selectedGuestWorkerId);
+}
+function guestWorkerKey(w) {
+  if (w.ambiguous && w.workerId) return JSON.stringify(['id',w.workerId]);
+  return JSON.stringify([String(w.name || '').trim(), String(w.contractor || '').trim()]);
+}
+function signedGuestKeys(brief, roster) {
+  if (Array.isArray(brief.signedWorkerKeys)) return new Set(brief.signedWorkerKeys);
+  const names = new Set(Array.isArray(brief.signedNames) ? brief.signedNames : []);
+  return new Set(roster.filter(w=>names.has(w.name) && roster.filter(r=>r.name===w.name).length===1).map(guestWorkerKey));
+}
 let guestSignedNamesSet = new Set();
 let guestActiveContractorFilter = '__ALL__';
 
@@ -354,7 +374,13 @@ function removeGuestSelfProfile(idx) {
   renderGuestSelfProfiles();
 }
 
-function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '') {
+function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '', workerId='') {
+  const target=guestPageParams?.targetContractor;
+  if (sourceLabel==='local' && target && contractor!==target) {
+    if (!confirm('這筆記憶資料的廠商與本次指定的「'+target+'」不同。確認本人本次代表「'+target+'」簽名，僅帶入姓名與工種？')) return;
+    contractor=target;
+  }
+  selectedGuestWorkerId=workerId;
   clearGuestCanvas();
   byId('guestRead').checked = false;
   hideOfflineCode();
@@ -385,7 +411,7 @@ function renderGuestSelfProfiles() {
   const curName = (document.getElementById('guestInputName')?.value || '').trim();
   chipsEl.innerHTML = list
     .map((p, idx) => {
-      const active = curName === p.name;
+      const active = curName === p.name && byId('guestInputContractor').value.trim() === (p.contractor || '');
       const safeName = eventArg(p.name);
       const safeCon = eventArg(p.contractor || '');
       const safeRole = eventArg(p.role || '施工人員');
@@ -515,8 +541,8 @@ function renderGuestRosterPicker() {
                 <div class="flex flex-wrap gap-1.5">
                     ${items
                       .map((w) => {
-                        const done = guestSignedNamesSet.has(w.name);
-                        const selected = curName === w.name;
+                        const done = guestSignedNamesSet.has(guestWorkerKey(w));
+                        const selected = curName === w.name && byId('guestInputContractor').value.trim() === w.contractor && (!w.ambiguous || selectedGuestWorkerId===w.workerId);
                         const safeName = eventArg(w.name);
                         const safeCon = eventArg(w.contractor || '');
                         const safeRole = eventArg(w.role || '施工人員');
@@ -524,9 +550,9 @@ function renderGuestRosterPicker() {
                         if (selected) cls = 'bg-slate-900 border-slate-900 text-white shadow-sm';
                         else if (done) cls = 'bg-emerald-50 border-emerald-200 text-emerald-800';
                         return `
-                            <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','roster')" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${cls}">
+                            <button type="button" onclick="applyGuestWorkerSelection('${safeName}','${safeCon}','${safeRole}','roster','${eventArg(w.workerId||'')}')" class="px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 transition ${cls}">
                                 ${done ? '<i class="fa-solid fa-check text-emerald-600 text-[0.7rem]"></i>' : ''}
-                                <span>${escapeHtml(w.name)}</span>
+                                <span>${escapeHtml(w.name)}${w.ambiguous?(w.unassigned?'・未指定廠商':'・指定廠商'):''}</span>
                                 <span class="text-[0.7rem] opacity-65">(${escapeHtml(w.role || '人員')})</span>
                             </button>
                         `;
@@ -549,10 +575,14 @@ function applyGuestMeetingBrief(b) {
   document.getElementById('guestProjectName').textContent = b.projectName || '現場工安危害告知';
   document.getElementById('guestLocation').textContent = b.location || '-';
   document.getElementById('guestMeetingDate').textContent = `${b.date || ''}${b.time ? ' ' + b.time : ''}`;
-  const defaultCon = (b.targetContractor || '').trim() || (b.contractor || '').trim();
+  const target=String(b.targetContractor || '').trim();
+  const defaultCon=target || String(b.contractor || '').trim();
+  if (guestPageParams) {
+    guestPageParams.targetContractor=target;
+    guestPageParams.contractor=defaultCon;
+  }
   document.getElementById('guestDefaultContractor').textContent = defaultCon || '-';
-  if (defaultCon)
-    document.getElementById('guestInputContractor').value = defaultCon;
+  document.getElementById('guestInputContractor').value = defaultCon;
   document.getElementById('guestHostWeather').textContent = [b.host, b.weather].filter(Boolean).join(' ｜ ') || '-';
   const hazards = b.hazards || [],
     measures = b.measures || [],
@@ -574,12 +604,13 @@ function applyGuestMeetingBrief(b) {
   document.getElementById('guestNotesBox').innerHTML =
     `<strong>現場叮嚀：</strong>${escapeHtml(b.notes || '請全員確實遵守工地安全規定。')}`;
 
+  selectedGuestWorkerId="";
   guestRemoteRoster = Array.isArray(b.roster)
     ? b.roster.filter(
         (w) => typeof w?.name === 'string' && typeof w?.contractor === 'string' && typeof w?.role === 'string'
       )
     : [];
-  guestSignedNamesSet = new Set(Array.isArray(b.signedNames) ? b.signedNames : []);
+  guestSignedNamesSet = signedGuestKeys(b,guestRemoteRoster);
   guestRosterForceExpandAll = false;
   const meetingCon = defaultCon;
   const hasMatchingCon = meetingCon && guestRemoteRoster.some((w) => (w.contractor || '').trim() === meetingCon);
@@ -591,10 +622,12 @@ function applyGuestMeetingBrief(b) {
     !document.getElementById('guestInputName').value.trim() &&
     !window._isInModalGuestPreview
   ) {
-    const last = selfList[0];
-    document.getElementById('guestInputName').value = last.name || '';
-    if (last.contractor) document.getElementById('guestInputContractor').value = last.contractor;
-    if (last.role) document.getElementById('guestInputRole').value = last.role;
+    const last=selfList[0];
+    if (!target || String(last.contractor||'').trim()===target) {
+      document.getElementById('guestInputName').value = last.name || '';
+      if (!target && last.contractor) document.getElementById('guestInputContractor').value = last.contractor;
+      if (last.role) document.getElementById('guestInputRole').value = last.role;
+    } else showToast('上次記住的廠商與本次指定廠商不同，請重新選擇人員。','info');
   }
   renderGuestRosterPicker();
   renderGuestSelfProfiles();
@@ -620,13 +653,16 @@ function setGuestDeclLang(lang) {
   ).body;
 }
 
-const GUEST_SIGNED_DOCS_KEY = 'tbm_guest_signed_docs_v1';
+const GUEST_SIGNED_DOCS_KEY = 'tbm_guest_signed_docs_v2';
+function guestSignScope(docNo) {
+  return JSON.stringify([docNo,guestPageParams?.revision || '']);
+}
 
 function hasGuestSignedDocLocally(docNo, name) {
   if (!docNo || !name) return false;
   try {
     const map = JSON.parse(localStorage.getItem(GUEST_SIGNED_DOCS_KEY) || '{}');
-    const list = Array.isArray(map[docNo]) ? map[docNo] : [];
+    const list = Array.isArray(map[guestSignScope(docNo)]) ? map[guestSignScope(docNo)] : [];
     return list.includes(name);
   } catch (e) {
     return false;
@@ -637,9 +673,9 @@ function markGuestSignedDocLocally(docNo, name) {
   if (!docNo || !name) return;
   try {
     const map = JSON.parse(localStorage.getItem(GUEST_SIGNED_DOCS_KEY) || '{}');
-    const list = Array.isArray(map[docNo]) ? map[docNo] : [];
+    const list = Array.isArray(map[guestSignScope(docNo)]) ? map[guestSignScope(docNo)] : [];
     if (!list.includes(name)) list.push(name);
-    map[docNo] = list.slice(-80);
+    map[guestSignScope(docNo)] = list.slice(-80);
     const keys = Object.keys(map);
     if (keys.length > 20) delete map[keys[0]];
     localStorage.setItem(GUEST_SIGNED_DOCS_KEY, JSON.stringify(map));
@@ -667,11 +703,15 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     return;
   }
 
+  const target=guestPageParams.targetContractor;
+  if (target && contractor!==target && !confirm('本次指定「'+target+'」，確定代表「'+contractor+'」簽名？')) return;
+  const identity=guestSigningIdentity(name,contractor);
+  if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
   const docNo = guestPageParams?.docNo || '';
   if (
     !bypassDuplicateCheck &&
     !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, name) || guestSignedNamesSet.has(name))
+    (hasGuestSignedDocLocally(docNo, guestWorkerKey(identity)) || guestSignedNamesSet.has(guestWorkerKey(identity)))
   ) {
     openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${docNo}）已經簽過名了，確定要再補簽一次嗎？`, () =>
       submitGuestSignature(sourceCanvas, true)
@@ -683,6 +723,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
 
   if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
   const sigRecord = {
+    workerId:identity.workerId || '',
     id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
     revision: guestPageParams.revision || '',
     docNo: guestPageParams.docNo,
@@ -703,7 +744,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   try {
     if (!window._isInModalGuestPreview) {
       const fresh = await fetchMeetingBriefFromRemote(guestPageParams.api, docNo);
-      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh)) {
+      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh) || (target||'')!==String(fresh.targetContractor||'').trim()) {
         if (fresh) {
           hideOfflineCode();
           showToast('會議已更新，請向主持人取得最新連結。', 'error');
@@ -725,9 +766,9 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   }
 
   hideOfflineCode();
-  guestSignedNamesSet.add(name);
+  guestSignedNamesSet.add(guestWorkerKey(identity));
   if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, name);
+    markGuestSignedDocLocally(docNo, guestWorkerKey(identity));
     if (document.getElementById('guestRememberMeToggle')?.checked) {
       saveGuestSelfProfile(name, contractor, role);
     }
@@ -755,6 +796,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   byId('guestSuccessCard').scrollIntoView({ block: 'center' });
 }
 function resetGuestForNextWorker() {
+  selectedGuestWorkerId='';
   hideOfflineCode();
   byId('guestInputContractor').value = guestPageParams?.contractor || '';
   byId('guestInputRole').value = '施工人員';

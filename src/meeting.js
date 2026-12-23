@@ -72,7 +72,7 @@ async function readIdbValue(key) {
   }
 }
 
-async function storeBundle(bundle) {
+async function storeBundle(bundle,key='tbm_bundle_v5') {
   let db;
   try {
     db = await openTbmIndexedDb();
@@ -80,7 +80,7 @@ async function storeBundle(bundle) {
       const tx = db.transaction('kv', 'readwrite');
       tx.oncomplete = resolve;
       tx.onabort = tx.onerror = reject;
-      tx.objectStore('kv').put(bundle, 'tbm_bundle_v5');
+      tx.objectStore('kv').put(bundle, key);
     });
     return true;
   } catch {
@@ -107,10 +107,24 @@ function showSaveStatus(label, failed = false) {
   if (failBanner) failBanner.hidden = !failed;
 }
 
-function persistAllStateImmediately(triggerCloud = true) {
+function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) {
   const m = window.currentMeeting;
   if (!m) return;
-  if (m.relayRevision && m.relayBasis && m.relayBasis !== briefingKey(m)) {
+  if (window.__tbmWipingLocalData) return Promise.resolve(false);
+  if (window.switchingWorkspace || (rosterOwner!==null && rosterOwner!==getLocalWorkspaceOwnerEmail())) {
+    showSaveStatus('帳號已切換，請重整',true);
+    return Promise.resolve(false);
+  }
+  if (!workspaceOnly && m.relayRevision && m.relayBasis && m.relayBasis !== briefingKey(m)) {
+    if (m.relayKey && m.relayPublished!==false) {
+      const previous=window.savedMeetings.find(x=>x.docNo===m.docNo && x.relayRevision===m.relayRevision && briefingKey(x)===m.relayBasis);
+      if (previous) {
+        window.currentMeeting=structuredClone(previous);
+        syncFormFromCurrentMeeting();
+      }
+      showToast('掃碼收件中，請先結束收件再修改，或另開新單。','error');
+      return Promise.resolve(false);
+    }
     showToast('告知內容已變更，請重新發佈並使用新的掃碼連結。', 'info');
     delete m.relayRevision;
     delete m.relayBasis;
@@ -118,7 +132,7 @@ function persistAllStateImmediately(triggerCloud = true) {
     delete m.relayExpiresAt;
     m.shareRoster = false;
   }
-  if (!m.isDefaultUnmodified) {
+  if (!workspaceOnly && !m.isDefaultUnmodified) {
     if (triggerCloud) m.updatedAt = Date.now();
     upsertCurrentIntoSavedList();
   }
@@ -126,7 +140,8 @@ function persistAllStateImmediately(triggerCloud = true) {
   const bundle = {
     currentMeeting: m,
     savedMeetings: window.savedMeetings,
-    workerRoster: window.workerRoster,
+    ...rosterSnapshot(),
+    docRemovals:[...(window.docRemovals||[])],docRestores:[...(window.docRestores||[])],
     savedAt,
     uiState: {
       docNo: m.docNo,
@@ -145,6 +160,7 @@ function persistAllStateImmediately(triggerCloud = true) {
   showSaveStatus('儲存中…');
   const token = ++pendingSave;
   const saveResult = saveQueue.then(async () => {
+    if (window.__tbmWipingLocalData || window.switchingWorkspace || bundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) return false;
     if (token !== pendingSave) return localOk;
     let committed = false;
     try {

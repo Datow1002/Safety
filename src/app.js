@@ -583,6 +583,10 @@ async function restoreAllLocalState() {
   const idbBundle = await readIdbValue('tbm_bundle_v5');
   if (idbBundle && (idbBundle.savedAt || 0) > (bestBundle?.savedAt || 0)) bestBundle = idbBundle;
 
+  if (bestBundle?.rosterOwner && bestBundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) {
+    showToast('本機快照屬於其他帳號，已略過。','info');
+    bestBundle=null;
+  }
   if (bestBundle) {
     lastSaveTime = bestBundle.savedAt || 0;
     if (!validMeeting(bestBundle.currentMeeting)) bestBundle.currentMeeting = null;
@@ -592,6 +596,8 @@ async function restoreAllLocalState() {
       const ui = JSON.parse(localStorage.getItem(STORAGE_KEYS.UI_STATE));
       if (ui && ui.docNo === bestBundle.currentMeeting?.docNo) bestBundle.uiState = ui;
     } catch {}
+    window.docRemovals = new Map(bestBundle.docRemovals || []);
+    window.docRestores = new Set(bestBundle.docRestores || []);
     window.savedMeetings = dedupeSavedMeetings(Array.isArray(bestBundle.savedMeetings) ? bestBundle.savedMeetings : []);
     window.workerRoster = Array.isArray(bestBundle.workerRoster)
       ? bestBundle.workerRoster.filter(
@@ -626,6 +632,7 @@ async function restoreAllLocalState() {
     window.savedMeetings = [];
     window.workerRoster = [...DEFAULT_WORKERS];
   }
+  initRoster(bestBundle);
 }
 
 // =========================================================================
@@ -840,7 +847,15 @@ function confirmCreateNewMeeting() {
 }
 
 function deleteSavedMeeting(docNo) {
+  const target=window.savedMeetings.find(m=>m.docNo===docNo);
+  if (!target) return;
+  const basis=JSON.stringify(target);
   openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, () => {
+    const latest=window.savedMeetings.find(m=>m.docNo===docNo);
+    if (JSON.stringify(latest)!==basis) return showToast('會議已更新，請重新確認後再刪除。','info');
+    (window.docRemovals ||= new Map()).set(generateMeetingKey(),{
+      docNo,updatedAt:Number(latest.updatedAt||0),seen:(latest.signatures||[]).map(signatureSyncId)
+    });
     window.savedMeetings = window.savedMeetings.filter((m) => m.docNo !== docNo);
     if (window.currentMeeting.docNo === docNo) {
       window.currentMeeting =
@@ -851,7 +866,7 @@ function deleteSavedMeeting(docNo) {
     }
     renderSavedRecordsList();
     renderQuickHistoryDropdown();
-    persistAllStateImmediately(true);
+    persistAllStateImmediately(true,true);
     showToast('已刪除該筆紀錄', 'info');
   });
 }

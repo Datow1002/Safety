@@ -151,6 +151,7 @@
                 <i class="fa-solid fa-rotate text-slate-600 w-4 text-center"></i>
                 <span>立即同步雲端紀錄</span>
             </button>
+            <button type="button" onclick="closeAccountPopover(); restoreMissingMeetings();" class="w-full px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 text-left">補回上一版缺少的會議</button>
             <button type="button" onclick="closeAccountPopover(); signInWithGoogleAccount(true);" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl hover:bg-slate-50 font-semibold text-slate-700 text-left transition">
                 <i class="fa-solid fa-repeat text-slate-500 w-4 text-center"></i>
                 <span>切換 Google 帳號</span>
@@ -468,7 +469,7 @@
                             </div>
                             <label class="inline-flex items-center gap-1.5 text-[0.78rem] font-medium text-slate-500 cursor-pointer select-none">
                                 <input id="autoSaveWorkerToRoster" type="checkbox" checked class="rounded border-slate-300 text-slate-900 w-3.5 h-3.5">
-                                <span>新人員自動存入名冊</span>
+                                <span title="已移除者須在管理名冊手動新增">新人員自動存入名冊</span>
                             </label>
                         </div>
                         <div id="hostRosterSearchWrap" class="hidden relative">

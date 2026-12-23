@@ -34,7 +34,7 @@ function relay() {
     relayEndpoint:()=>'mock', detectRemoteRelayType:()=>'firebase', sanitizeRemoteDocKey:x=>x,
     allowGuestLinks:noop, byId:()=>({}), showToast:noop, setConnection:noop, closeGuestQrModal:noop,
     renderRosterChips:noop, renderSignedWorkersList:noop, renderQrModalSignedChips:noop,
-    fetch:async (_,opts)=>{events.push(opts.method || 'GET');return {ok:true,json:async()=>[{e2ee:'aes-gcm-v1',iv:'i',ct:'c'}]}},
+    fetch:async (url,opts)=>{events.push(opts.method || 'GET');return {ok:true,headers:{get:()=>'"v1"'},json:async()=>url.includes('tbm_briefs')?{revision:'r'}:[{e2ee:'aes-gcm-v1',iv:'i',ct:'c'}]}},
     e2eeDecryptJson:async()=>({name:'QA'}),
     acceptIncomingGuestSignature:s=>meeting.signatures.length?'duplicate':(meeting.signatures.push(s),'added'),
     persistAllStateImmediately:async()=>{events.push('save:'+saved);return saved}
@@ -556,4 +556,24 @@ test('handover page explains admin transfer and shows a separate exit for a form
   f.project.pmEmail=f.next;
   f.c.renderEnterpriseWorkspace();
   assert.match(mount.innerHTML,/executeEnterpriseHandover\(true\)/);
+});
+test('closing a QR session refuses a newer briefing and missing version headers',async()=>{
+  for (const other of [true,false]) {
+    const r=relay();r.save();const writes=[];
+    r.ctx.fetch=async(url,opts)=>{
+      if(opts.method) writes.push(opts.method);
+      return {ok:true,headers:{get:()=>other?'"v"':null},json:async()=>({revision:other?'different':'r'})};
+    };
+    await r.close();assert.deepEqual(writes,[]);assert.equal(r.meeting.relayKey,'secret');
+  }
+});
+test('a late signature prevents conditional cleanup until retry',async()=>{
+  const r=relay();r.save();const fetch=r.ctx.fetch;
+  let condition;
+  r.ctx.fetch=async(url,opts)=>{
+    if (opts.method==='DELETE'){condition=opts.headers?.['If-Match'];return {ok:false,status:412};}
+    return fetch(url,opts);
+  };
+  await r.close();assert.equal(condition,'"v1"');assert.equal(r.meeting.relayKey,'secret');
+  r.ctx.fetch=fetch;await r.close();assert.equal(r.meeting.relayKey,'');
 });

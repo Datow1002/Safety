@@ -205,7 +205,9 @@ function acceptIncomingGuestSignature(sig, silent = false) {
   )
     return false;
   if (m.deletedSignatureIds?.includes(sig.id)) return 'deleted';
-  if (m.signatures.some((s) => s.id === sig.id)) return 'duplicate';
+  const prior=m.signatures.find(s=>s.id===sig.id);
+  if (prior) return prior.name===sig.name.trim() && prior.signatureDataUrl===sig.signatureDataUrl &&
+    prior.contractor===(sig.contractor||m.contractor||'-') ? 'duplicate' : false;
   const person = {
     name: sig.name.trim(),
     contractor: sig.contractor || m.contractor || '-',
@@ -214,18 +216,12 @@ function acceptIncomingGuestSignature(sig, silent = false) {
   m.isDefaultUnmodified = false;
   m.signatures.push({
     ...person,
+    workerId:typeof sig.workerId==='string'?sig.workerId:'',
     id: sig.id,
     signatureDataUrl: sig.signatureDataUrl,
     time: sig.time || getLocalTimeString(),
   });
-  if (byId('autoSaveWorkerToRoster').checked && !window.workerRoster.some((w) => workerKey(w) === workerKey(person))) {
-    window.workerRoster.push(person);
-    if (typeof loadDeletedWorkerKeys === 'function' && typeof saveDeletedWorkerKeys === 'function') {
-      const dk = workerKey(person);
-      const del = loadDeletedWorkerKeys();
-      if (del.includes(dk)) saveDeletedWorkerKeys(del.filter((k) => k !== dk));
-    }
-  }
+  autoRememberWorker({...person,contractor: person.contractor === '-' ? '' : person.contractor});
   if (!silent) {
     renderRosterChips();
     renderSignedWorkersList();
