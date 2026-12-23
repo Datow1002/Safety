@@ -2,6 +2,9 @@ function syncFormFromCurrentMeeting() {
   const m = window.currentMeeting;
 
   if (lastDoc && lastDoc !== m.docNo) {
+    window.selectedSignerId = '';
+    byId('fsSignerName').value = '';
+    byId('fsSignerContractor').value = m.contractor || '';
     clearInlineCanvas();
     clearFullscreenCanvas();
     byId('signerNameInput').value = '';

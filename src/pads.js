@@ -216,7 +216,19 @@ function clearPad(canvas) {
   canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
 }
 
+function resetSignerIdentity() {
+  window.selectedSignerId = '';
+  if (inlineHasInk || fsHasInk) {
+    clearInlineCanvas();
+    clearFullscreenCanvas();
+    showToast('姓名或廠商已變更，請本人重新簽名。', 'info');
+  }
+}
+
 function initSignatureCanvases() {
+  for (const id of ['signerNameInput','signerContractorInput','fsSignerName','fsSignerContractor']) {
+    byId(id).addEventListener('input', resetSignerIdentity);
+  }
   inlineSigCanvas = byId('inlineSigCanvas');
   inlineSigCtx = inlineSigCanvas.getContext('2d');
   fsSigCanvas = byId('fullscreenSigCanvas');

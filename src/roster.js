@@ -572,23 +572,59 @@ function deleteSignatureRecord(idx) {
   openConfirmDialog('刪除簽名紀錄', `確定要刪除「${sig.name}」的簽名嗎？（將同步從遠端後台移除）`, async () => {
     const pos=window.currentMeeting.signatures.findIndex(s=>signatureSyncId(s)===deletedId);
     if (window.currentMeeting.docNo!==docNo || pos<0) return showToast('會議或簽名已更新，請重新選擇。','info');
-    if (deletedId) {
-      if (!Array.isArray(window.currentMeeting.deletedSignatureIds)) window.currentMeeting.deletedSignatureIds = [];
-      if (!window.currentMeeting.deletedSignatureIds.includes(deletedId))
-        window.currentMeeting.deletedSignatureIds.push(deletedId);
-    }
-    window.currentMeeting.signatures.splice(pos, 1);
-    renderSignedWorkersList();
-    renderRosterChips();
-    if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
-    if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
-    persistAllStateImmediately(true);
+    const meeting = window.currentMeeting;
+    const deleted = [...new Set([...(meeting.deletedSignatureIds || []), deletedId])];
+    const signatures = meeting.signatures.filter((_, i) => i !== pos);
+    if (!await saveSignatureChange(meeting, signatures, deleted, () => {
+      meeting.deletedSignatureIds = deleted;
+      const currentIndex = meeting.signatures.findIndex(s => signatureSyncId(s) === deletedId);
+      if (currentIndex >= 0) meeting.signatures.splice(currentIndex, 1);
+    })) return;
     if (deletedId && deletedId.startsWith('gsig_') && !(await deleteGuestSigFromRemote(docNo, deletedId))) {
       showToast('本機已移除，遠端刪除失敗。請確認連線及資料庫權限。', 'error');
       return;
     }
     showToast(`已刪除 ${sig.name} 的簽名`, 'info');
   });
+}
+
+// Keep the live record and relay intact until the edited snapshot is durable.
+const savingSignatureChanges = new WeakSet();
+async function saveSignatureChange(meeting, signatures, deletedSignatureIds, apply) {
+  if (savingSignatureChanges.has(meeting)) return false;
+  savingSignatureChanges.add(meeting);
+  try {
+    const next = {...meeting, signatures, deletedSignatureIds, updatedAt:Date.now(), isDefaultUnmodified:false};
+    const key = meetingDedupeKey(next);
+    const savedMeetings = dedupeSavedMeetings([next, ...window.savedMeetings.filter(item =>
+      item.docNo !== next.docNo && meetingDedupeKey(item) !== key)]);
+    let saved = false;
+    try {
+      saved = await persistAllStateImmediately(false, true, {currentMeeting:next, savedMeetings});
+    } catch {}
+    if (window.currentMeeting !== meeting || window.switchingWorkspace || window.__tbmWipingLocalData) return false;
+    if (!saved) {
+      showToast('簽名變更存檔未確認，請核對紀錄後重試。', 'error');
+      return false;
+    }
+    apply();
+    meeting.updatedAt = next.updatedAt;
+    meeting.isDefaultUnmodified = false;
+    upsertCurrentIntoSavedList();
+    renderProgress();
+    renderQuickHistoryDropdown();
+    renderSignedWorkersList();
+    renderRosterChips();
+    if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
+    if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
+    if (isPersonalDriveConnected()) {
+      clearTimeout(cloudAutoSyncDebounce);
+      cloudAutoSyncDebounce = setTimeout(() => syncDatabaseToCloud(true), 1800);
+    }
+    return true;
+  } finally {
+    savingSignatureChanges.delete(meeting);
+  }
 }
 
 let signedEditTarget=null;
@@ -617,7 +653,7 @@ function closeEditSignedWorkerModal() {
   }
 }
 
-function saveEditedSignedWorker() {
+async function saveEditedSignedWorker() {
   const sig=window.currentMeeting?.signatures?.find(s=>signatureSyncId(s)===signedEditTarget?.id);
   if (!sig || signedEditTarget.doc!==window.currentMeeting.docNo || signedEditTarget.role!==sig.role) {
     showToast('會議或簽名已更新，請重新選擇。','info');
@@ -633,12 +669,10 @@ function saveEditedSignedWorker() {
   }
   if (name !== sig.name || contractor !== (sig.contractor || '-'))
     return showToast('更換姓名或廠商請先刪除紀錄，再由本人重簽。', 'error');
-  sig.role = role;
-  closeEditSignedWorkerModal();
-  renderSignedWorkersList();
-  renderRosterChips();
-  if (typeof renderQrModalSignedChips === 'function') renderQrModalSignedChips();
-  if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
-  persistAllStateImmediately(true);
+  const target = signedEditTarget;
+  const meeting = window.currentMeeting;
+  const signatures = meeting.signatures.map(item => item === sig ? {...item, role} : item);
+  if (!await saveSignatureChange(meeting, signatures, meeting.deletedSignatureIds, () => { sig.role = role; })) return;
+  if (signedEditTarget === target) closeEditSignedWorkerModal();
   showToast(`已更新「${name}」簽到資料（保留原簽名）`, 'success');
 }

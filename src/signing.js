@@ -137,8 +137,8 @@ function selectWorkerForSigning(idx, inFullscreen = false) {
   const w = window.workerRoster[idx];
   if (!w) return;
   window.selectedSignerId=w.workerId;
-  if (inFullscreen) clearFullscreenCanvas();
-  else clearInlineCanvas();
+  clearFullscreenCanvas();
+  clearInlineCanvas();
   const c = w.contractor || window.currentMeeting.contractor || '';
   document.getElementById('signerNameInput').value = w.name;
   document.getElementById('signerContractorInput').value = c;
