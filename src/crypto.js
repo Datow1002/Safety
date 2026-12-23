@@ -460,17 +460,10 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
 
   const cropped = cropSignatureCanvasToDataUrl(targetCanvas);
   if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
-  const sigRecord = {
-    workerId:identity.workerId || '',
-    id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
-    revision: guestPageParams.revision || '',
-    docNo: guestPageParams.docNo,
-    name,
-    contractor,
-    role,
-    time: getLocalTimeString(),
-    signatureDataUrl: cropped,
-  };
+  const sigRecord=guestSubmission({
+    workerId:identity.workerId || '', revision:guestPageParams.revision || '',
+    docNo,name,contractor,role,signatureDataUrl:cropped
+  });
 
   const fsBtn = document.getElementById('btnGuestFsSubmitDirect');
   const mainBtn = document.getElementById('btnGuestSubmitSig');
@@ -479,6 +472,8 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
     fsBtn.textContent = '加密上傳中...';
   }
   if (mainBtn) mainBtn.disabled = true;
+  const panels=[byId('guestSignFormCard'),byId('guestFullscreenModal')].filter(el=>el && !el.inert);
+  for (const el of panels) el.inert=true;
   window.guestSending=true;
   try {
     if (!window._isInModalGuestPreview) {
@@ -497,7 +492,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
         } else await showOfflineCode(sigRecord, targetCanvas);
         return;
       }
-      const up = await uploadGuestSigToRemote(guestPageParams.api, sigRecord, guestPageParams.key || '');
+      const up = await uploadGuestSigToRemote(guestPageParams.api, sigRecord, guestPageParams.key || '').catch(()=>({ok:false}));
       if (!up.ok) {
         await showOfflineCode(sigRecord, targetCanvas);
         return;
@@ -509,6 +504,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
       fsBtn.textContent = '直接上傳';
     }
     window.guestSending=false;
+    for (const el of panels) el.inert=false;
     if (mainBtn) mainBtn.disabled = false;
   }
 
@@ -544,19 +540,18 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
 
 async function showOfflineCode(signature, canvas) {
   if (canvas === guestFsCanvas) confirmGuestFullscreenToPreview();
-  let codeText = '';
-  if (guestPageParams?.key && isWebCryptoAvailable()) {
-    const enc = await e2eeEncryptJson(signature, guestPageParams.key);
-    if (enc) codeText = `TBM_SIG_E2EE:${enc.iv}.${enc.ct}`;
+  hideOfflineCode();
+  retryGuestRecord=signature;
+  let enc;
+  try {
+    if (guestPageParams?.key && isWebCryptoAvailable()) enc=await e2eeEncryptJson(signature,guestPageParams.key);
+  } catch { enc=null; }
+  if (retryGuestRecord!==signature) return;
+  if (!enc?.iv || !enc.ct) {
+    showToast('離線回傳碼加密失敗。請保留簽名畫面，恢復連線後重試。','error');
+    return;
   }
-  if (!codeText) {
-    const bytes = new TextEncoder().encode(JSON.stringify(signature));
-    let raw = '';
-    for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    codeText = 'TBM_SIG:' + btoa(raw);
-  }
-  byId('guestOfflineCodeText').value = codeText;
-  retryGuestId = signature.id;
+  byId('guestOfflineCodeText').value='TBM_SIG_E2EE:'+enc.iv+'.'+enc.ct;
   byId('guestOfflineCodeBox').classList.remove('hidden');
   byId('guestOfflineCodeBox').scrollIntoView({ block: 'center' });
   showToast('無法確認送達。請重試或交由主持人匯入加密回傳碼。', 'error');
@@ -564,6 +559,7 @@ async function showOfflineCode(signature, canvas) {
 
 async function importOfflineGuestCode() {
   const inp = document.getElementById('offlineGuestCodeInput');
+  const meeting=window.currentMeeting;
   const raw = (inp?.value || '').trim();
   if (!raw) {
     showToast('請貼上簽名回傳碼', 'error');
@@ -582,9 +578,18 @@ async function importOfflineGuestCode() {
       const cleaned = raw.startsWith('TBM_SIG:') ? raw.slice(8) : raw;
       sig = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(cleaned), (ch) => ch.charCodeAt(0))));
     }
-    const result = acceptIncomingGuestSignature(sig);
-    if (result !== 'added') return showToast('回傳碼與本次會議不符、資料不完整或已收過。', 'error');
-    inp.value = '';
+    if (meeting!==window.currentMeeting || inp.value.trim()!==raw) return;
+    const result=acceptIncomingGuestSignature(sig,true);
+    if (result!=='added' && result!=='duplicate') return showToast('回傳碼不符、已刪除或資料不完整。','error');
+    renderRosterChips();
+    renderSignedWorkersList();
+    renderQrModalSignedChips();
+    let saved=false;
+    try {saved=await persistAllStateImmediately(true);} catch {}
+    if (meeting!==window.currentMeeting || inp.value.trim()!==raw) return;
+    if (!saved) return showToast('簽名尚未存妥，已保留回傳碼。請確認儲存空間後重試。','error');
+    inp.value='';
+    showToast(result==='added'?'簽名已存入本機。':'簽名已存在並已存妥，未重複新增。','success');
   } catch (e) {
     showToast('回傳碼格式無效', 'error');
   }

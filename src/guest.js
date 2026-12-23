@@ -295,25 +295,6 @@ function exitGuestPreviewMode() {
   switchTab(2);
 }
 
-function importOfflineGuestCode() {
-  const inp = document.getElementById('offlineGuestCodeInput');
-  const raw = (inp?.value || '').trim();
-  if (!raw) {
-    showToast('請貼上簽名回傳碼', 'error');
-    return;
-  }
-  try {
-    if (raw.length > 2200000) throw new Error();
-    const cleaned = raw.startsWith('TBM_SIG:') ? raw.slice(8) : raw;
-    const sig = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(cleaned), (ch) => ch.charCodeAt(0))));
-    const result = acceptIncomingGuestSignature(sig);
-    if (result !== 'added') return showToast('回傳碼與本次會議不符、資料不完整或已收過。', 'error');
-    inp.value = '';
-  } catch (e) {
-    showToast('回傳碼格式無效', 'error');
-  }
-}
-
 // ---- GUEST PAGE HANDLERS ----
 function isGuestModeUrl() {
   const p = new URLSearchParams(window.location.search);
@@ -375,6 +356,7 @@ function removeGuestSelfProfile(idx) {
 }
 
 function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '', workerId='') {
+  if (window.guestSending) return;
   const target=guestPageParams?.targetContractor;
   if (sourceLabel==='local' && target && contractor!==target) {
     if (!confirm('這筆記憶資料的廠商與本次指定的「'+target+'」不同。確認本人本次代表「'+target+'」簽名，僅帶入姓名與工種？')) return;
@@ -682,120 +664,8 @@ function markGuestSignedDocLocally(docNo, name) {
   } catch (e) {}
 }
 
-async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = false) {
-  if (!guestPageParams || byId('guestContent').hidden || byId('btnGuestSubmitSig').disabled) return;
-  if (!byId('guestRead').checked) {
-    showToast('請先確認已了解本次危害與防範對策。', 'error');
-    return;
-  }
-  const targetCanvas = sourceCanvas || guestSigCanvas;
-  const hasInk = targetCanvas === guestFsCanvas ? guestFsHasInk : guestHasInk;
-  const name = document.getElementById('guestInputName').value.trim();
-  const contractor = document.getElementById('guestInputContractor').value.trim() || guestPageParams?.contractor || '-';
-  const role = document.getElementById('guestInputRole').value.trim() || '施工人員';
-  if (!name) {
-    showToast('請先輸入您的姓名！', 'error');
-    return;
-  }
-  if ([name, contractor, role].some((v) => v.length > 120)) return showToast('姓名、廠商或工種過長。', 'error');
-  if (!hasInk) {
-    showToast('請先親筆簽名！', 'error');
-    return;
-  }
-
-  const target=guestPageParams.targetContractor;
-  if (target && contractor!==target && !confirm('本次指定「'+target+'」，確定代表「'+contractor+'」簽名？')) return;
-  const identity=guestSigningIdentity(name,contractor);
-  if (!identity) return showToast('有同名人員，請先點選正確的名冊項目再簽名。','error');
-  const docNo = guestPageParams?.docNo || '';
-  if (
-    !bypassDuplicateCheck &&
-    !window._isInModalGuestPreview &&
-    (hasGuestSignedDocLocally(docNo, guestWorkerKey(identity)) || guestSignedNamesSet.has(guestWorkerKey(identity)))
-  ) {
-    openConfirmDialog('偵測到重複簽到', `「${name}」在本場次（${docNo}）已經簽過名了，確定要再補簽一次嗎？`, () =>
-      submitGuestSignature(sourceCanvas, true)
-    );
-    return;
-  }
-
-  const cropped = cropSignatureCanvasToDataUrl(targetCanvas);
-
-  if (!cropped) return showToast('請清楚簽名後再送出。', 'error');
-  const sigRecord = {
-    workerId:identity.workerId || '',
-    id: retryGuestId || 'gsig_' + Date.now() + '_' + generateMeetingKey(),
-    revision: guestPageParams.revision || '',
-    docNo: guestPageParams.docNo,
-    name,
-    contractor,
-    role,
-    time: getLocalTimeString(),
-    signatureDataUrl: cropped,
-  };
-
-  const fsBtn = document.getElementById('btnGuestFsSubmitDirect');
-  const mainBtn = document.getElementById('btnGuestSubmitSig');
-  if (fsBtn) {
-    fsBtn.disabled = true;
-    fsBtn.textContent = '上傳中...';
-  }
-  if (mainBtn) mainBtn.disabled = true;
-  try {
-    if (!window._isInModalGuestPreview) {
-      const fresh = await fetchMeetingBriefFromRemote(guestPageParams.api, docNo);
-      if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh) || (target||'')!==String(fresh.targetContractor||'').trim()) {
-        if (fresh) {
-          hideOfflineCode();
-          showToast('會議已更新，請向主持人取得最新連結。', 'error');
-        } else showOfflineCode(sigRecord, targetCanvas);
-        return;
-      }
-      const up = await uploadGuestSigToRemote(guestPageParams.api, sigRecord);
-      if (!up.ok) {
-        showOfflineCode(sigRecord, targetCanvas);
-        return;
-      }
-    }
-  } finally {
-    if (fsBtn) {
-      fsBtn.disabled = false;
-      fsBtn.textContent = '直接上傳';
-    }
-    if (mainBtn) mainBtn.disabled = false;
-  }
-
-  hideOfflineCode();
-  guestSignedNamesSet.add(guestWorkerKey(identity));
-  if (!window._isInModalGuestPreview) {
-    markGuestSignedDocLocally(docNo, guestWorkerKey(identity));
-    if (document.getElementById('guestRememberMeToggle')?.checked) {
-      saveGuestSelfProfile(name, contractor, role);
-    }
-  }
-
-  renderGuestRosterPicker();
-  renderGuestSelfProfiles();
-  closeGuestFullscreenSignature();
-  document.getElementById('guestSignFormCard').classList.add('hidden');
-  document.getElementById('guestSuccessCard').classList.remove('hidden');
-
-  byId('guestSuccessTitle').textContent = window._isInModalGuestPreview
-    ? '預覽結束，未寫入簽名'
-    : name + '，簽名已送出';
-  byId('guestSuccessDesc').textContent = window._isInModalGuestPreview
-    ? '本次僅模擬工班畫面。'
-    : '請向會議主持人確認已收到本次簽名。';
-  document.getElementById('guestReceiptMeta').innerHTML = `
-    <div class="flex justify-between"><span class="text-slate-400">簽到單號</span><span class="font-mono font-bold">${escapeHtml(sigRecord.docNo)}</span></div>
-    <div class="flex justify-between"><span class="text-slate-400">簽名人員</span><span class="font-bold">${escapeHtml(name)}（${escapeHtml(role)}）</span></div>
-    <div class="flex justify-between"><span class="text-slate-400">所屬廠商</span><span class="font-semibold">${escapeHtml(contractor)}</span></div>
-    <div class="flex justify-between"><span class="text-slate-400">簽到時間</span><span class="font-mono font-bold tabular-nums">${getLocalDateString()} ${sigRecord.time}</span></div>
-`;
-
-  byId('guestSuccessCard').scrollIntoView({ block: 'center' });
-}
 function resetGuestForNextWorker() {
+  if (window.guestSending) return;
   selectedGuestWorkerId='';
   hideOfflineCode();
   byId('guestInputContractor').value = guestPageParams?.contractor || '';
@@ -812,22 +682,15 @@ function resetGuestForNextWorker() {
 }
 
 // Only available after the guest has received and acknowledged the actual briefing.
-let retryGuestId = null;
+let retryGuestRecord=null;
+function guestSubmission(fields) {
+  if (retryGuestRecord && Object.keys(fields).every(k=>retryGuestRecord[k]===fields[k])) return retryGuestRecord;
+  return {...fields,id:'gsig_'+Date.now()+'_'+generateMeetingKey(),time:getLocalTimeString()};
+}
 function hideOfflineCode() {
-  retryGuestId = null;
+  retryGuestRecord=null;
   byId('guestOfflineCodeBox').classList.add('hidden');
   byId('guestOfflineCodeText').value = '';
-}
-function showOfflineCode(signature, canvas) {
-  if (canvas === guestFsCanvas) confirmGuestFullscreenToPreview();
-  const bytes = new TextEncoder().encode(JSON.stringify(signature));
-  let raw = '';
-  for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  byId('guestOfflineCodeText').value = 'TBM_SIG:' + btoa(raw);
-  retryGuestId = signature.id;
-  byId('guestOfflineCodeBox').classList.remove('hidden');
-  byId('guestOfflineCodeBox').scrollIntoView({ block: 'center' });
-  showToast('無法確認送達。請重試或交由主持人匯入回傳碼。', 'error');
 }
 async function copyGuestOfflineCode() {
   if (await copyTextSafe(byId('guestOfflineCodeText').value))

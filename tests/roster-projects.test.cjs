@@ -39,7 +39,7 @@ function client(workers=[lin],localStorage=storage()) {
     part('relay','function acceptIncomingGuestSignature','function validBrief'),
     part('guest','function getCurrentMeetingBriefObject','function buildGuestSigningUrl'),
     part('guest','let guestRemoteRoster','let guestSignedNamesSet'),
-    part('guest','const GUEST_SIGNED_DOCS_KEY','async function submitGuestSignature')
+    part('guest','const GUEST_SIGNED_DOCS_KEY','function resetGuestForNextWorker')
   ].join('\n'),c);
   c.setLocalWorkspaceOwnerEmail('a@demo.test');c.initRoster();
   return c;
@@ -572,8 +572,82 @@ test('target changed by host rejects a signature prepared against the previous Q
   Object.assign(c,{cropSignatureCanvasToDataUrl:()=>ink,validBrief:()=>true,briefingKey:()=> 'same',
     fetchMeetingBriefFromRemote:async()=>({targetContractor:'丙'}),uploadGuestSigToRemote:async()=>{uploaded=true;return {ok:true}},
     hideOfflineCode:noop,getLocalTimeString:()=> '08:30'});
-  vm.runInNewContext("guestPageParams.content='same';guestPageParams.docNo='d';guestHasInk=true;guestSigCanvas={};",c);
+  vm.runInNewContext("guestPageParams.content='same';guestPageParams.docNo='d';guestPageParams.key='key';guestHasInk=true;guestSigCanvas={};",c);
   c.document.getElementById('guestRead').checked=true;
   c.document.getElementById('guestInputName').value='林';
   await c.submitGuestSignature();assert.equal(uploaded,false);assert.match(c.msg,/會議已更新/);
+});
+
+test('a slow Drive response cannot reopen a previous project after switching meetings',async()=>{
+  const c=workspace();let complete;
+  c.driveApiFetch=async()=>({json:()=>new Promise(resolve=>complete=resolve)});
+  const pending=c.loadCloudProjectByFileId('slow');await new Promise(resolve=>setImmediate(resolve));
+  c.currentMeeting={docNo:'active',projectName:'新工程',signatures:[]};
+  complete({meeting:{docNo:'old',projectName:'舊工程'}});await pending;
+  assert.equal(c.currentMeeting.docNo,'active');
+});
+test('failed restore must not revive a deleted meeting on the next cloud save',async()=>{
+  const c=workspace();c.docRemovals=new Map([['remove1','other']]);await c.syncDatabaseToCloud();
+  const save=c.persistAllStateImmediately;c.persistAllStateImmediately=async()=>false;
+  await c.restoreMissingMeetings();c.persistAllStateImmediately=save;
+  await c.syncDatabaseToCloud();assert.equal(c.remote.savedMeetings.length,1);
+  assert.equal(c.docRestores.has('remove1'),false);
+});
+test('guest retry retains the first signing time and ID only for identical ink',async()=>{
+  const {c}=guestPhone('乙','');const sent=[];
+  let stamp='08:00',drawing=ink;
+  Object.assign(c,{cropSignatureCanvasToDataUrl:()=>drawing,validBrief:()=>true,briefingKey:()=> 'same',
+    fetchMeetingBriefFromRemote:async()=>({targetContractor:'乙'}),uploadGuestSigToRemote:async(_,s)=>{sent.push(s);return {ok:false}},
+    btoa,e2eeEncryptJson:async()=>({iv:'i',ct:'c'}),getLocalTimeString:()=>stamp});
+  vm.runInNewContext("guestPageParams.content='same';guestPageParams.docNo='d';guestPageParams.key='key';guestHasInk=true;guestSigCanvas={};",c);
+  c.document.getElementById('guestRead').checked=true;
+  c.document.getElementById('guestInputName').value='林';
+  c.document.getElementById('guestOfflineCodeBox').scrollIntoView=noop;
+  await c.submitGuestSignature();stamp='08:05';await c.submitGuestSignature();
+  drawing=ink+'BBBB';await c.submitGuestSignature();
+  assert.equal(sent.length,3);assert.equal(sent[1].id,sent[0].id);
+  assert.notEqual(sent[2].id,sent[0].id);assert.equal(sent[1].time,'08:00');
+});
+test('two project loads in reverse response order keep the last requested file',async()=>{
+  const c=workspace(),pending=[];
+  c.driveApiFetch=url=>new Promise(resolve=>pending.push(()=>resolve({json:async()=>({meeting:{docNo:url.includes('first?')?'FIRST':'SECOND',projectName:'工程'}})})));
+  const first=c.loadCloudProjectByFileId('first'),second=c.loadCloudProjectByFileId('second');
+  pending[0]();await first;assert.equal(c.currentMeeting.docNo,'doc');
+  pending[1]();await second;assert.equal(c.currentMeeting.docNo,'SECOND');
+});
+test('worker selection stays fixed during guest submission and is released on failure',async()=>{
+  const {c,fields}=guestPhone('乙','');let finish;
+  Object.assign(c,{cropSignatureCanvasToDataUrl:()=>ink,validBrief:()=>false,
+    fetchMeetingBriefFromRemote:()=>new Promise(resolve=>finish=resolve),getLocalTimeString:()=> '08:30'});
+  vm.runInNewContext("guestPageParams.docNo='d';guestHasInk=true;guestSigCanvas={};",c);
+  c.document.getElementById('guestRead').checked=true;
+  c.document.getElementById('guestInputName').value='林';
+  const task=c.submitGuestSignature();
+  c.applyGuestWorkerSelection('吳','乙','工頭','roster','worker2');
+  assert.equal(fields.guestInputName.value,'林');assert.ok(fields.guestSignFormCard.inert);
+  finish({__closed:true});await task;
+  assert.ok(!fields.guestSignFormCard.inert);assert.equal(c.guestSending,false);
+  c.applyGuestWorkerSelection('吳','乙','工頭','roster','worker2');assert.equal(fields.guestInputName.value,'吳');
+});
+test('failed offline encryption never displays a plaintext signature or stale code',async()=>{
+  const {c}=guestPhone();const code=c.document.getElementById('guestOfflineCodeText');
+  code.value='stale';c.document.getElementById('guestOfflineCodeBox').scrollIntoView=noop;
+  vm.runInNewContext("guestPageParams.key='k'",c);c.e2eeEncryptJson=async()=>null;c.btoa=btoa;
+  await c.showOfflineCode({id:'test',name:'林',signatureDataUrl:ink},{});
+  assert.equal(code.value,'');assert.match(c.msg,/加密失敗/);
+});
+test('encrypted guest code stays available after failed host save and retries without duplicate ink',async()=>{
+  const {c}=guestPhone();Object.assign(c,{btoa,atob,getLocalTimeString:()=> '08:32'});
+  c.currentMeeting.relayKey=c.generateRelayKey();c.currentMeeting.relayRevision='r1';
+  vm.runInNewContext('guestPageParams.key=currentMeeting.relayKey',c);
+  c.document.getElementById('guestOfflineCodeBox').scrollIntoView=noop;
+  await c.showOfflineCode({...lin,id:'gsig_rec',docNo:'compiled',revision:'r1',signatureDataUrl:ink},{});
+  const code=c.document.getElementById('guestOfflineCodeText').value;
+  assert.match(code,/^TBM_SIG_E2EE:/);
+  const input=c.document.getElementById('offlineGuestCodeInput');input.value=code;
+  let saved=false;c.persistAllStateImmediately=async()=>saved;
+  await c.importOfflineGuestCode();assert.equal(c.currentMeeting.signatures.length,1);
+  assert.ok(input.value===code);assert.match(c.msg,/未存/);
+  saved=true;await c.importOfflineGuestCode();
+  assert.equal(input.value,'');assert.equal(c.currentMeeting.signatures.length,1);
 });
