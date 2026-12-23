@@ -130,6 +130,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     }
     e.preventDefault();
     if (expand?.()) return;
+    if (canvas===guestSigCanvas || canvas===guestFsCanvas) hideOfflineCode();
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     const rect = canvas.getBoundingClientRect();
     resizeCanvasPreserveInk(canvas, ctx, rect);
@@ -286,6 +287,7 @@ function clearFullscreenCanvas() {
   clearPad(fsSigCanvas);
 }
 function clearGuestCanvas() {
+  hideOfflineCode();
   clearPad(guestSigCanvas);
 }
 function clearGuestFullscreenCanvas() {

@@ -614,6 +614,7 @@ async function listPersonalDriveProjectFiles() {
 }
 
 const driveProjectSaves = new Map();
+let lastProjectLoad=0;
 async function saveCurrentProjectToDrive() {
   const m=window.currentMeeting;
   if (!m) return;
@@ -744,11 +745,13 @@ async function writeDriveProject() {
 
 async function loadCloudProjectByFileId(fileId, goToSignTab = false) {
   const account=window.googleAuthState.user?.email;
+  const request=++lastProjectLoad, source=window.currentMeeting;
+  const active=()=>request===lastProjectLoad && account===window.googleAuthState.user?.email && !window.switchingWorkspace;
   showToast('⏳ 正在載入雲端專案...', 'info');
   try {
     const res = await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
     const data = await res.json();
-    if (account!==window.googleAuthState.user?.email) return;
+    if (!active() || window.currentMeeting!==source) return;
     let meeting = data?.meeting || (data?.docNo ? data : null);
     if (!validMeeting(meeting)) throw new Error('此檔案缺少必要欄位或格式無法辨識');
     const before=window.currentMeeting;
@@ -765,7 +768,7 @@ async function loadCloudProjectByFileId(fileId, goToSignTab = false) {
     window.currentMeeting = meeting;
     syncFormFromCurrentMeeting();
     const ok=await persistAllStateImmediately(false);
-    if (account!==window.googleAuthState.user?.email || window.currentMeeting!==meeting) return;
+    if (!active() || window.currentMeeting!==meeting) return;
     if (ok===false) {
       window.currentMeeting=before;
       window.savedMeetings=saved;
@@ -777,7 +780,7 @@ async function loadCloudProjectByFileId(fileId, goToSignTab = false) {
     switchTab(goToSignTab ? 2 : 1);
     showToast(`✅ 已載入專案：${meeting.projectName || formatDisplayDocNo(meeting.docNo)}`, 'success');
   } catch (e) {
-    showToast('讀取失敗：' + e.message, 'error');
+    if (active()) showToast('讀取失敗：' + e.message, 'error');
   }
 }
 
@@ -1008,17 +1011,26 @@ async function restoreMissingMeetings() {
   const missing=copy?.savedMeetings?.filter(m=>validMeeting(m) && !window.savedMeetings.some(x=>x.docNo===m.docNo));
   if (!missing?.length) return showToast('本機上一版雲端備份沒有可補回的會議。','info');
   if (!confirm('從本機上一版雲端備份補回 '+missing.length+' 筆缺少的會議？含已刪除的紀錄，不覆蓋現有會議，下次同步會一併上傳。')) return;
-  for (const m of missing) {
-    for (const [id,doc] of window.docRemovals||[]) {
-      if (removalDoc(doc)===m.docNo) (window.docRestores ||= new Set()).add(id);
-    }
-    window.savedMeetings.push(m);
+  // Do not expose restored rows or cancellation markers to cloud sync before local commit.
+  if (window.restoringMeetings) return;
+  const previous=window.savedMeetings;
+  const staged={savedMeetings:[...previous,...missing],docRestores:new Set(window.docRestores||[])};
+  for (const [id,doc] of window.docRemovals||[]) {
+    if (missing.some(m=>m.docNo===removalDoc(doc))) staged.docRestores.add(id);
   }
-  if (await persistAllStateImmediately(false,true)) {
+  window.restoringMeetings=true;
+  try {
+    const ok=await persistAllStateImmediately(false,true,staged);
+    if (owner!==getLocalWorkspaceOwnerEmail() || owner!==window.googleAuthState.user?.email?.trim().toLowerCase()) return;
+    if (window.savedMeetings!==previous) return showToast('會議已更新，請重新核對還原清單。','info');
+    if (!ok) return showToast('還原未完成，請確認本機儲存空間後重試。','error');
+    window.savedMeetings=staged.savedMeetings;
+    window.docRestores=staged.docRestores;
     if (typeof renderSavedRecordsList==='function') renderSavedRecordsList();
+    renderQuickHistoryDropdown();
+    updateKpiDashboardStrip();
     showToast('已補回本機，下一次上傳時同步。','info');
-  }
-  else showToast('本機儲存失敗，請確認剩餘空間。','error');
+  } finally {window.restoringMeetings=false;}
 }
 function mergeCloudDatabaseIntoLocal(cloudData,writing=false) {
   if (!cloudData || cloudData.meeting || cloudData.docNo) return;

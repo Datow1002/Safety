@@ -107,7 +107,7 @@ function showSaveStatus(label, failed = false) {
   if (failBanner) failBanner.hidden = !failed;
 }
 
-function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) {
+function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false, staged = null) {
   const m = window.currentMeeting;
   if (!m) return;
   if (window.__tbmWipingLocalData) return Promise.resolve(false);
@@ -139,9 +139,9 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) 
   const savedAt = (lastSaveTime = Math.max(Date.now(), lastSaveTime + 1));
   const bundle = {
     currentMeeting: m,
-    savedMeetings: window.savedMeetings,
+    savedMeetings: staged?.savedMeetings ?? window.savedMeetings,
     ...rosterSnapshot(),
-    docRemovals:[...(window.docRemovals||[])],docRestores:[...(window.docRestores||[])],
+    docRemovals:[...(window.docRemovals||[])],docRestores:[...(staged?.docRestores || window.docRestores || [])],
     savedAt,
     uiState: {
       docNo: m.docNo,
@@ -161,14 +161,14 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false) 
   const token = ++pendingSave;
   const saveResult = saveQueue.then(async () => {
     if (window.__tbmWipingLocalData || window.switchingWorkspace || bundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) return false;
-    if (token !== pendingSave) return localOk;
+    if (token !== pendingSave) return !staged && localOk;
     let committed = false;
     try {
       committed = !!(await storeBundle(bundle));
     } catch {
       committed = false;
     }
-    if (token !== pendingSave) return committed || localOk;
+    if (token !== pendingSave) return !staged && (committed || localOk);
     const ok = committed || localOk;
     if (ok) showSaveStatus('本機已存 ' + getLocalTimeString());
     else showSaveStatus('未能存檔', true);
