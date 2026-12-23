@@ -45,6 +45,43 @@ function sha256HexSync(str) {
   }
   return H.map((v) => v.toString(16).padStart(8, '0')).join('');
 }
+function buildA4RiskEnvSummaryRowHtml(m) {
+  const ec = m?.envConfirmation || null;
+  const jha = m?.jhaAssessment || null;
+  const hasEnv = !!(ec && (ec.jhaRef || ec.status || (Array.isArray(ec.changes) && ec.changes.length) || ec.extraHazard));
+  const hasJha = !!(jha && (
+    (jha.residualMap && Object.keys(jha.residualMap).length > 0) ||
+    (Array.isArray(jha.customSteps) && jha.customSteps.length > 0) ||
+    (jha.overrides && Object.keys(jha.overrides).length > 0)
+  ));
+  if (!hasEnv && !hasJha) return '';
+  const refText = ec?.jhaRef ? escapeHtml(ec.jhaRef) : '未指定編號';
+  const envLabel = ec?.status === 'same'
+    ? '與原評估一致（無變更）'
+    : ec?.status === 'changed'
+      ? `現場有變更（${(ec.changes || []).length} 項）`
+      : ec?.status === 'pending'
+        ? '尚未完成評估'
+        : '未填寫';
+  let jhaLabel = '尚未確認';
+  if (typeof summarizeJhaForMeeting === 'function') {
+    const sum = summarizeJhaForMeeting(m);
+    if (sum.total > 0) {
+      jhaLabel = sum.stopReview > 0
+        ? `高風險停工檢討（${sum.stopReview} 項）`
+        : sum.pending === 0
+          ? `全部已現場確認（${sum.total} 步）`
+          : `已確認 ${sum.confirmed}/${sum.total} 步（待確認 ${sum.pending}）`;
+    }
+  }
+  const changeDetails = ec?.status === 'changed'
+    ? [
+        (ec.changes || []).length ? `變更項：${ec.changes.join('、')}` : '',
+        ec.extraHazard ? `補充對策：${ec.extraHazard}` : '',
+      ].filter(Boolean).join(' ｜ ')
+    : '';
+  return `<tr><th>風險與環境確認</th><td><strong>引用編號：</strong>${refText} ｜ <strong>環境條件：</strong>${escapeHtml(envLabel)} ｜ <strong>JHA 狀態：</strong>${escapeHtml(jhaLabel)}${changeDetails ? `<div style="margin-top:2px; color:#92400e;"><strong>當日變更說明：</strong>${escapeHtml(changeDetails)}</div>` : ''}</td></tr>`;
+}
 
 function computeMeetingIntegrityCode(m) {
   const payload = JSON.stringify({
@@ -64,6 +101,8 @@ function computeMeetingIntegrityCode(m) {
     ws: m?.workSummary || '',
     wt: m?.weather || '',
     nt: m?.notes || '',
+    ...(m?.envConfirmation ? { ec: m.envConfirmation } : {}),
+    ...(m?.jhaAssessment ? { jh: m.jhaAssessment } : {}),
     sg: (m?.signatures || []).filter(Boolean).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
   });
   const hex = sha256HexSync(payload).slice(0, 12).toUpperCase();
@@ -274,6 +313,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
       <colgroup><col style="width:14%;"><col style="width:86%;"></colgroup>
         <tr><th>應穿戴防護具</th><td style="font-weight:700;">${ppeHtml}</td></tr>
         <tr><th>勤前教育檢點</th><td style="font-weight:700;">${preCheckHtml}</td></tr>
+        ${buildA4RiskEnvSummaryRowHtml(m)}
         <tr><th>現場特殊叮嚀</th><td style="white-space:pre-line;">${escapeHtml(m.notes || '請全員確實遵守工地安全規定，注意自身與他人安全。')}</td></tr>
       </table>
 
