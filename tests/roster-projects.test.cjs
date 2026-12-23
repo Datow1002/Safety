@@ -941,3 +941,98 @@ test('a resolved role conflict syncs the revised role and both original signatur
   assert.equal(merged.signatures.length,2);assert.equal(merged.signatures[0].role,'監工');
   assert.equal(merged.signatures[0].roleRevision,2);
 });
+function fieldApp(){
+  const c=historyApp(),fields={};
+  c.document.getElementById=id=>fields[id]??={value:'',classList:{add:noop,remove:noop}};
+  c.currentMeeting=c.createDefaultMeeting(false);
+  Object.assign(c.currentMeeting,{isDefaultUnmodified:false,date:'2026-01-01',time:'07:00',location:'原址',weather:'晴天',photos:[]});
+  for(const k of ['Date','Time','Location','Weather']) c.document.getElementById('input'+k).value=c.currentMeeting[k.toLowerCase()];
+  c.navigator.geolocation={getCurrentPosition:resolve=>resolve({coords:{latitude:24,longitude:120}})};
+  c.fetch=async()=>({ok:true,json:async()=>({address:{city:'台中'},current:{temperature_2m:21,weather_code:2,wind_speed_10m:8}})});
+  c.renderSitePhotosPreview=noop;
+  return {c,fields};
+}
+test('signed meeting clock shortcuts cannot change the displayed date and time',()=>{
+  const {c,fields}=fieldApp();c.currentMeeting.signatures.push({...lin,id:'s',signatureDataUrl:ink});
+  c.getLocalDateString=()=> '2026-02-02';c.getLocalTimeString=()=> '11:00';
+  c.syncNowDateTime();c.setTodayDate();c.setNowTime();
+  assert.equal(fields.inputDate.value,'2026-01-01');assert.equal(fields.inputTime.value,'07:00');
+  assert.doesNotMatch(c.msg||'',/已更新|已同步/);
+});
+test('late GPS address does not overwrite a manually entered floor',async()=>{
+  const {c,fields}=fieldApp();const pending=c.fetchLiveLocationAddress();
+  fields.inputLocation.value=c.currentMeeting.location='B棟四樓';await pending;
+  assert.equal(fields.inputLocation.value,'B棟四樓');assert.equal(c.currentMeeting.location,'B棟四樓');
+});
+test('manual weather wins over late GPS response',async()=>{
+  const {c,fields}=fieldApp();const pending=c.fetchLiveLocationWeather();
+  fields.inputWeather.value=c.currentMeeting.weather='雨天';await pending;
+  assert.equal(c.currentMeeting.weather,'雨天');assert.equal(fields.inputWeather.value,'雨天');
+});
+test('missing weather values do not produce a zero degree observation',async()=>{
+  const {c}=fieldApp();c.fetch=async()=>({ok:true,json:async()=>({current:{temperature_2m:null,weather_code:null,wind_speed_10m:null}})});
+  await c.fetchLiveLocationWeather();assert.notEqual(c.currentMeeting.weatherTemp,0);assert.match(c.msg,/無法取得/);
+});
+function photoApp(){
+  const {c}=fieldApp();
+  c.FileReader=class{readAsDataURL(){this.onload({target:{result:ink}})}};
+  c.Image=class{constructor(){c.image=this;this.width=600;this.height=400}};
+  c.document.createElement=()=>({getContext:()=>({drawImage:noop,measureText:()=>({width:50}),fillRect:noop,fillText:noop}),toDataURL:()=>ink});
+  c.handlePhotoUpload({target:{files:[{}]}});return c;
+}
+test('photo save failure retains the preview but never confirms a durable attachment',async()=>{
+  const c=photoApp();c.persistAllStateImmediately=async()=>false;
+  await c.image.onload();assert.equal(c.currentMeeting.photos[0],ink);assert.match(c.msg,/未確認/);
+});
+test('photo read failure is visible and cannot attach anything',()=>{
+  const {c}=fieldApp();c.FileReader=class{readAsDataURL(){this.onerror?.()}};
+  c.handlePhotoUpload({target:{files:[{}]}});assert.match(c.msg||'',/無法讀取/);assert.equal(c.currentMeeting.photos.length,0);
+});
+test('GPS and clock shortcuts persist without overwriting unrelated fields',async()=>{
+  const {c,fields}=fieldApp();c.currentMeeting.notes='保留';
+  c.getLocalDateString=()=> '2026-12-23';c.getLocalTimeString=()=> '08:15';
+  await c.fetchLiveLocationWeather();await c.fetchLiveLocationAddress();await c.syncNowDateTime();
+  const saved=JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).currentMeeting;
+  assert.equal(saved.location,'台中');assert.equal(saved.weather,'多雲');assert.equal(saved.weatherTemp,21);
+  assert.equal(saved.date,fields.inputDate.value);assert.equal(saved.time,'08:15');assert.equal(saved.notes,'保留');
+});
+test('clock and GPS leave a published QR briefing unchanged',async()=>{
+  const {c,fields}=fieldApp();Object.assign(c.currentMeeting,{relayKey:'k',relayPublished:true});
+  await c.fetchLiveLocationWeather();await c.fetchLiveLocationAddress();await c.syncNowDateTime();
+  assert.equal(fields.inputDate.value,'2026-01-01');assert.equal(fields.inputLocation.value,'原址');
+  assert.equal(fields.inputWeather.value,'晴天');assert.match(c.msg,/鎖定/);
+});
+test('late GPS and photo completion cannot affect the next meeting',async()=>{
+  const c=photoApp();let release;
+  c.persistAllStateImmediately=()=>new Promise(resolve=>release=resolve);
+  const photo=c.image.onload();const gps=c.fetchLiveLocationAddress();
+  c.currentMeeting={docNo:'other',location:'新案',photos:[]};c.msg='新案';
+  release(true);await Promise.all([photo,gps]);
+  assert.equal(c.msg,'新案');assert.equal(c.currentMeeting.photos.length,0);assert.equal(c.currentMeeting.location,'新案');
+});
+test('real snapshot of a successful photo upload contains the attachment',async()=>{
+  const c=photoApp();await c.image.onload();
+  assert.equal(JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).currentMeeting.photos[0],ink);
+  assert.match(c.msg,/已加入現場/);
+});
+test('100 repeated history confirmations commit once and keep a second meeting intact',async()=>{
+  const c=historyApp();let writes=0;
+  c.savedMeetings.push({docNo:'second',signatures:[{...lin,id:'s',signatureDataUrl:ink}]});
+  c.storeBundle=async()=>{writes++;return true};
+  c.deleteSavedMeeting(c.currentMeeting.docNo);
+  await Promise.all(Array.from({length:100},()=>c.accept()));
+  assert.equal(writes,1);assert.equal(c.docRemovals.size,1);
+  assert.equal(c.currentMeeting.docNo,'second');assert.equal(c.currentMeeting.signatures[0].id,'s');
+});
+test('a failed photo removal keeps the evidence and warns the operator',async()=>{
+  const {c}=fieldApp();c.currentMeeting.photos=[ink];c.upsertCurrentIntoSavedList();
+  c.persistAllStateImmediately=async()=>false;
+  await c.removeSitePhoto(0);
+  assert.equal(c.currentMeeting.photos[0],ink);assert.equal(c.savedMeetings.find(row=>row.docNo===c.currentMeeting.docNo).photos[0],ink);assert.match(c.msg,/未確認/);
+});
+test('rapid photo removal clicks do not delete the adjacent evidence',async()=>{
+  const {c}=fieldApp(),second='data:image/png;base64,BBBB';c.currentMeeting.photos=[ink,second];
+  await Promise.all([c.removeSitePhoto(0),c.removeSitePhoto(0)]);
+  assert.equal(c.currentMeeting.photos.length,1);assert.equal(c.currentMeeting.photos[0],second);
+  assert.equal(JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).currentMeeting.photos[0],second);
+});
