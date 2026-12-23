@@ -308,7 +308,7 @@ function updateKpiDashboardStrip() {
   const hCount = (m.hazards || []).length;
   const msCount = (m.measures || []).length;
   const ppeCount = (m.ppe || []).length;
-  const sigCount = (m.signatures || []).length;
+  const sigCount = meetingAttendance(m).people;
   if (riskEl) riskEl.textContent = `危害 ${hCount}・對策 ${msCount}`;
   if (ppeEl) ppeEl.textContent = `必戴防護具 ${ppeCount} 項`;
   if (sigEl) sigEl.textContent = `${sigCount} 人`;

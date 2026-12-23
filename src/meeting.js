@@ -14,6 +14,31 @@ const workerKey = (person) =>
     String(person.contractor || window.currentMeeting?.contractor || '').trim(),
   ]);
 
+// Count valid signers independently of the number of signature rows.
+// Legacy entries have no worker ID. Only link them to a unique matching identity.
+function meetingAttendance(m) {
+  const valid = (m.signatures || []).filter(s => typeof s?.name === 'string' && s.name.trim() && imageSource(s.signatureDataUrl));
+  const ids = new Set(), known = new Map(), legacy = new Set();
+  let needsCheck = false;
+  for (const s of valid) {
+    const key = JSON.stringify([s.name.trim(), String(s.contractor || m.contractor || '').trim()]);
+    if (s.workerId) {
+      ids.add(s.workerId);
+      if (!known.has(key)) known.set(key,new Set());
+      known.get(key).add(s.workerId);
+    } else {
+      if (legacy.has(key)) needsCheck = true;
+      legacy.add(key);
+    }
+  }
+  let people = ids.size;
+  for (const key of legacy) {
+    if (!known.has(key)) people++;
+    else needsCheck = true;
+  }
+  return {people, entries:valid.length, needsCheck};
+}
+
 function generateMeetingKey() {
   let id;
   do {
@@ -296,7 +321,7 @@ function meetingAudit(m) {
     {
       key: 'signatures',
       title: '人員簽名',
-      label: `已簽 ${validSigs} 人`,
+      label: `已簽 ${meetingAttendance(m).people} 人`,
       ok: validSigs > 0 && validSigs === sigsList.length,
       detail: validSigs !== sigsList.length ? '有簽名資料不完整' : `已有 ${validSigs} 筆簽名`,
     },

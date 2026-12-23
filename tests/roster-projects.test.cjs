@@ -1036,3 +1036,128 @@ test('rapid photo removal clicks do not delete the adjacent evidence',async()=>{
   assert.equal(c.currentMeeting.photos.length,1);assert.equal(c.currentMeeting.photos[0],second);
   assert.equal(JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).currentMeeting.photos[0],second);
 });
+test('a later signature cannot drop evidence or revive a deleted legacy photo',async()=>{
+  const {c}=fieldApp(),m=c.currentMeeting;
+  const remote=structuredClone(m);m.photos=[ink];remote.updatedAt=Date.now()+5000;
+  remote.signatures=[{...lin,id:'new',signatureDataUrl:ink}];
+  for(const pair of [[m,remote],[remote,m]])assert.deepEqual([...c.mergeMeetingPair(...pair).photos],[ink]);
+  remote.photos=[ink];await c.removeSitePhoto(0);
+  const saved=JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).currentMeeting;
+  assert.equal(c.mergeMeetingPair(saved,remote).photos.length,0);
+});
+test('concurrent photo additions converge and overflow stops before overwriting evidence',()=>{
+  const c=compiledApp(),a=c.createDefaultMeeting(false),b=structuredClone(a);
+  a.photos=[ink];b.photos=['data:image/png;base64,BBBB'];
+  const both=c.mergeMeetingPair(a,b),reverse=c.mergeMeetingPair(b,a);
+  assert.equal(both.photos.length,2);assert.deepEqual(both.photoIds,reverse.photoIds);
+  assert.deepEqual(both.photos,reverse.photos);
+  assert.throws(()=>c.mergeMeetingPair(both,{...a,photos:['data:image/png;base64,CCCC']}),/照片/);
+});
+test('re-adding a deleted photo gives it a new identity that survives an old snapshot',async()=>{
+  const c=photoApp(),m=c.currentMeeting;
+  await c.image.onload();const previous=structuredClone(m);
+  await c.removeSitePhoto(0);await c.image.onload();
+  assert.notEqual(m.photoIds[0],previous.photoIds[0]);
+  const merged=c.mergeMeetingPair(previous,m);
+  assert.deepEqual([...merged.photos],[ink]);assert.equal(merged.photoIds[0],m.photoIds[0]);
+});
+test('cloud refresh updates the preview and an obsolete delete button cannot target a different image',async()=>{
+  const c=compiledApp(),m=c.currentMeeting=c.createDefaultMeeting(false),el={};
+  c.document.getElementById=id=>el[id]??={value:'',classList:{add:noop,remove:noop}};
+  m.photos=[ink];c.upsertCurrentIntoSavedList();c.renderSitePhotosPreview();
+  const old=el.sitePhotosPreview.innerHTML.match(/onclick="([^"]+)"/)[1];
+  const remote=structuredClone(m);remote.photos=['data:image/png;base64,BBBB'];remote.updatedAt++;
+  c.mergeCloudDatabaseIntoLocal({savedMeetings:[remote]},true);
+  assert.match(el.sitePhotosPreview.innerHTML,/BBBB/);
+  const before=[...m.photos];await vm.runInNewContext(old,c);assert.deepEqual([...m.photos],before);
+});
+test('report identifies unsigned, incomplete, ready and blank sheets separately',()=>{
+  const c=compiledApp(),m=c.currentMeeting=c.createDefaultMeeting(false);
+  const html=()=>c.buildA4Page1Html(m.signatures,m.signatures.length,1);
+  assert.match(html(),/未簽名/);assert.doesNotMatch(html(),/紙本空白簽到表/);
+  m.signatures=[{...lin,id:'s',signatureDataUrl:ink}];assert.match(html(),/待補齊/);
+  c.meetingAudit=()=>({ready:true});assert.match(html(),/正式紀錄/);
+  m.isBlankSheet=true;m.signatures=[null,null];assert.match(html(),/紙本空白簽到表/);
+  assert.doesNotMatch(html(),/未簽名|正式紀錄/);
+});
+test('duplicate signatures count once per worker, preserving namesakes and every signature row',()=>{
+  const c=compiledApp(),m=c.currentMeeting=c.createDefaultMeeting(false);
+  m.signatures=['one','one','two'].map((workerId,i)=>({...lin,workerId,id:'s'+i,signatureDataUrl:ink}));
+  const html=c.buildA4Page1Html(m.signatures,3,1);
+  assert.match(html,/實到 2 人.*簽名 3 筆/);assert.equal(html.split(ink).length-1,3);
+  assert.match(c.buildA4ContinuationPageHtml(m.signatures.slice(2),2,2,2,3),/實到 2 人/);
+  assert.equal(c.meetingAudit(m).items.find(i=>i.key==='signatures').label,'已簽 2 人');
+});
+test('enterprise CSV and archive distinguish repeat signatures and uncertain legacy headcounts',async()=>{
+  const c=compiledApp(),rows=[1,2].map(id=>({...lin,id:'sig'+id,workerId:'same',signatureDataUrl:ink}));
+  let csv;
+  Object.assign(c,{ent:{records:[{payload:{signatures:rows}},{signersCount:4}]},getProj:()=>({name:'測試'}),
+    requireDetails:()=>true,isEnterprisePlanActive:()=>true,Blob,URL:{createObjectURL:b=>{csv=b;return 'blob:x'}}});
+  c.document.createElement=()=>({click:noop});
+  vm.runInNewContext(part('projects','const getEnterpriseMeetingData','function recordAttendanceLabel')+
+    part('projects','window.exportEnterpriseRecordsCsv =','window.renderEnterpriseWorkspace = renderEnterpriseWorkspace'),c);
+  c.exportEnterpriseRecordsCsv();
+  const lines=(await csv.text()).split('\r\n');
+  assert.match(lines[0],/實到人數,簽名筆數,人數待核對/);
+  assert.deepEqual(lines[1].split(',').slice(10,13),['1','2','否']);
+  assert.deepEqual(lines[2].split(',').slice(10,13),['','4','是']);
+});
+test('legacy attendance groups only within a contractor and flags unverified duplicates',()=>{
+  const c=compiledApp(),s={...lin,signatureDataUrl:ink};
+  const m={signatures:[s,s,{...s,contractor:'乙'},{...s,workerId:'w1'},{...s,workerId:'w2'}]};
+  assert.equal(c.meetingAttendance(m).people,3);assert.equal(c.meetingAttendance(m).needsCheck,true);
+  assert.equal(c.meetingAttendance(m).entries,5);
+});
+test('a third photo blocks workspace merge without changing local evidence',()=>{
+  const c=compiledApp(),m=c.currentMeeting=c.createDefaultMeeting(false);
+  m.photos=[ink,'data:image/png;base64,BBBB'];c.upsertCurrentIntoSavedList();
+  const original=JSON.stringify(c.savedMeetings);
+  assert.throws(()=>c.reconcileWorkspace({savedMeetings:[{...m,photos:['data:image/png;base64,CCCC']}]}),/照片/);
+  assert.equal(JSON.stringify(c.savedMeetings),original);assert.equal(m.photos.length,2);
+});
+test('same legacy photo in both slots remains independently removable after reload',async()=>{
+  const {c}=fieldApp(),m=c.currentMeeting;m.photos=[ink,ink];const offline=structuredClone(m);
+  await c.removeSitePhoto(0);
+  const stored=JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).currentMeeting;
+  const merged=c.mergeMeetingPair(offline,stored);
+  assert.equal(merged.photos.length,1);assert.equal(merged.deletedPhotoIds.length,1);
+  assert.notEqual(merged.photoIds[0],merged.deletedPhotoIds[0]);
+});
+test('standalone Drive upload persists merged photo identities and refreshes the local preview',async()=>{
+  const c=workspace(),fetch=c.driveApiFetch;let refreshed=0;
+  c.renderSitePhotosPreview=()=>refreshed++;
+  Object.assign(c.currentMeeting,{updatedAt:3,cloudProjectFileId:'file',photos:[ink]});
+  c.remote.savedMeetings[0].photos=['data:image/png;base64,BBBB'];
+  c.driveApiFetch=async(url,opts)=>{
+    if(url.endsWith('?alt=media'))return {headers:{get:()=>'"v5"'},json:async()=>({meeting:c.remote.savedMeetings[0]})};
+    if(!opts)return fetch(url,opts);
+    c.writes.push(opts);return {ok:true,json:async()=>({id:'file',version:'6'})};
+  };
+  await c.saveCurrentProjectToDrive();assert.equal(c.writes.length,1,c.msg);
+  const uploaded=JSON.parse(await c.writes[0].body.text()).meeting;
+  assert.equal(uploaded.photos.length,2);assert.deepEqual([...c.currentMeeting.photoIds],uploaded.photoIds);
+  assert.equal(refreshed,1);
+  assert.deepEqual(JSON.parse(c.localStorage.getItem('tbm_snapshot_v6')).currentMeeting.photos,uploaded.photos);
+});
+test('photo removal propagates independently from sign-ins in 100 alternating sync rounds',()=>{
+  const c=compiledApp(),a=c.createDefaultMeeting(false);
+  a.photos=[ink];const b=structuredClone(a);
+  b.deletedPhotoIds=c.meetingPhotoIds(b);b.photos=[];
+  let state=b;
+  for(let i=0;i<100;i++){
+    const other={...a,updatedAt:a.updatedAt+i,signatures:[{...lin,id:'s'+i,workerId:'worker',signatureDataUrl:ink}]};
+    state=i%2?c.mergeMeetingPair(state,other):c.mergeMeetingPair(other,state);
+    assert.equal(state.photos.length,0);assert.equal(state.signatures.length,i+1);
+  }
+  assert.equal(c.meetingAttendance(state).people,1);
+});
+test('report filename and all page types carry the same status',()=>{
+  const c=compiledApp(),m=c.currentMeeting=c.createDefaultMeeting(false);
+  const check=status=>{
+    for(const text of [c.buildExportFilename('pdf'),c.buildA4Page1Html(m.signatures,m.signatures.length,3),
+      c.buildA4ContinuationPageHtml([],0,2,3,m.signatures.length),c.buildA4HazardContinuationPageHtml([],0,[],0,0,0,3,3)])
+      assert.ok(text.includes(status),status);
+  };
+  check('未簽名');m.signatures=[{...lin,signatureDataUrl:ink}];check('待補齊');
+  c.meetingAudit=()=>({ready:true});check('正式紀錄');m.isBlankSheet=true;m.signatures=[null];check('空白簽名表');
+});

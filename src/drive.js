@@ -695,7 +695,7 @@ async function writeDriveProject() {
       projectName: m.projectName || '未命名工程',
       date: m.date,
       location: m.location,
-      signedCount: String((payload.meeting.signatures || []).length),
+      signedCount: String(meetingAttendance(payload.meeting).people),
     });
     const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
     let savedFile = null;
@@ -732,6 +732,10 @@ async function writeDriveProject() {
     const merged=mergeMeetingPair(payload.meeting,m);
     m.signatures=merged.signatures;
     m.deletedSignatureIds=merged.deletedSignatureIds;
+    m.photos=merged.photos;
+    m.photoIds=merged.photoIds;
+    m.deletedPhotoIds=merged.deletedPhotoIds;
+    refreshSyncedEvidence();
     renderSignedWorkersList();
     renderRosterChips();
     if (await persistAllStateImmediately(false)===false) throw Error('已上傳，本機存檔失敗，請檢查剩餘空間。');
@@ -936,6 +940,58 @@ async function verifyDriveWrite(response,base) {
   return result;
 }
 function removalDoc(value) { return typeof value==='string'?value:value.docNo; }
+// Photos are immutable. Older records only stored data URLs, so derive the
+// same ID offline on every device, even if two legacy slots contain one image.
+function meetingPhotoIds(m) {
+  const photos = m.photos || [];
+  if (m.photoIds != null) {
+    if (!Array.isArray(m.photoIds) || m.photoIds.length !== photos.length ||
+        new Set(m.photoIds).size !== photos.length ||
+        m.photoIds.some(id => typeof id !== 'string' || !id))
+      throw Error('照片識別資料不一致，請先核對兩端紀錄。');
+    return [...m.photoIds];
+  }
+  const occurrences = new Map();
+  return photos.map(src => {
+    const key = sha256HexSync(src);
+    const n = occurrences.get(key) || 0;
+    occurrences.set(key, n + 1);
+    return 'legacy-photo-' + key + '-' + n;
+  });
+}
+
+function mergeMeetingPhotos(a, b) {
+  const removed = new Set();
+  const images = new Map();
+  const orders = [];
+  for (const m of [a,b]) {
+    if (m.deletedPhotoIds != null && (!Array.isArray(m.deletedPhotoIds) ||
+        m.deletedPhotoIds.some(id => typeof id !== 'string' || !id)))
+      throw Error('照片刪除紀錄異常，已停止同步。');
+    for (const id of m.deletedPhotoIds || []) removed.add(id);
+    const order = meetingPhotoIds(m);
+    orders.push(order);
+    order.forEach((id,i) => {
+      if (images.has(id) && images.get(id) !== m.photos[i])
+        throw Error('同一張照片有不同內容，請先核對兩端紀錄。');
+      images.set(id,m.photos[i]);
+    });
+  }
+  for (const id of removed) images.delete(id);
+  if (images.size > 2)
+    throw Error('兩端合計超過 2 張照片，已暫停同步。請先分別匯出 PDF 備份，再移除不需要的照片後重試。');
+  const ids = [...images.keys()];
+  // Preserve an existing complete ordering. Break ties for concurrent additions.
+  const full = orders.filter(order => order.length === ids.length && order.every(id => images.has(id)));
+  const photoIds = full.length && full.every(order => order[0] === full[0][0]) ? full[0] : ids.sort();
+  return {photos:photoIds.map(id => images.get(id)), photoIds, deletedPhotoIds:[...removed].sort()};
+}
+
+function refreshSyncedEvidence() {
+  if (typeof renderSitePhotosPreview === 'function') renderSitePhotosPreview();
+  if (window.activeTab === 3 || window.isPcSplitMode) renderA4Report();
+}
+
 function mergeMeetingPair(prev,m) {
   prev=structuredClone(prev);
   m=structuredClone(m);
@@ -966,7 +1022,7 @@ function mergeMeetingPair(prev,m) {
     }
     signatures.set(id, merged);
   }
-  const result={...next,signatures:[...signatures.values()],deletedSignatureIds:[...deleted]};
+  const result={...next,...mergeMeetingPhotos(old,next),signatures:[...signatures.values()],deletedSignatureIds:[...deleted]};
   if (old.relayKey && old.relayPublished!==false && !next.relayKey && next.relayPublished===undefined) {
     for (const k of ['relayKey','relayRevision','relayExpiresAt','relayBasis','relayPublished']) result[k]=old[k];
   }
@@ -1076,7 +1132,7 @@ function mergeCloudDatabaseIntoLocal(cloudData,writing=false) {
     }
   }
   if (!writing || briefingKey(before)!==briefingKey(window.currentMeeting) || before.docNo!==window.currentMeeting.docNo) syncFormFromCurrentMeeting();
-  else renderSignedWorkersList();
+  else { renderSignedWorkersList(); refreshSyncedEvidence(); }
   persistAllStateImmediately(false,true);
 }
 

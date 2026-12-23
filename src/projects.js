@@ -412,6 +412,18 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
 
   const getEnterpriseMeetingData = (r) => r?.payload || r?.meetingData || {};
+  function recordAttendance(record) {
+    const data = getEnterpriseMeetingData(record);
+    const rows = data.signatures?.filter(Boolean) || [];
+    const entries = rows.length || Number(record.signersCount) || 0;
+    if (!rows.length) return {people:entries ? '' : 0, entries, needsCheck:entries > 0};
+    const count = meetingAttendance(data);
+    return {people:count.people, entries, needsCheck:count.needsCheck || count.entries !== entries};
+  }
+  function recordAttendanceLabel(record) {
+    const {people, entries, needsCheck} = recordAttendance(record);
+    return `${people === '' ? '' : '實到 ' + people + ' 人｜'}簽名 ${entries} 筆${needsCheck ? '（待核對）' : ''}`;
+  }
   let detailRequest = 0;
   let projectRequest = 0;
   let photoEpoch = 0;
@@ -568,7 +580,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (sigCount > 0) {
       askEnterpriseConfirm(
         '目前已有人員簽名',
-        `目前會議（${window.currentMeeting.docNo || ''}）已有 ${sigCount} 人簽名。為避免修改已簽署內容，是否保留原紀錄並另開新單套用「${p.name}」？`,
+        `目前會議（${window.currentMeeting.docNo || ''}）已有 ${sigCount} 筆簽名。為避免修改已簽署內容，是否保留原紀錄並另開新單套用「${p.name}」？`,
         () => doApply(true)
       );
       return;
@@ -692,6 +704,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       let photosOmitted = false;
       if (JSON.stringify(snap).length > 750000 && Array.isArray(snap.photos) && snap.photos.length) {
         snap.photos = [];
+        snap.photoIds = [];
         photosOmitted = true;
       }
       if (JSON.stringify(snap).length > 950000) {
@@ -1429,7 +1442,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       }).length;
       const kpiHtml = `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2"><div class="rounded-xl border px-3 py-2 ${ent.detailErrors?.includes('records') ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">今日紀錄</div><div class="text-sm font-black tabular-nums">${todayRecordLabel(todayCnt)}</div></div><div class="rounded-xl border px-3 py-2 ${pend > 0 ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">待覆核</div><div class="text-sm font-black tabular-nums">${pend} 筆</div></div><div class="rounded-xl border bg-white border-slate-200 text-emerald-700 px-3 py-2"><div class="text-[0.68rem] text-slate-500">已核備歸檔</div><div class="text-sm font-black tabular-nums">${approvedCnt} 筆</div></div><div class="rounded-xl border px-3 py-2 ${missingPhotoCnt > 0 ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-white border-slate-200 text-slate-900'}"><div class="text-[0.68rem] opacity-75">缺現場照片</div><div class="text-sm font-black tabular-nums">${missingPhotoCnt} 筆</div></div></div>`;
       const archBanner = arch ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"><div><i class="fa-solid fa-box-archive mr-1.5 text-amber-600"></i><strong>此專案已結案封存</strong>（${escapeHtml(p.archivedAt || '')}），歷史紀錄保留唯讀，無法再送交新單據。</div>${isPm ? '<button type="button" onclick="setEnterpriseSubTab(\'settings\')" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-[0.72rem]">前往專案設定</button>' : ''}</div>` : '';
-      const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ 簽名 ${r.signersCount || 0} 人</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
+      const rows = list.length ? list.map((r) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-1.5 mb-0.5"><span class="font-mono text-[0.72rem] font-bold px-2 py-0.5 rounded bg-slate-100">${escapeHtml(r.displayDocNo || r.docNo)}</span><span class="text-[0.72rem] text-slate-500">${escapeHtml(r.date)} ${escapeHtml(r.time)}</span>${r.status === 'approved' ? '<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">已核備歸檔</span>' : `<span class="text-[0.7rem] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">待 ${escapeHtml(p.pmName)} 覆核</span>`}</div><div class="text-xs font-bold text-slate-900 truncate">${escapeHtml(r.workSummary || r.projectName)}</div><div class="text-[0.72rem] text-slate-500">送件：${escapeHtml(r.submittedBy)} ｜ 承攬商：${escapeHtml(r.contractor || '-')} ｜ ${recordAttendanceLabel(r)}</div></div><div class="flex gap-1.5"><button type="button" onclick="openEnterpriseRecordInViewer('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">開啟 A4</button>${r.status !== 'approved' && isPm ? `<button type="button" onclick="approveEnterpriseRecord('${typeof eventArg === 'function' ? eventArg(r.id) : escapeHtml(r.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-600 text-white">核備簽認</button>` : ''}</div></div>`).join('') : '<div class="text-center py-6 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無紀錄，完成會議後可於「報表歸檔」按「送交專案檔案室」。</div>';
       body = `<div class="p-4 space-y-3 bg-slate-50/50">${archBanner}${kpiHtml}${projectDayPanel(p)}<div class="flex flex-wrap items-center justify-between gap-2"><div class="flex gap-1.5"><button type="button" onclick="setEnterpriseArchiveFilter('all')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200'}">全部 (${ent.records.length})</button><button type="button" onclick="setEnterpriseArchiveFilter('pending')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'pending' ? 'bg-amber-600 text-white' : 'bg-white border border-slate-200'}">待覆核 (${pend})</button><button type="button" onclick="setEnterpriseArchiveFilter('approved')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${ent.archiveFilter === 'approved' ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-200'}">已核備 (${ent.records.length - pend})</button></div><div class="flex gap-1.5"><button type="button" onclick="applyEnterpriseProjectToMeeting()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">套用至表單</button><button type="button" onclick="exportEnterpriseHandoverPack()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white border border-slate-300">匯出完整備份</button><button type="button" onclick="exportEnterpriseRecordsCsv()" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-900 text-white hover:bg-slate-800">匯出 CSV 總表</button></div></div><div class="space-y-2">${rows}</div></div>`;
     } else if (ent.activeSubTab === 'inspections') {
       const f = ent.inspectionFilter || 'all';
@@ -2230,13 +2243,14 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const s = String(v ?? '');
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const header = ['單號', '會議日期', '時間', '工程名稱', '作業地點', '承攬商', '主持人', '危害數', '對策數', '照片數', '實到簽名數', '審核狀態', '送件人', '核備人'];
+    const header = ['單號', '會議日期', '時間', '工程名稱', '作業地點', '承攬商', '主持人', '危害數', '對策數', '照片數', '實到人數', '簽名筆數', '人數待核對', '審核狀態', '送件人', '核備人'];
     const lines = [header.map(esc).join(',')];
     ent.records.forEach((r) => {
       const d = getEnterpriseMeetingData(r);
       const hazardsCnt = Array.isArray(d.hazards) ? d.hazards.length : (r.hazardsCount ?? '');
       const measuresCnt = Array.isArray(d.measures) ? d.measures.length : (r.measuresCount ?? '');
       const photosCnt = Array.isArray(d.photos) ? d.photos.length : (r.photosCount ?? 0);
+      const attendance = recordAttendance(r);
       const statusText = r.status === 'approved' ? '已核備歸檔' : '待覆核';
       lines.push([
         r.displayDocNo || r.docNo || '',
@@ -2249,7 +2263,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         hazardsCnt,
         measuresCnt,
         photosCnt,
-        r.signersCount || 0,
+        attendance.people, attendance.entries, attendance.needsCheck ? "是" : "否",
         statusText,
         r.submittedBy || '',
         r.approvedBy || '',

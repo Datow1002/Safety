@@ -70,12 +70,23 @@ function computeMeetingIntegrityCode(m) {
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
 }
 
+function reportStatus(m, audit) {
+  if (m.isBlankSheet) return '空白簽名表';
+  if (!(m.signatures || []).some(Boolean)) return '未簽名';
+  return audit.ready ? '正式紀錄' : '待補齊';
+}
+
+function reportAttendance(m, rows) {
+  const {people,needsCheck} = meetingAttendance(m);
+  return `實到 ${people} 人｜簽名 ${rows} 筆${needsCheck ? '（同名待核對）' : ''}`;
+}
+
 function buildReportIntegrityFooterHtml(m) {
   const code = computeMeetingIntegrityCode(m);
   const sigs = Array.isArray(m?.signatures) ? m.signatures.filter(Boolean) : [];
   const qrCnt = sigs.filter((s) => /^gsig_/.test(String(s?.id || ''))).length;
 const localCnt = sigs.length - qrCnt;
-const srcText = sigs.length ? `簽署來源：本機 ${localCnt}／掃碼 ${qrCnt}` : '紙本空白簽到表';
+const srcText = m.isBlankSheet ? '紙本空白簽到表' : sigs.length ? `簽署來源：本機 ${localCnt} 筆／掃碼 ${qrCnt} 筆` : '尚未簽名';
 const now = new Date(), z = (n) => String(n).padStart(2, '0');
 const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
 return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5px; color:#64748b; margin-top:3px; padding:0 2px; font-family:monospace;"><span>檢核碼 (SHA-256)：${code} ｜ ${srcText}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div>`;
@@ -185,15 +196,15 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
       ? `<div style="font-size:11px; font-weight:800; color:#334155; letter-spacing:0.5px;">${escapeHtml(bp.name)}</div>`
       : '';
 
-  const draftBadge = m.isBlankSheet ? '（空白簽名表）' : '';
+  const statusBadge = `（${reportStatus(m,audit)}）`;
 
   const sigHeaderSuffix = m.isBlankSheet
     ? page1Sigs.length < totalSigsCount
       ? `<span style="color:#fbbf24;">空白簽名欄：共 ${totalSigsCount} 位（本頁 ${page1Sigs.length} 位，續下頁）</span>`
       : `<span style="color:#fbbf24;">空白簽名欄：共 ${totalSigsCount} 位</span>`
     : page1Sigs.length < totalSigsCount
-      ? `<span style="color:#fbbf24;">實到總人數：共 ${totalSigsCount} 人（本頁 ${page1Sigs.length} 人，續下頁）</span>`
-      : `<span style="color:#fbbf24;">實到簽名人數：共 ${totalSigsCount} 人</span>`;
+      ? `<span style="color:#fbbf24;">${reportAttendance(m,totalSigsCount)}（本頁 ${page1Sigs.length} 筆）</span>`
+      : `<span style="color:#fbbf24;">${reportAttendance(m,totalSigsCount)}</span>`;
 
   return `
     <div class="report-body" style="display:flex; flex-direction:column; gap:${tableGap}px; flex:1;">
@@ -212,7 +223,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
           <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${statusBadge}</td>
         </tr>
       </table>
 
@@ -336,7 +347,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
     ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
     : `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
 
-  const draftBadge = m.isBlankSheet ? '（空白簽名表）' : '';
+  const statusBadge = `（${reportStatus(m,audit)}）`;
 
   return `
     <div class="report-body" style="display:flex; flex-direction:column; gap:6px; flex:1;">
@@ -354,7 +365,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
           <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${statusBadge}</td>
         </tr>
       </table>
 
@@ -366,8 +377,8 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
         <tr>
           <th colspan="10" style="background-color:#0f172a; color:#ffffff; text-align:left; padding:5px 8px 7px 8px;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span>【續頁簽名確認】本人已清楚了解第 1 頁所述危害與防範對策並承諾確實遵守</span>
-              <span style="color:#fbbf24;">第 ${startIdx + 1}～${startIdx + sliceSigs.length} 位（${m.isBlankSheet ? '空白簽名欄共' : '全案共'} ${totalSigsCount} ${m.isBlankSheet ? '位' : '人'}）</span>
+              <span>【續頁簽名確認】本人已清楚了解本表各頁所述危害與防範對策並承諾確實遵守</span>
+              <span style="color:#fbbf24;">第 ${startIdx + 1}～${startIdx + sliceSigs.length} ${m.isBlankSheet ? `位（空白簽名欄共 ${totalSigsCount} 位）` : `筆｜${reportAttendance(m,totalSigsCount)}`}</span>
             </div>
           </th>
         </tr>
@@ -420,7 +431,7 @@ function buildA4HazardContinuationPageHtml(
   const isoLogoCell = logoSrc
     ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:96px; object-fit:contain; display:block; margin:0 auto;">`
     : `<div style="font-size:11px; font-weight:900; color:#0f172a;">${escapeHtml(bp.name || 'SafeSite TBM')}</div>`;
-  const draftBadge = m.isBlankSheet ? '（空白簽名表）' : '';
+  const statusBadge = `（${reportStatus(m,audit)}）`;
   const hRange = sliceHazards.length ? `第 ${hStartIdx + 1}–${hStartIdx + sliceHazards.length} 項／共 ${totalHazards} 項` : '本頁無續項';
   const mRange = sliceMeasures.length ? `第 ${mStartIdx + 1}–${mStartIdx + sliceMeasures.length} 項／共 ${totalMeasures} 項` : '本頁無續項';
 
@@ -440,7 +451,7 @@ function buildA4HazardContinuationPageHtml(
           <td style="font-size:9px; padding:3px 6px; background:#ffffff;"><strong>會議單號：</strong><span style="font-family:monospace; font-weight:700;">${escapeHtml(formatDisplayDocNo(m.docNo))}</span></td>
         </tr>
         <tr>
-          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${draftBadge}</td>
+          <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>版次／頁次：</strong><span style="font-family:monospace;">Rev.2 ｜ ${pageNum} / ${totalPages}</span>${statusBadge}</td>
         </tr>
       </table>
 
@@ -682,7 +693,7 @@ async function forEachReportPage(consume, meeting = window.currentMeeting) {
 function buildExportFilename(ext) {
   const m = window.currentMeeting;
   const project = (m.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
-  return `${formatDisplayDocNo(m.docNo)}_${project}_${meetingAudit(m).ready ? '會議紀錄' : '草稿'}.${ext}`;
+  return `${formatDisplayDocNo(m.docNo)}_${project}_${reportStatus(m,meetingAudit(m))}.${ext}`;
 }
 
 async function generateSinglePagePdfBlob(meeting = window.currentMeeting) {

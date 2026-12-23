@@ -526,14 +526,15 @@ function renderRosterModalList() {
 
 function renderSignedWorkersList() {
   const sigs = window.currentMeeting.signatures || [];
-  document.getElementById('tabSignedBadge').textContent = sigs.length;
+  const {people,needsCheck} = meetingAttendance(window.currentMeeting);
+  document.getElementById('tabSignedBadge').textContent = people;
   updateKpiDashboardStrip();
   const mobBadge = document.getElementById('mobNavSignedBadge');
   if (mobBadge) {
-    mobBadge.textContent = sigs.length;
+    mobBadge.textContent = people;
     mobBadge.classList.toggle('hidden', sigs.length === 0);
   }
-  document.getElementById('signedCountPill').textContent = `${sigs.length} 人`;
+  document.getElementById('signedCountPill').textContent = `${people} 人・${sigs.length} 筆${needsCheck ? "（同名待核對）" : ""}`;
   const container = document.getElementById('signedWorkersList');
   if (sigs.length === 0) {
     container.innerHTML =

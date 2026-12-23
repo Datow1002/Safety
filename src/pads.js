@@ -405,7 +405,7 @@ async function submitLocalSignature(full, more, confirmed = null) {
   clearInlineCanvas();
   clearFullscreenCanvas();
   saveDraftUiState();
-  byId('fsSignedCountLabel').textContent = '已簽 ' + m.signatures.length + ' 人';
+  byId('fsSignedCountLabel').textContent = '已簽 ' + meetingAttendance(m).people + ' 人';
   renderFullscreenRosterStrip();
   if (full && !more) closeSoloFullscreenSignature();
   showToast(`已加入 ${name} 的簽名${more ? '，請下一位簽名' : ''}`, 'success');

@@ -77,7 +77,7 @@ function openSoloFullscreenSignature() {
   document.getElementById('fsSignerContractor').value =
     document.getElementById('signerContractorInput').value || window.currentMeeting.contractor || '';
   document.getElementById('fsSignedCountLabel').textContent =
-    `已簽 ${(window.currentMeeting.signatures || []).length} 人`;
+    `已簽 ${meetingAttendance(window.currentMeeting).people} 人`;
   renderFullscreenRosterStrip();
   syncFullscreenModalViewport();
   requestAnimationFrame(() => {
@@ -126,7 +126,7 @@ function commitWorkerSignature(name, contractor, role, sigDataUrl) {
   renderSignedWorkersList();
   const fsCountEl = document.getElementById('fsSignedCountLabel');
   if (fsCountEl) {
-    fsCountEl.textContent = `已簽 ${(window.currentMeeting.signatures || []).length} 人`;
+    fsCountEl.textContent = `已簽 ${meetingAttendance(window.currentMeeting).people} 人`;
     if (typeof flashFieldAttention === 'function') flashFieldAttention(fsCountEl);
   }
   return persistAllStateImmediately(true);
