@@ -257,6 +257,8 @@ function computePdfArchiveRevision(m) {
     preChecks: m.preChecks || [],
     notApplicable: m.notApplicable || [],
     naChecks: m.naChecks || [],
+    ...(m.envConfirmation ? { envConfirmation: m.envConfirmation } : {}),
+    ...(m.jhaAssessment ? { jhaAssessment: m.jhaAssessment } : {}),
     photos: photosSig,
     signatures: sigsSig,
     watermark: !!window.isFreePlanActive?.(),
