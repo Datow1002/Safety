@@ -822,3 +822,52 @@ test('manual identity edits invalidate selected worker and existing ink',()=>{
   const {c}=localPad();c.selectedSignerId='old';c.resetSignerIdentity();
   assert.equal(c.selectedSignerId,'');assert.ok(c.cleared);
 });
+test('a later sign-in from an older device preserves a corrected role in either merge order',async()=>{
+  const {c,fields,sig}=signedRecord(),other=structuredClone(c.currentMeeting);
+  c.openEditSignedWorkerModal(0);fields.editSignedRoleInput.value='工頭';await c.saveEditedSignedWorker();
+  other.updatedAt=c.currentMeeting.updatedAt+500;
+  other.signatures.push({...lin,id:'second',name:'王',signatureDataUrl:ink});
+  for (const pair of [[other,c.currentMeeting],[c.currentMeeting,other]]){
+    const merged=c.mergeMeetingPair(...pair);
+    assert.equal(merged.signatures.length,2);
+    assert.equal(merged.signatures.find(s=>s.id===sig.id).role,'工頭');
+    assert.equal(merged.signatures.find(s=>s.id===sig.id).signatureDataUrl,ink);
+  }
+});
+test('role save follows the live signature after a cloud refresh replaces objects',async()=>{
+  const {c,fields}=signedRecord();let release;
+  c.persistAllStateImmediately=()=>new Promise(r=>release=r);
+  c.openEditSignedWorkerModal(0);fields.editSignedRoleInput.value='工頭';
+  const pending=c.saveEditedSignedWorker();
+  c.currentMeeting.signatures=structuredClone(c.currentMeeting.signatures);
+  release(true);await pending;
+  assert.equal(c.currentMeeting.signatures[0].role,'工頭');
+  assert.equal(c.savedMeetings[0].signatures[0].role,'工頭');
+});
+test('deletion keeps other remote removals received while waiting for storage',async()=>{
+  const {c}=signedRecord();let release;
+  c.persistAllStateImmediately=()=>new Promise(r=>release=r);
+  c.deleteSignatureRecord(0);const pending=c.accept();
+  c.currentMeeting.deletedSignatureIds=['other'];
+  release(true);await pending;
+  assert.ok(c.currentMeeting.deletedSignatureIds.includes('other'));
+  assert.ok(c.currentMeeting.deletedSignatureIds.includes('gsig_1'));
+});
+test('concurrent different edits at the same role revision stop sync instead of losing a correction',()=>{
+  const {c,sig}=signedRecord();Object.assign(sig,{role:'工頭',roleRevision:1});
+  const other=structuredClone(c.currentMeeting);
+  other.signatures[0].role='監工';other.updatedAt++;
+  assert.throws(()=>c.mergeMeetingPair(c.currentMeeting,other),/衝突/);
+  other.signatures[0].roleRevision=2;
+  assert.equal(c.mergeMeetingPair(other,c.currentMeeting).signatures[0].role,'監工');
+  other.deletedSignatureIds=[sig.id];
+  assert.equal(c.mergeMeetingPair(other,c.currentMeeting).signatures.length,0);
+});
+test('a deleted signature cannot be reported as successfully edited during a delayed role save',async()=>{
+  const {c,fields}=signedRecord();let release;
+  c.persistAllStateImmediately=()=>new Promise(r=>release=r);
+  c.openEditSignedWorkerModal(0);fields.editSignedRoleInput.value='工頭';
+  const pending=c.saveEditedSignedWorker();
+  c.currentMeeting.signatures=[];release(true);await pending;
+  assert.equal(c.currentMeeting.signatures.length,0);assert.match(c.msg,/重新核對/);
+});

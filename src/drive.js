@@ -952,7 +952,19 @@ function mergeMeetingPair(prev,m) {
     if (deleted.has(id)) continue;
     const prior=signatures.get(id);
     if (prior && (prior.signatureDataUrl!==sig.signatureDataUrl || prior.name!==sig.name || prior.contractor!==sig.contractor || (prior.workerId && sig.workerId && prior.workerId!==sig.workerId))) conflict();
-    signatures.set(id,prior?.workerId && !sig.workerId ? {...sig,workerId:prior.workerId} : sig);
+    // A new sign-in advances the meeting timestamp, not every worker's role.
+    const merged = prior?.workerId && !sig.workerId ? {...sig,workerId:prior.workerId} : sig;
+    if (prior) {
+      const previous = prior.roleRevision ?? 0;
+      const incoming = sig.roleRevision ?? 0;
+      if (![previous, incoming].every(v => Number.isSafeInteger(v) && v >= 0)) conflict();
+      if (previous === incoming && previous > 0 && prior.role !== sig.role) conflict();
+      if (previous > incoming) {
+        merged.role = prior.role;
+        merged.roleRevision = previous;
+      }
+    }
+    signatures.set(id, merged);
   }
   const result={...next,signatures:[...signatures.values()],deletedSignatureIds:[...deleted]};
   if (old.relayKey && old.relayPublished!==false && !next.relayKey && next.relayPublished===undefined) {
