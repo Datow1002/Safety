@@ -331,7 +331,9 @@ function syncFullscreenModalViewport() {
   }
 }
 
-function submitLocalSignature(full, more, repeat = false) {
+const pendingLocalSignatures = new WeakMap();
+async function submitLocalSignature(full, more, confirmed = null) {
+  if (window.localSigningBusy) return;
   const m = window.currentMeeting;
   const issue = meetingAudit(m).briefing;
   if (issue) {
@@ -349,18 +351,47 @@ function submitLocalSignature(full, more, repeat = false) {
   const matches=window.workerRoster.filter(w=>workerKey(w)===personKey);
   const identity=matches.length===1 ? matches[0] : matches.find(w=>w.workerId===window.selectedSignerId);
   if (matches.length>1 && !identity) return showToast('有同名人員，請先從點名名冊選擇正確的人員。','error');
-  if (!repeat && m.signatures.some(s=>identity?.workerId && s.workerId ? identity.workerId===s.workerId : workerKey(s)===personKey)) {
+  const workerId = identity?.workerId || '';
+  const sameInput = entry => entry && entry.name === name && entry.contractor === contractor &&
+    entry.role === role && entry.cropped === cropped && entry.workerId === workerId;
+  const input = {name, contractor, role, cropped, workerId};
+  const pending = pendingLocalSignatures.get(m);
+  const retry = sameInput(pending) && m.signatures.some(s => s.id === pending.id && s.signatureDataUrl === cropped);
+  if (!retry && !sameInput(confirmed) && m.signatures.some(s=>identity?.workerId && s.workerId ? identity.workerId===s.workerId : workerKey(s)===personKey)) {
     openConfirmDialog('確認重複簽到', `${contractor} 的「${name}」已有簽名，仍要新增一筆嗎？`, () => {
-      if (window.currentMeeting === m) submitLocalSignature(full, more, true);
+      if (window.currentMeeting === m) return submitLocalSignature(full, more, input);
     });
     return;
   }
+  window.localSigningBusy = true;
+  const fields = ['signerNameInput','fsSignerName','signerContractorInput','fsSignerContractor','signerRoleInput'].map(byId);
+  const values = fields.map(field => field.value);
+  const controls = [...fields, inlineSigCanvas, fsSigCanvas, ...document.querySelectorAll('button[onclick^="submitInlineSignature"],button[onclick^="submitFullscreenSignature"]')].filter(el => el && !el.inert);
+  try {
+    controls.forEach(el => el.inert = true);
+    const save = retry ? persistAllStateImmediately(true) : commitWorkerSignature(name, contractor, role, cropped);
+    // The first commit can assign a new roster ID when auto-remember is on.
+    const entry = retry ? pending : m.signatures[m.signatures.length - 1];
+    const id = entry.id;
+    pendingLocalSignatures.set(m, {...input, id, workerId:entry.workerId});
+    if (!await save) throw Error('unconfirmed');
+    pendingLocalSignatures.delete(m);
+    if (window.currentMeeting !== m || fields.some((el,i) => el.value !== values[i]) ||
+        !m.signatures.some(s => s.id === id) || !(full ? fsHasInk : inlineHasInk) ||
+        cropSignatureCanvasToDataUrl(full ? fsSigCanvas : inlineSigCanvas) !== cropped) return;
+  } catch {
+    if (window.currentMeeting === m) showToast('本機存檔未確認，請勿關閉頁面，請保留筆跡並重新送出。','error');
+    return;
+  } finally {
+    controls.forEach(el => el.inert = false);
+    window.localSigningBusy = false;
+  }
+  window.selectedSignerId = '';
   byId('signerNameInput').value = byId('fsSignerName').value = '';
   byId('signerRoleInput').value = '施工人員';
   byId('signerContractorInput').value = byId('fsSignerContractor').value = m.contractor;
   clearInlineCanvas();
   clearFullscreenCanvas();
-  commitWorkerSignature(name, contractor, role, cropped);
   saveDraftUiState();
   byId('fsSignedCountLabel').textContent = '已簽 ' + m.signatures.length + ' 人';
   renderFullscreenRosterStrip();
@@ -368,8 +399,8 @@ function submitLocalSignature(full, more, repeat = false) {
   showToast(`已加入 ${name} 的簽名${more ? '，請下一位簽名' : ''}`, 'success');
 }
 function submitInlineSignature() {
-  submitLocalSignature(false, false);
+  return submitLocalSignature(false, false);
 }
 function submitFullscreenSignature(more) {
-  submitLocalSignature(true, more);
+  return submitLocalSignature(true, more);
 }

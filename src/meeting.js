@@ -137,7 +137,7 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false, 
     upsertCurrentIntoSavedList();
   }
   const savedAt = (lastSaveTime = Math.max(Date.now(), lastSaveTime + 1));
-  const bundle = {
+  const bundle = structuredClone({
     currentMeeting: m,
     savedMeetings: staged?.savedMeetings ?? window.savedMeetings,
     ...rosterSnapshot(),
@@ -150,7 +150,7 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false, 
       signerContractor: byId('signerContractorInput').value,
       signerRole: byId('signerRoleInput').value,
     },
-  };
+  });
   // One atomic localStorage write covers reloads while the IndexedDB transaction is pending.
   let localOk = false;
   try {
