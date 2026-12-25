@@ -7,6 +7,7 @@ const EMBEDDED_REMOTE_RELAY_URL = 'https://safety-22a43-default-rtdb.asia-southe
 
 const PERSONAL_DRIVE_FOLDER_NAME = '工安工具箱會議_個人歸檔';
 const PERSONAL_DB_FILENAME = 'TBM_PERSONAL_DB_V5.json';
+const PERSONAL_ROSTER_FILENAME = 'TBM_PERSONAL_ROSTER_V1.json';
 const PROJECT_FILE_PREFIX = 'TBM專案_';
 
 const STORAGE_KEYS = {
@@ -92,6 +93,7 @@ window.googleAuthState = {
   folderId: null,
   folderUrl: null,
   dbFileId: null,
+  rosterFileId: null,
 };
 window.gasNativeState = { connected: false, email: '', folderUrl: '' };
 
@@ -99,6 +101,7 @@ let toastTimer = null;
 let confirmCallback = null;
 let silentRefreshTimer = null;
 let cloudAutoSyncDebounce = null;
+let rosterAutoSyncDebounce = null;
 
 window._pendingCloudAction = null;
 
