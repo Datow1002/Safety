@@ -146,7 +146,12 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
   const tableGap = compact ? 4 : 6;
   const reviewRowHeight = compact ? 36 : 44;
 
-  const minSigRows = mode === 'ppe-and-sign' ? 6 : 4;
+  const minSigRows =
+    page1Sigs.length < totalSigsCount
+      ? Math.ceil(page1Sigs.length / 2)
+      : mode === 'ppe-and-sign'
+        ? 6
+        : 4;
   const totalRowsNeeded = Math.max(minSigRows, Math.ceil(page1Sigs.length / 2));
   const sigRowHeight = compact
     ? totalRowsNeeded <= 6
@@ -516,8 +521,8 @@ function measureHtmlFitsA4(html, densityClass) {
   return fits;
 }
 
-function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}, report) {
-  return measureHtmlFitsA4(buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts, hazardOpts, report), densityClass);
+function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}, report, totalSigsCount = page1Sigs.length) {
+  return measureHtmlFitsA4(buildA4Page1Html(page1Sigs, totalSigsCount, 1, photoOpts, hazardOpts, report), densityClass);
 }
 
 function pickBestPhotoOpts(densityClass, renderFn, meeting) {
@@ -557,14 +562,14 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
   const minPhotoOpts = { photoHeight: 62, compact: true };
 
   let page1SigCount = sigs.length;
-  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts, {}, report)) {
-    let candidate = Math.min(sigs.length - 2, 16);
+  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts, {}, report, sigs.length)) {
+    let candidate = Math.min(sigs.length - 1, 16);
     if (candidate % 2 !== 0) candidate -= 1;
-    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts, {}, report)) candidate -= 2;
+    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts, {}, report, sigs.length)) candidate -= 2;
     page1SigCount = Math.max(4, candidate);
   }
   const candidatePage1Sigs = sigs.slice(0, page1SigCount);
-  if (measurePage1FitsSingleA4(candidatePage1Sigs, densityClass, minPhotoOpts, {}, report)) {
+  if (measurePage1FitsSingleA4(candidatePage1Sigs, densityClass, minPhotoOpts, {}, report, sigs.length)) {
     const photoOpts = pickBestPhotoOpts(densityClass, (opts) => buildA4Page1Html(candidatePage1Sigs, sigs.length, 1, opts, {}, report), m);
     const overflowSigs = sigs.slice(page1SigCount);
     const sigChunks = [];
@@ -616,7 +621,7 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
       report
     );
   if (sigs.length > 0 && !measureHtmlFitsA4(renderPpePage(sigs, 2, 2, minPhotoOpts), densityClass)) {
-    let candidate = Math.min(sigs.length - 2, mergedLastSlice ? 16 : 24);
+    let candidate = Math.min(sigs.length - 1, mergedLastSlice ? 16 : 24);
     if (candidate % 2 !== 0) candidate -= 1;
     while (candidate > 4 && !measureHtmlFitsA4(renderPpePage(sigs.slice(0, candidate), 2, 3, minPhotoOpts), densityClass)) candidate -= 2;
     ppePageSigCount = Math.max(4, candidate);
@@ -645,11 +650,17 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
 function mountPrintPages() {
   byId('printPages')?.remove();
   const archive = byId('archiveViewer')?.open;
-  if (!archive && (window.activeTab !== 3 || !window.currentMeeting || window._isInModalGuestPreview)) return;
+  if (!archive && ((window.activeTab !== 3 && !window.isPcSplitMode) || !window.currentMeeting || window._isInModalGuestPreview)) return;
+  const sourceEl = archive ? byId('archiveSheet') : byId(window.activeTab === 3 ? 'a4ReportSheet' : 'pcSplitPreviewMount');
+  if (!sourceEl) return;
   const mount = document.createElement('div');
   mount.id = 'printPages';
-  mount.innerHTML = byId(archive ? 'archiveSheet' : 'a4ReportSheet').innerHTML;
+  mount.innerHTML = sourceEl.innerHTML;
   document.body.appendChild(mount);
+}
+function printA4Report() {
+  mountPrintPages();
+  window.print();
 }
 window.addEventListener('beforeprint', mountPrintPages);
 window.addEventListener('afterprint', () => byId('printPages')?.remove());
@@ -678,6 +689,8 @@ async function forEachReportPage(consume, meeting = window.currentMeeting) {
         width: 794,
         height: 1123,
         windowWidth: 1024,
+        scrollX: 0,
+        scrollY: 0,
         logging: false,
         ignoreElements: (el) => el.parentNode === document.body && el !== stage,
       });

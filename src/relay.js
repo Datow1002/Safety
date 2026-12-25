@@ -66,9 +66,12 @@ function renderGuestRosterContractorFilters() {
     box.innerHTML = '<span class="text-[0.72rem] text-slate-400">目前名冊尚無人員資料</span>';
     return;
   }
+  const availableSet = new Set(contractors);
   if (!Array.isArray(m.shareRosterContractors)) {
     const curC = String(m.contractor || '').trim();
-    m.shareRosterContractors = curC && contractors.includes(curC) ? [curC] : contractors.slice();
+    m.shareRosterContractors = curC && availableSet.has(curC) ? [curC] : contractors.slice();
+  } else {
+    m.shareRosterContractors = m.shareRosterContractors.filter((c) => availableSet.has(c));
   }
   const selectedSet = new Set(m.shareRosterContractors);
   box.innerHTML = contractors
@@ -88,8 +91,12 @@ function toggleGuestRosterContractor(name, checked) {
   const m = window.currentMeeting;
   if (!m) return;
   const contractors = getAvailableRosterContractors();
-  const next = new Set(Array.isArray(m.shareRosterContractors) ? m.shareRosterContractors : contractors);
-  if (checked) next.add(name);
+  const availableSet = new Set(contractors);
+  const base = Array.isArray(m.shareRosterContractors)
+    ? m.shareRosterContractors.filter((c) => availableSet.has(c))
+    : contractors;
+  const next = new Set(base);
+  if (checked && availableSet.has(name)) next.add(name);
   else next.delete(name);
   m.shareRosterContractors = Array.from(next);
   renderGuestRosterContractorFilters();

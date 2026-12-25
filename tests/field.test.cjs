@@ -680,3 +680,91 @@ test('brand cancel isolation, localStorage owner mismatch wipe, multi-rotation i
   assert.match(csvText, /(?:^|,)'@SUM\(A1\)(?:,|$)/m);
   assert.match(csvText, /(?:^|,)'-bad(?:,|$)/m);
 });
+
+test('A4 9-signer pagination has no duplicate slot numbers, docNo is masked, stale role resets, and coalesced quota-full IDB saves succeed', async (t) => {
+  const { host: p } = await fixture(t);
+  await setup(p);
+
+  // 1. escapeHtml(0) preserves numeric zero
+  assert.equal(await p.evaluate(() => escapeHtml(0)), '0');
+
+  // 2. computePdfArchiveRevision changes when subtitle or weatherTemp changes
+  const revDiffs = await p.evaluate(() => {
+    const r0 = computePdfArchiveRevision(currentMeeting);
+    window.brandProfile.subtitle = 'NEW SUBTITLE';
+    const r1 = computePdfArchiveRevision(currentMeeting);
+    currentMeeting.weatherTemp = 31;
+    const r2 = computePdfArchiveRevision(currentMeeting);
+    return { d1: r0 !== r1, d2: r1 !== r2 };
+  });
+  assert.deepEqual(revDiffs, { d1: true, d2: true });
+
+  // 3. QR modal and guest preview mask full 16-hex docNo
+  await p.evaluate(() => openGuestQrModal());
+  await p.waitForSelector('#qrRelayStatusBanner[data-state="ok"]');
+  const qrTag = await p.innerText('#qrDocNoTag');
+  const fullDocNo = await p.evaluate(() => currentMeeting.docNo);
+  assert.notEqual(qrTag, fullDocNo);
+  assert.equal(qrTag, await p.evaluate((d) => formatDisplayDocNo(d), fullDocNo));
+  await p.evaluate(() => {
+    closeGuestQrModal();
+    previewGuestModeInModal();
+  });
+  const guestHeader = await p.innerText('#guestHeaderDocNo');
+  assert.ok(!guestHeader.includes(fullDocNo));
+  assert.ok(guestHeader.includes(qrTag));
+  await p.evaluate(() => exitGuestPreviewMode());
+
+  // 4. Typing a new name after selecting from roster resets stale role, while editing a manual signer preserves custom role
+  const roleChecks = await p.evaluate(async () => {
+    workerRoster = [{ workerId: 'w_high', name: '高空王', contractor: '甲', role: '高空作業員' }];
+    selectWorkerForSigning(0, true);
+    const fsName = byId('fsSignerName');
+    fsName.value = '新來人員';
+    fsName.dispatchEvent(new Event('input', { bubbles: true }));
+    const afterRosterOverride = byId('signerRoleInput').value;
+    byId('signerRoleInput').value = '電焊工';
+    const inlineName = byId('signerNameInput');
+    inlineName.value = '新來人員修正';
+    inlineName.dispatchEvent(new Event('input', { bubbles: true }));
+    const afterManualTypoFix = byId('signerRoleInput').value;
+    return { afterRosterOverride, afterManualTypoFix };
+  });
+  assert.deepEqual(roleChecks, { afterRosterOverride: '施工人員', afterManualTypoFix: '電焊工' });
+
+  // 5. A4 pagination with 9 signatures has strictly unique sequential slot numbers (no duplicate blank slots)
+  await p.evaluate(() => openSoloFullscreenSignature());
+  await fsSign(p, '測試一');
+  const slotCheck = await p.evaluate(() => {
+    const m = currentMeeting;
+    const base = m.signatures[0];
+    m.hazards = Array.from({ length: 12 }, (_, i) => '危害項目' + (i + 1) + '：機電管路高處作業風險');
+    m.measures = Array.from({ length: 12 }, (_, i) => '對策項目' + (i + 1) + '：配戴安全帶並落實斷電上鎖');
+    m.signatures = Array.from({ length: 9 }, (_, i) => ({ ...base, id: 'sig9_' + i, name: '人員' + (i + 1) }));
+    switchTab(3);
+    const nums = [...document.querySelectorAll('#a4ReportSheet .report-signatures tbody tr td:nth-child(1), #a4ReportSheet .report-signatures tbody tr td:nth-child(6)')]
+      .map((td) => td.textContent.trim())
+      .filter(Boolean);
+    const unique = new Set(nums);
+    return { total: nums.length, unique: unique.size, hasDupes: nums.length !== unique.size };
+  });
+  assert.equal(slotCheck.hasDupes, false);
+  assert.ok(slotCheck.total >= 9);
+
+  // 6. Coalesced saves when localStorage throws QuotaExceededError still resolve true via IndexedDB
+  const coalescedOk = await p.evaluate(async () => {
+    cloneMeetingAsToday();
+    await saveQueue;
+    const origSetItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw Error('quota'); };
+    try {
+      const p1 = persistAllStateImmediately(false);
+      const p2 = persistAllStateImmediately(false);
+      const [r1, r2] = await Promise.all([p1, p2]);
+      return [r1, r2];
+    } finally {
+      Storage.prototype.setItem = origSetItem;
+    }
+  });
+  assert.deepEqual(coalescedOk, [true, true]);
+});

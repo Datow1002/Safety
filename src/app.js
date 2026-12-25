@@ -144,7 +144,7 @@ function applyBrandProfileToUi() {
       icon.classList.add('hidden');
       icon.style.display = 'none';
     } else {
-      img.src = '';
+      img.removeAttribute('src');
       img.classList.add('hidden');
       img.style.display = 'none';
       icon.classList.remove('hidden');
@@ -169,7 +169,7 @@ function applyBrandPreviewOnly(logoDataUrl) {
     icon.classList.add('hidden');
     icon.style.display = 'none';
   } else {
-    img.src = '';
+    img.removeAttribute('src');
     img.classList.add('hidden');
     img.style.display = 'none';
     icon.classList.remove('hidden');
@@ -319,14 +319,25 @@ function saveBrandSettings() {
   applyBrandProfileToUi();
   if (typeof renderHazardPresetsGrid === 'function') renderHazardPresetsGrid();
 
+  let meetingPopulated = false;
   if (window.currentMeeting && !window.currentMeeting.signatures.length) {
     if (!window.currentMeeting.contractor && window.brandProfile.defaultContractor) {
       window.currentMeeting.contractor = window.brandProfile.defaultContractor;
-      document.getElementById('inputContractor').value = window.currentMeeting.contractor;
+      const cInp = document.getElementById('inputContractor');
+      if (cInp) cInp.value = window.currentMeeting.contractor;
+      const scInp = document.getElementById('signerContractorInput');
+      if (scInp && !scInp.value) scInp.value = window.currentMeeting.contractor;
+      meetingPopulated = true;
     }
     if (!window.currentMeeting.host && window.brandProfile.defaultHost) {
       window.currentMeeting.host = window.brandProfile.defaultHost;
-      document.getElementById('inputHost').value = window.currentMeeting.host;
+      const hInp = document.getElementById('inputHost');
+      if (hInp) hInp.value = window.currentMeeting.host;
+      meetingPopulated = true;
+    }
+    if (meetingPopulated) {
+      window.currentMeeting.isDefaultUnmodified = false;
+      if (typeof persistAllStateImmediately === 'function') persistAllStateImmediately(false);
     }
   }
 
@@ -409,7 +420,7 @@ function createDefaultMeeting(isFreshBlank = false) {
 }
 
 function escapeHtml(str) {
-  return String(str || '')
+  return String(str ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -527,10 +538,18 @@ async function copyTextSafe(text) {
   } catch {}
   const ta = document.createElement('textarea');
   ta.value = text;
+  ta.setAttribute('readonly', '');
   ta.style.position = 'fixed';
   ta.style.opacity = '0';
+  ta.style.fontSize = '16px';
   document.body.appendChild(ta);
+  try {
+    ta.focus({ preventScroll: true });
+  } catch {}
   ta.select();
+  try {
+    ta.setSelectionRange(0, ta.value.length);
+  } catch {}
   let copied = false;
   try {
     copied = document.execCommand('copy');
@@ -1151,6 +1170,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   loadBrandProfile();
 
   if (isGuestModeUrl()) {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const confirmModal = document.getElementById('confirmDialogModal');
+        if (confirmModal && !confirmModal.classList.contains('hidden')) return resolveConfirmDialog(false);
+        if (typeof closeGuestFullscreenSignature === 'function') closeGuestFullscreenSignature();
+      }
+    });
     await startGuestPage();
     return;
   }

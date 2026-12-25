@@ -946,28 +946,26 @@ input[type='checkbox'] {
   #fsRosterStrip:empty {
     display: none;
   }
-  .short-screen button {
-    font-size: 13px;
-  }
-  .short-screen .fs-toolbar {
-    flex-wrap: nowrap;
-  }
-  .short-screen .fs-toolbar > div:first-child {
-    flex: 1 1 70%;
-  }
-  .short-screen .fs-toolbar > div:last-child {
-    width: auto;
-  }
-  .short-screen #fsSignerContractor {
-    display: none;
-  }
-  .short-screen .fs-toolbar > div:first-child {
-    display: flex;
-  }
-  .short-screen #fsCanvasHint span:last-child,
-  .short-screen #guestFsCanvasHint span:last-child {
-    display: none;
-  }
+}
+.short-screen button {
+  font-size: 13px;
+}
+.short-screen .fs-toolbar {
+  flex-wrap: nowrap;
+}
+.short-screen .fs-toolbar > div:first-child {
+  flex: 1 1 70%;
+  display: flex;
+}
+.short-screen .fs-toolbar > div:last-child {
+  width: auto;
+}
+.short-screen #fsSignerContractor {
+  display: none;
+}
+.short-screen #fsCanvasHint span:last-child,
+.short-screen #guestFsCanvasHint span:last-child {
+  display: none;
 }
 @media (prefers-reduced-motion: reduce) {
   * {

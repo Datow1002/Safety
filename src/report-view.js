@@ -56,8 +56,12 @@ async function exportAndUploadPdfToDrive() {
     return;
   }
 
-  const btn = document.getElementById('btnUploadDrivePdf');
-  if (btn) btn.disabled = true;
+  if (window.__tbmUploadingDrivePdf) return;
+  window.__tbmUploadingDrivePdf = true;
+  const btns = ['btnUploadDrivePdf', 'btnPcSplitUploadDrivePdf']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  btns.forEach((b) => { b.disabled = true; });
   showToast('⏳ 正在產出 A4 PDF...', 'info');
   try {
     const meeting = window.currentMeeting;
@@ -86,7 +90,8 @@ async function exportAndUploadPdfToDrive() {
   } catch (e) {
     if (e.name !== 'AbortError') showToast('上傳發生異常：' + (e.message || e), 'error');
   } finally {
-    if (btn) btn.disabled = false;
+    window.__tbmUploadingDrivePdf = false;
+    btns.forEach((b) => { b.disabled = false; });
   }
 }
 

@@ -247,8 +247,14 @@ function clearPad(canvas) {
   canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
 }
 
-function resetSignerIdentity() {
+function resetSignerIdentity(e) {
+  const hadSelected = !!window.selectedSignerId;
   window.selectedSignerId = '';
+  const targetId = e?.target?.id || '';
+  if (hadSelected && (targetId === 'signerNameInput' || targetId === 'fsSignerName')) {
+    const roleEl = byId('signerRoleInput');
+    if (roleEl) roleEl.value = '施工人員';
+  }
   if (inlineHasInk || fsHasInk) {
     clearInlineCanvas();
     clearFullscreenCanvas();

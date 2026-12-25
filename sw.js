@@ -22,9 +22,8 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) => cache.addAll(APP_SHELL))
-      .catch(() => {})
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -50,6 +49,10 @@ self.addEventListener('fetch', (event) => {
 
   if (req.mode === 'navigate' || isMainApp) {
     const cacheKey = isMainApp ? './index.html' : url.pathname;
+    const matchCached = () =>
+      caches
+        .match(cacheKey, { ignoreSearch: true })
+        .then((cached) => cached || (isMainApp ? caches.match('./', { ignoreSearch: true }) : null));
     event.respondWith(
       fetch(req)
         .then((res) => {
@@ -59,15 +62,14 @@ self.addEventListener('fetch', (event) => {
               .open(CACHE_NAME)
               .then((c) => c.put(cacheKey, copy))
               .catch(() => {});
+            return res;
+          }
+          if (res && res.status >= 500) {
+            return matchCached().then((cached) => cached || res);
           }
           return res;
         })
-        .catch(() =>
-          caches
-            .match(cacheKey, { ignoreSearch: true })
-            .then((cached) => cached || (isMainApp ? caches.match('./', { ignoreSearch: true }) : null))
-            .then((cached) => cached || offlineResponse())
-        )
+        .catch(() => matchCached().then((cached) => cached || offlineResponse()))
     );
     return;
   }

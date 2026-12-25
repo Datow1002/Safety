@@ -87,18 +87,29 @@
   };
 
   async function loadUserEntitlement(uid) {
-    if (!uid || !window.firebase?.apps?.length) { ent.plan = 'free'; return 'free'; }
+    if (!uid || !window.firebase?.apps?.length) {
+      if (!uid) ent.plan = 'free';
+      return 'free';
+    }
     try {
       const snap = await window.firebase.firestore().collection('entitlements').doc(uid).get();
+      if (ent.user?.uid !== uid) return ent.plan || 'free';
       if (!snap.exists) { ent.plan = 'free'; return 'free'; }
       const data = snap.data() || {};
       const rawPlan = String(data.plan || 'free').toLowerCase();
-      const exp = data.expiresAt ? (typeof data.expiresAt.toMillis === 'function' ? data.expiresAt.toMillis() : Date.parse(data.expiresAt)) : 0;
+      const exp =
+        data.expiresAt == null
+          ? 0
+          : typeof data.expiresAt === 'number'
+            ? data.expiresAt
+            : typeof data.expiresAt.toMillis === 'function'
+              ? data.expiresAt.toMillis()
+              : Date.parse(data.expiresAt);
       if (exp && Number.isFinite(exp) && exp < Date.now()) { ent.plan = 'free'; return 'free'; }
       ent.plan = rawPlan === 'pro' || rawPlan === 'enterprise' ? rawPlan : 'free';
       return ent.plan;
     } catch (_) {
-      ent.plan = 'free';
+      if (ent.user?.uid === uid) ent.plan = 'free';
       return 'free';
     }
   }
@@ -224,13 +235,16 @@
           }
           ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
           if (ent.user) {
+            const uid = ent.user.uid;
             suppressAutoFirebaseSync = false;
-            await loadUserEntitlement(ent.user.uid);
+            await loadUserEntitlement(uid);
+            if (ent.user?.uid !== uid) return;
             window.renderAccountPlanBadges();
             if (typeof updateGoogleAccountUi === 'function') updateGoogleAccountUi();
             if (typeof renderA4Report === 'function') renderA4Report();
             if (typeof renderSavedRecordsList === 'function') renderSavedRecordsList();
             await window.refreshEnterpriseProjects();
+            if (ent.user?.uid !== uid) return;
             if (ent.pendingJoinCode) {
               const c = ent.pendingJoinCode;
               ent.pendingJoinCode = '';
@@ -323,9 +337,13 @@
       );
     } catch (e) {
       if (e?.code === 'auth/popup-blocked') {
-        const p2 = new window.firebase.auth.GoogleAuthProvider();
-        p2.addScope('https://www.googleapis.com/auth/drive.file');
-        await window.firebase.auth().signInWithRedirect(p2);
+        try {
+          const p2 = new window.firebase.auth.GoogleAuthProvider();
+          p2.addScope('https://www.googleapis.com/auth/drive.file');
+          await window.firebase.auth().signInWithRedirect(p2);
+        } catch (re) {
+          showToast('導向登入失敗：' + (re?.message || re?.code || re), 'error');
+        }
       } else if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
         showToast('登入失敗：' + (e.message || e.code), 'error');
       }
@@ -351,10 +369,14 @@
       showToast('已透過 Apple 帳號登入企業專案檔案室！', 'success');
     } catch (e) {
       if (e?.code === 'auth/popup-blocked') {
-        const p2 = new window.firebase.auth.OAuthProvider('apple.com');
-        p2.addScope('email');
-        p2.addScope('name');
-        await window.firebase.auth().signInWithRedirect(p2);
+        try {
+          const p2 = new window.firebase.auth.OAuthProvider('apple.com');
+          p2.addScope('email');
+          p2.addScope('name');
+          await window.firebase.auth().signInWithRedirect(p2);
+        } catch (re) {
+          showToast('Apple 導向登入失敗：' + (re?.message || re?.code || re), 'error');
+        }
       } else if (e?.code === 'auth/operation-not-allowed') {
         showToast('後台尚未啟用 Apple 登入，請先使用 Google 登入，或改用「分享／存到檔案」保存至 iCloud。', 'info');
       } else if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
@@ -408,7 +430,7 @@
       async () => {
         if (deletingAccount || handoverBusy) return;
         deletingAccount = true;
-        ent.busy = true;
+        beginEntBusy();
         renderEnterpriseWorkspace();
         try {
           const blockers = await checkAccountProjects(user);
@@ -450,7 +472,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
           }
         } finally {
           deletingAccount = false;
-          ent.busy = false;
+          endEntBusy();
           renderEnterpriseWorkspace();
         }
       }
@@ -472,8 +494,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   }
   let detailRequest = 0;
   let projectRequest = 0;
+  let busyCount = 0;
+  function beginEntBusy() { busyCount++; ent.busy = true; }
+  function endEntBusy() { busyCount = Math.max(0, busyCount - 1); ent.busy = busyCount > 0; }
   let photoEpoch = 0;
   let detailOwner = '';
+  let loadedAllDetails = false;
   const detailSources = [
     ['records', 'submittedAt', 50], ['handoverLogs', 'at', 30],
     ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60],
@@ -489,10 +515,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     ent.partialDetails = [];
     ent.loadingDetails = false;
     detailOwner = '';
+    loadedAllDetails = false;
   }
   async function loadDetails(all = false) {
     const db = getDb(), p = getProj();
     if (!db || !p || !ent.user) { clearProjectDetails(); return; }
+    if (ent.selectedProjectId !== p.id) ent.selectedProjectId = p.id;
     const owner = ent.user.uid + ':' + p.id;
     if (owner !== detailOwner) clearProjectDetails();
     detailOwner = owner;
@@ -500,29 +528,33 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const current = () => request === detailRequest && ent.selectedProjectId === p.id &&
       ent.user?.uid + ':' + p.id === owner;
     ent.loadingDetails = true;
-    const results = await Promise.all(detailSources.map(async ([key, field, size]) => {
-      try {
-        const query = db.collection('projects').doc(p.id).collection(key).orderBy(field, 'desc');
-        const rows = [];
-        let cursor;
-        do {
-          const page = await (cursor ? query.startAfter(cursor) : query).limit(size + 1).get();
-          if (!current()) return;
-          if (page.metadata?.fromCache) throw new Error('尚未取得伺服器資料');
-          rows.push(...page.docs.slice(0, size).map(d => ({ ...d.data(), id: d.id })));
-          cursor = page.docs.length > size ? page.docs[size - 1] : null;
-        } while (all && cursor);
-        return { key, rows, partial: !!cursor };
-      } catch (e) {
-        console.warn(key + ' load failed', e);
-        return { key, rows: [], failed: true };
-      }
-    }));
-    if (!current()) return;
-    for (const result of results) ent[result.key] = result.rows;
-    ent.detailErrors = results.filter(r => r.failed).map(r => r.key);
-    ent.partialDetails = results.filter(r => r.partial).map(r => r.key);
-    ent.loadingDetails = false;
+    try {
+      const results = await Promise.all(detailSources.map(async ([key, field, size]) => {
+        try {
+          const query = db.collection('projects').doc(p.id).collection(key).orderBy(field, 'desc');
+          const rows = [];
+          let cursor;
+          do {
+            const page = await (cursor ? query.startAfter(cursor) : query).limit(size + 1).get();
+            if (!current()) return;
+            if (page.metadata?.fromCache) throw new Error('尚未取得伺服器資料');
+            rows.push(...page.docs.slice(0, size).map(d => ({ ...d.data(), id: d.id })));
+            cursor = page.docs.length > size ? page.docs[size - 1] : null;
+          } while (all && cursor);
+          return { key, rows, partial: !!cursor };
+        } catch (e) {
+          console.warn(key + ' load failed', e);
+          return { key, rows: [], failed: true };
+        }
+      }));
+      if (!current()) return;
+      for (const result of results) ent[result.key] = result.rows;
+      ent.detailErrors = results.filter(r => r.failed).map(r => r.key);
+      ent.partialDetails = results.filter(r => r.partial).map(r => r.key);
+      if (all && ent.detailErrors.length === 0) loadedAllDetails = true;
+    } finally {
+      if (request === detailRequest) ent.loadingDetails = false;
+    }
   }
 
   window.loadAllProjectDetails = async function () {
@@ -557,7 +589,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   window.refreshEnterpriseProjects = async function () {
     const db = getDb();
     if (!db || !ent.user) return renderEnterpriseWorkspace();
-    ent.busy = true;
+    beginEntBusy();
     renderEnterpriseWorkspace();
     try {
       const request = ++projectRequest;
@@ -578,9 +610,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       });
       if (!ent.projects.some((p) => p.id === ent.selectedProjectId)) ent.selectedProjectId = ent.projects[0]?.id || '';
       try { localStorage.setItem(ACTIVE_KEY, ent.selectedProjectId); } catch (_) {}
-      await loadDetails();
+      await loadDetails(loadedAllDetails);
     } catch (e) { showToast('讀取企業專案失敗：' + (e.message || e), 'error'); }
-    finally { ent.busy = false; renderEnterpriseWorkspace(); }
+    finally { endEntBusy(); renderEnterpriseWorkspace(); }
   };
 
   window.selectEnterpriseProject = async (id) => {
@@ -763,8 +795,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (!p) return;
     if (isArchived(p)) return showToast('此專案已結案封存，如需邀請新成員請先重新啟用。', 'info');
     const url = `${location.origin}${location.pathname}?join=${encodeURIComponent(p.inviteCode)}`;
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(() => showToast('已複製小組邀請連結！', 'success'));
-    else showToast(`邀請碼：${p.inviteCode}`, 'info');
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => showToast('已複製小組邀請連結！', 'success'))
+        .catch(() => showToast(`邀請碼：${p.inviteCode}`, 'info'));
+    } else showToast(`邀請碼：${p.inviteCode}`, 'info');
   };
 
   window.submitCurrentMeetingToProjectArchive = async function () {
@@ -810,7 +846,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         }
         tx.set(recRef, recPayload);
       });
-      await loadDetails(); renderEnterpriseWorkspace();
+      await loadDetails(loadedAllDetails); renderEnterpriseWorkspace();
       showToast(photosOmitted ? `已送交「${p.name}」檔案室（因容量上限未附照片，建議同步匯出 PDF 歸檔）` : `已送交「${p.name}」檔案室，待 ${p.pmName} 覆核！`, photosOmitted ? 'info' : 'success');
     } catch (e) {
       if (e?.message === 'APPROVED_LOCKED') showToast('此單號已完成核備歸檔，不可覆蓋原紀錄；如需補件請使用「複製為今日」另開新單。', 'error');
@@ -846,7 +882,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         });
       });
       if (ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
-      await loadDetails(); renderEnterpriseWorkspace();
+      await loadDetails(loadedAllDetails); renderEnterpriseWorkspace();
       showToast('已完成核備簽認！', 'success');
     } catch (e) {
       if (e?.message === 'ALREADY_APPROVED') showToast('此筆紀錄已完成核備簽認。', 'info');
@@ -1868,7 +1904,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const dueDate = byId('entInspDueDate')?.value || '';
     ent.inspDraft = { projectId: p.id, desc, reg, contractor, location, severity, dueDate };
     if (!desc) { showToast('請填寫缺失內容或點選上方常見法條。', 'warning'); return; }
-    ent.busy = true;
+    beginEntBusy();
     renderEnterpriseWorkspace();
     try {
       const data = {
@@ -1892,12 +1928,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if (p.id !== ent.selectedProjectId) return;
       ent.inspDraftPhoto = '';
       ent.inspDraft = null;
-      await loadDetails();
+      await loadDetails(loadedAllDetails);
       showToast('已建立工安稽查缺失單並歸檔！', 'success');
     } catch (e) {
       showToast('建立失敗（請確認 Firestore 已發布 inspections 規則）：' + (e.message || e), 'error');
     } finally {
-      ent.busy = false;
+      endEntBusy();
       renderEnterpriseWorkspace();
     }
   };
@@ -1933,7 +1969,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         tx.update(docRef, patch);
       });
       if (ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
-      await loadDetails();
+      await loadDetails(loadedAllDetails);
       showToast(afterPhoto ? '已上傳改善後照片並複查結案！' : '已標記複查結案！', 'success');
       renderEnterpriseWorkspace();
     } catch (e) {
@@ -2013,7 +2049,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const k = draftKey(p.id, date);
     if (replace) {
       ent.dailyLogDrafts[k] = { weather: row.weather, workItems: row.workItems, equipment: row.equipment,
-        notes: row.notes, workState: row.workState, actualWorkers: row.summary?.actualWorkers ?? '' };
+        notes: row.notes, workState: row.workState, actualWorkers: String(row.summary?.actualWorkers ?? '') };
       ent.dailyLogPhotos = (row.photos || []).map(ph => ({...ph}));
     }
     window.saveDailyLogDraftField('baseVersion', dayVersion(row));
@@ -2095,7 +2131,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const k = draftKey(p.id, dateStr);
     if (!ent.dailyLogDrafts) ent.dailyLogDrafts = {};
     if (!ent.dailyLogDrafts[k]) ent.dailyLogDrafts[k] = getDailyLogDraft(p.id, dateStr, byId('entDailyWeather')?.value || '');
-    ent.dailyLogDrafts[k][field] = String(val || '');
+    ent.dailyLogDrafts[k][field] = String(val ?? '');
     try { localStorage.setItem(`tbm_dl_draft_${k}`, JSON.stringify(ent.dailyLogDrafts[k])); } catch (_) {}
   };
   window.setDailyLogDate = function (dateStr) {
@@ -2192,7 +2228,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       showToast('請填寫今日施工項目，或確認當日已有簽到紀錄／照片。', 'warning');
       return;
     }
-    ent.busy = true;
+    beginEntBusy();
     renderEnterpriseWorkspace();
     try {
       const payload = {
@@ -2226,19 +2262,19 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       }
       if (target === ent.dailyLogPhotos && JSON.stringify(target) === submittedPhotos) ent.dailyLogPhotos = [];
       if (p.id !== ent.selectedProjectId) return;
-      await loadDetails();
+      await loadDetails(loadedAllDetails);
       showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`, 'success');
     } catch (e) {
       if (e.message === 'DAY_CHANGED' && p.id === ent.selectedProjectId) {
         if (!ent.dailyLogDrafts[key]) {
-          ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: summary.actualWorkers ?? '' };
+          ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: String(summary.actualWorkers ?? '') };
           try { localStorage.setItem('tbm_dl_draft_' + key, JSON.stringify(ent.dailyLogDrafts[key])); } catch (_) {}
         }
         await loadDetails(true);
         showToast('其他人已修改日誌，未覆寫。請先比對雲端版，草稿仍保留。', 'warning');
       } else showToast('儲存失敗，請確認連線及專案狀態。' + (e.message || e), 'error');
     } finally {
-      ent.busy = false;
+      endEntBusy();
       renderEnterpriseWorkspace();
     }
   };

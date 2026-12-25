@@ -166,29 +166,29 @@ async function pushMeetingBriefToRemote(relayUrl) {
   const expiresAt = m.relayExpiresAt || Date.now() + RELAY_TTL_MS;
   brief.expiresAt = expiresAt;
   if (!m.relayKey || !isWebCryptoAvailable()) return false;
-  const enc = await e2eeEncryptJson(brief, m.relayKey);
-  if (!enc) return false;
-  const bodyObj = {
-    docNo: brief.docNo,
-    revision: brief.revision,
-    updatedAt: Date.now(),
-    expiresAt,
-    e2ee: enc.e2ee,
-    iv: enc.iv,
-    ct: enc.ct,
-    projectName: '[ENCRYPTED]',
-    location: '[ENCRYPTED]',
-    workSummary: '[ENCRYPTED]',
-    date: '0000-00-00',
-    time: '00:00',
-    contractor: '[ENCRYPTED]',
-    host: '[ENCRYPTED]',
-    hazards: ['[ENCRYPTED]'],
-    measures: ['[ENCRYPTED]'],
-  };
   let t1 = null;
   let t2 = null;
   try {
+    const enc = await e2eeEncryptJson(brief, m.relayKey);
+    if (!enc) return false;
+    const bodyObj = {
+      docNo: brief.docNo,
+      revision: brief.revision,
+      updatedAt: Date.now(),
+      expiresAt,
+      e2ee: enc.e2ee,
+      iv: enc.iv,
+      ct: enc.ct,
+      projectName: '[ENCRYPTED]',
+      location: '[ENCRYPTED]',
+      workSummary: '[ENCRYPTED]',
+      date: '0000-00-00',
+      time: '00:00',
+      contractor: '[ENCRYPTED]',
+      host: '[ENCRYPTED]',
+      hazards: ['[ENCRYPTED]'],
+      measures: ['[ENCRYPTED]'],
+    };
     const path=`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`;
     t1 = createFetchTimeoutSignal(9000);
     const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t1.signal});
@@ -250,37 +250,38 @@ async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
   if (!relayKey || !isWebCryptoAvailable()) {
     return { ok: false, reason: '此瀏覽器不支援端對端加密或缺少金鑰，已拒絕明文上傳' };
   }
-  const enc = await e2eeEncryptJson(
-    {
-      workerId:sigRecord.workerId,
-      name: sigRecord.name,
-      contractor: sigRecord.contractor,
-      role: sigRecord.role,
-      time: sigRecord.time,
-      signatureDataUrl: sigRecord.signatureDataUrl,
-    },
-    relayKey
-  );
-  if (!enc) {
-    return { ok: false, reason: '簽名加密失敗，已拒絕明文上傳' };
-  }
-  const payload = {
-    id: sigRecord.id,
-    docNo: sigRecord.docNo,
-    revision: sigRecord.revision || '',
-    uploadedAt: Date.now(),
-    name: '[ENCRYPTED]',
-    contractor: '[ENCRYPTED]',
-    role: '[ENCRYPTED]',
-    time: '00:00',
-    signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
-    e2ee: enc.e2ee,
-    iv: enc.iv,
-    ct: enc.ct,
-  };
-  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
+  let timer = null;
   try {
+    const enc = await e2eeEncryptJson(
+      {
+        workerId:sigRecord.workerId,
+        name: sigRecord.name,
+        contractor: sigRecord.contractor,
+        role: sigRecord.role,
+        time: sigRecord.time,
+        signatureDataUrl: sigRecord.signatureDataUrl,
+      },
+      relayKey
+    );
+    if (!enc) {
+      return { ok: false, reason: '簽名加密失敗，已拒絕明文上傳' };
+    }
+    const payload = {
+      id: sigRecord.id,
+      docNo: sigRecord.docNo,
+      revision: sigRecord.revision || '',
+      uploadedAt: Date.now(),
+      name: '[ENCRYPTED]',
+      contractor: '[ENCRYPTED]',
+      role: '[ENCRYPTED]',
+      time: '00:00',
+      signatureDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      e2ee: enc.e2ee,
+      iv: enc.iv,
+      ct: enc.ct,
+    };
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
     const res = await fetch(
       `${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.docNo))}/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.id))}.json`,
       {
@@ -1000,9 +1001,7 @@ async function cleanupExpiredRemoteRelays() {
       const remoteSigs = await checkRes.json();
       const entries = Object.values(remoteSigs || {});
       let hasUnresolvedRemote = false;
-      let added = 0;
-      const isCur = !!(window.currentMeeting && window.currentMeeting.docNo === m.docNo);
-      const targetsToSync = isCur && window.currentMeeting !== m ? [m, window.currentMeeting] : [m];
+      const stagedSigs = [];
       if (entries.length) {
         if (!m.relayKey || !isWebCryptoAvailable()) continue;
         for (const rawSig of entries) {
@@ -1014,6 +1013,10 @@ async function cleanupExpiredRemoteRelays() {
             continue;
           }
           const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
+          if (!same()) {
+            hasUnresolvedRemote = true;
+            break;
+          }
           if (!plain) {
             hasUnresolvedRemote = true;
             continue;
@@ -1035,9 +1038,7 @@ async function cleanupExpiredRemoteRelays() {
             hasUnresolvedRemote = true;
             continue;
           }
-          const isDeleted = targetsToSync.some((t) => Array.isArray(t.deletedSignatureIds) && t.deletedSignatureIds.includes(sig.id));
-          if (isDeleted) continue;
-          const cleanSig = {
+          stagedSigs.push({
             workerId:typeof sig.workerId==='string'?sig.workerId:'',
             name: sig.name.trim(),
             contractor: sig.contractor || m.contractor || '-',
@@ -1045,24 +1046,44 @@ async function cleanupExpiredRemoteRelays() {
             id: sig.id,
             signatureDataUrl: sig.signatureDataUrl,
             time: sig.time || (typeof getLocalTimeString === 'function' ? getLocalTimeString() : ''),
-          };
+          });
+        }
+        if (hasUnresolvedRemote || !same() || !window.savedMeetings.includes(m)) continue;
+        const isCur = !!(window.currentMeeting && window.currentMeeting.docNo === m.docNo);
+        const targetsToSync = isCur && window.currentMeeting !== m ? [m, window.currentMeeting] : [m];
+        const toAdd = [];
+        for (const cleanSig of stagedSigs) {
+          const isDeleted = targetsToSync.some((t) => Array.isArray(t.deletedSignatureIds) && t.deletedSignatureIds.includes(cleanSig.id));
+          if (isDeleted) continue;
+          let conflict = false;
+          for (const t of targetsToSync) {
+            const existing = (t.signatures || []).find((s) => s?.id === cleanSig.id);
+            if (existing && (existing.signatureDataUrl !== cleanSig.signatureDataUrl || existing.name !== cleanSig.name || existing.contractor !== cleanSig.contractor)) {
+              conflict = true;
+              break;
+            }
+          }
+          if (conflict) {
+            hasUnresolvedRemote = true;
+            break;
+          }
+          toAdd.push(cleanSig);
+        }
+        if (hasUnresolvedRemote || !same() || !window.savedMeetings.includes(m)) continue;
+        for (const cleanSig of toAdd) {
           for (const t of targetsToSync) {
             if (!Array.isArray(t.signatures)) t.signatures = [];
-            const existing=t.signatures.find(s=>s?.id===cleanSig.id);
-            if (existing && (existing.signatureDataUrl!==cleanSig.signatureDataUrl || existing.name!==cleanSig.name || existing.contractor!==cleanSig.contractor)) hasUnresolvedRemote=true;
-            if (!existing) {
+            if (!t.signatures.some((s) => s?.id === cleanSig.id)) {
               t.signatures.push({ ...cleanSig });
               t.isDefaultUnmodified = false;
-              added++;
             }
           }
         }
-        if (hasUnresolvedRemote || !same() || !window.savedMeetings.includes(m)) continue;
         // Retry a previously failed write even when this pass found only duplicates.
         {
           try {
             if (isCur && typeof renderSignedWorkersList === 'function') renderSignedWorkersList();
-           const savedOk =
+            const savedOk =
               typeof persistAllStateImmediately === 'function' ? await persistAllStateImmediately(false) : false;
             if (!savedOk) continue;
           } catch {

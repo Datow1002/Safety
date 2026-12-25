@@ -3456,27 +3456,25 @@ input[type='checkbox']{
   #fsRosterStrip:empty{
     display:none;
   }
-  .short-screen button{
-    font-size:13px;
-  }
-  .short-screen .fs-toolbar{
-    flex-wrap:nowrap;
-  }
-  .short-screen .fs-toolbar > div:first-child{
-    flex:1 1 70%;
-  }
-  .short-screen .fs-toolbar > div:last-child{
-    width:auto;
-  }
-  .short-screen #fsSignerContractor{
-    display:none;
-  }
-  .short-screen .fs-toolbar > div:first-child{
-    display:flex;
-  }
-  .short-screen #fsCanvasHint span:last-child,.short-screen #guestFsCanvasHint span:last-child{
-    display:none;
-  }
+}
+.short-screen button{
+  font-size:13px;
+}
+.short-screen .fs-toolbar{
+  flex-wrap:nowrap;
+}
+.short-screen .fs-toolbar > div:first-child{
+  flex:1 1 70%;
+  display:flex;
+}
+.short-screen .fs-toolbar > div:last-child{
+  width:auto;
+}
+.short-screen #fsSignerContractor{
+  display:none;
+}
+.short-screen #fsCanvasHint span:last-child,.short-screen #guestFsCanvasHint span:last-child{
+  display:none;
 }
 @media (prefers-reduced-motion: reduce){
   *{
@@ -3971,7 +3969,7 @@ body.kb-open #hostMobileBottomNav{
             <div  class="flex items-center gap-3 min-w-0 select-none group" title="工安簽TBM">
                 <div id="headerBrandLogoBox" class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shadow-sm shrink-0 overflow-hidden ring-1 ring-white/10 transition group-active:scale-95">
                     <svg id="headerBrandDefaultIcon" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v2z"/><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M4 15v-3a6 6 0 0 1 6-6h0"/><path d="M14 6h0a6 6 0 0 1 6 6v3"/></svg>
-                    <img id="headerBrandLogoImg" src="" alt="公司 Logo" class="hidden w-full h-full object-contain bg-white p-0.5">
+                    <img id="headerBrandLogoImg" alt="公司 Logo" class="hidden w-full h-full object-contain bg-white p-0.5">
                 </div>
                 <div class="min-w-0">
                     <div class="flex items-center gap-2">
@@ -4014,7 +4012,7 @@ body.kb-open #hostMobileBottomNav{
 
                 <!-- Logged-In Google Account Pill -->
                 <button type="button" id="googleUserHeaderPill" onclick="toggleAccountPopover(event)" class="hidden items-center gap-2 bg-slate-800 hover:bg-slate-700 border border-emerald-500/40 pl-1.5 pr-2.5 py-1 rounded-full transition max-w-[160px]">
-                    <img id="googleUserAvatar" src="" alt="" class="w-6 h-6 rounded-full object-cover border border-white/20 shrink-0 hidden">
+                    <img id="googleUserAvatar" alt="" class="w-6 h-6 rounded-full object-cover border border-white/20 shrink-0 hidden">
                     <span id="googleUserInitial" class="w-6 h-6 rounded-full bg-emerald-500 text-slate-950 font-black text-xs flex items-center justify-center shrink-0">G</span>
                     <span id="googleUserNameText" class="text-xs font-semibold text-white truncate">個人帳號</span>
                     <i class="fa-solid fa-chevron-down text-[0.72rem] text-slate-400 shrink-0"></i>
@@ -4057,7 +4055,7 @@ body.kb-open #hostMobileBottomNav{
     <!-- ==================== ACCOUNT POPOVER MENU ==================== -->
     <div id="accountPopover" class="fixed top-16 right-3 z-[110] hidden w-72 bg-white rounded-2xl shadow-2xl border border-slate-200 p-4 text-slate-800 space-y-3 animate-fadeIn">
         <div class="flex items-center gap-3 pb-3 border-b border-slate-100">
-            <img id="popAvatar" src="" alt="" class="w-10 h-10 rounded-full object-cover border border-slate-200 hidden">
+            <img id="popAvatar" alt="" class="w-10 h-10 rounded-full object-cover border border-slate-200 hidden">
             <div id="popInitial" class="w-10 h-10 rounded-full bg-slate-900 text-amber-400 font-black flex items-center justify-center text-base shrink-0">G</div>
             <div class="min-w-0 flex-1">
                 <div id="popName" class="text-sm font-bold text-slate-900 truncate">個人帳號</div>
@@ -4546,7 +4544,7 @@ body.kb-open #hostMobileBottomNav{
                                 <i class="fa-solid fa-image text-emerald-600 text-sm"></i>
                                 <span>下載 PNG</span>
                             </button>
-                            <button type="button" onclick="window.print()" class="shrink-0 whitespace-nowrap bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold py-2.5 px-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5">
+                            <button type="button" onclick="printA4Report()" class="shrink-0 whitespace-nowrap bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-semibold py-2.5 px-3 rounded-xl text-xs transition flex items-center justify-center gap-1.5">
                                 <i class="fa-solid fa-print text-slate-500 text-sm"></i>
                                 <span>列印 A4</span>
                             </button>
@@ -4746,7 +4744,7 @@ body.kb-open #hostMobileBottomNav{
                 <div class="flex items-center gap-4 p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
                     <div id="brandLogoPreviewBox" class="w-16 h-16 rounded-xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
                         <i id="brandLogoPreviewIcon" class="fa-solid fa-helmet-safety text-2xl text-amber-500"></i>
-                        <img id="brandLogoPreviewImg" src="" alt="Logo 預覽" class="hidden w-full h-full object-contain p-1">
+                        <img id="brandLogoPreviewImg" alt="Logo 預覽" class="hidden w-full h-full object-contain p-1">
                     </div>
                     <div class="flex-1 min-w-0 space-y-1.5">
                         <div class="text-xs font-bold text-slate-900">公司識別標誌 (Logo)</div>
@@ -5151,7 +5149,7 @@ body.kb-open #hostMobileBottomNav{
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 overflow-hidden">
                         <svg id="guestBrandDefaultIcon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1v2z"/><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M4 15v-3a6 6 0 0 1 6-6h0"/><path d="M14 6h0a6 6 0 0 1 6 6v3"/></svg>
-                        <img id="guestBrandLogoImg" src="" alt="" class="hidden w-full h-full object-contain bg-white p-0.5">
+                        <img id="guestBrandLogoImg" alt="" class="hidden w-full h-full object-contain bg-white p-0.5">
                     </div>
                     <div class="min-w-0">
                         <div id="guestBrandHeaderTitle" class="text-sm font-extrabold truncate">工安簽TBM｜工安危害告知</div>
@@ -5434,7 +5432,7 @@ body.kb-open #hostMobileBottomNav{
             <button type="button" onclick="exportArchiveView('pdf')">下載 PDF</button>
             <button type="button" onclick="exportArchiveView('png')">圖片</button>
             <button type="button" onclick="exportArchiveView('share')">分享</button>
-            <button type="button" onclick="window.print()">列印</button>
+            <button type="button" onclick="printA4Report()">列印</button>
         </div>
         <div id="archiveNotice" role="status"></div>
         <div id="archiveScroll"><div id="archiveScale"><div id="archiveSheet"></div></div></div>
@@ -6025,7 +6023,7 @@ img.style.display = '';
 icon.classList.add('hidden');
 icon.style.display = 'none';
 } else {
-img.src = '';
+img.removeAttribute('src');
 img.classList.add('hidden');
 img.style.display = 'none';
 icon.classList.remove('hidden');
@@ -6048,7 +6046,7 @@ img.style.display = '';
 icon.classList.add('hidden');
 icon.style.display = 'none';
 } else {
-img.src = '';
+img.removeAttribute('src');
 img.classList.add('hidden');
 img.style.display = 'none';
 icon.classList.remove('hidden');
@@ -6187,14 +6185,25 @@ localStorage.setItem(STORAGE_KEYS.BRAND, JSON.stringify(window.brandProfile));
 brandSettingsDraft = null;
 applyBrandProfileToUi();
 if (typeof renderHazardPresetsGrid === 'function') renderHazardPresetsGrid();
+let meetingPopulated = false;
 if (window.currentMeeting && !window.currentMeeting.signatures.length) {
 if (!window.currentMeeting.contractor && window.brandProfile.defaultContractor) {
 window.currentMeeting.contractor = window.brandProfile.defaultContractor;
-document.getElementById('inputContractor').value = window.currentMeeting.contractor;
+const cInp = document.getElementById('inputContractor');
+if (cInp) cInp.value = window.currentMeeting.contractor;
+const scInp = document.getElementById('signerContractorInput');
+if (scInp && !scInp.value) scInp.value = window.currentMeeting.contractor;
+meetingPopulated = true;
 }
 if (!window.currentMeeting.host && window.brandProfile.defaultHost) {
 window.currentMeeting.host = window.brandProfile.defaultHost;
-document.getElementById('inputHost').value = window.currentMeeting.host;
+const hInp = document.getElementById('inputHost');
+if (hInp) hInp.value = window.currentMeeting.host;
+meetingPopulated = true;
+}
+if (meetingPopulated) {
+window.currentMeeting.isDefaultUnmodified = false;
+if (typeof persistAllStateImmediately === 'function') persistAllStateImmediately(false);
 }
 }
 updateKpiDashboardStrip();
@@ -6266,7 +6275,7 @@ isDefaultUnmodified: isFreshBlank,
 };
 }
 function escapeHtml(str) {
-return String(str || '')
+return String(str ?? '')
 .replace(/&/g, '&amp;')
 .replace(/</g, '&lt;')
 .replace(/>/g, '&gt;')
@@ -6384,10 +6393,18 @@ async function copyTextSafe(text) {
   } catch {}
   const ta = document.createElement('textarea');
   ta.value = text;
+  ta.setAttribute('readonly', '');
   ta.style.position = 'fixed';
   ta.style.opacity = '0';
+  ta.style.fontSize = '16px';
   document.body.appendChild(ta);
+  try {
+    ta.focus({ preventScroll: true });
+  } catch {}
   ta.select();
+  try {
+    ta.setSelectionRange(0, ta.value.length);
+  } catch {}
   let copied = false;
   try {
     copied = document.execCommand('copy');
@@ -7008,6 +7025,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   loadBrandProfile();
 
   if (isGuestModeUrl()) {
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        const confirmModal = document.getElementById('confirmDialogModal');
+        if (confirmModal && !confirmModal.classList.contains('hidden')) return resolveConfirmDialog(false);
+        if (typeof closeGuestFullscreenSignature === 'function') closeGuestFullscreenSignature();
+      }
+    });
     await startGuestPage();
     return;
   }
@@ -8408,6 +8432,7 @@ function createGoogleTokenClient(clientId, silentMode) {
         user = await res.json();
         if (!user.email) throw Error('無法辨識使用者');
       } catch (e) {
+        if (silentMode) return;
         signOutGoogleAccount();
         showToast('無法確認 Google 帳號，請重新登入。', 'error');
         return;
@@ -8555,10 +8580,15 @@ function updateGoogleAccountUi() {
     }
     document.getElementById('popName').textContent = user.name || '個人帳號';
     document.getElementById('popEmail').textContent = user.email || '';
+    const popDriveLink = document.getElementById('popDriveFolderLink');
     if (folderUrl) {
-      document.getElementById('popDriveFolderLink').href = folderUrl;
+      if (popDriveLink) popDriveLink.href = folderUrl;
       cabinetFolderBtn.href = folderUrl;
       cabinetFolderBtn.classList.remove('hidden');
+    } else {
+      if (popDriveLink) popDriveLink.href = '#';
+      cabinetFolderBtn.href = '#';
+      cabinetFolderBtn.classList.add('hidden');
     }
     exportDesc.textContent = isFree
       ? '免費版僅提供本機匯出與分享（含浮水印）；升級 Pro／企業版解鎖雲端歸檔與檔案室。'
@@ -8566,6 +8596,8 @@ function updateGoogleAccountUi() {
     exportLoginBtn.classList.add('hidden');
     cabinetSub.textContent = `個人資料夾：${PERSONAL_DRIVE_FOLDER_NAME}（${user.email || user.name}）`;
   } else {
+    const popDriveLink = document.getElementById('popDriveFolderLink');
+    if (popDriveLink) popDriveLink.href = '#';
     cabinetSub.textContent = '登入 Google 帳號後即可跨裝置同步專案與歷史 PDF。';
     signInBtn.classList.remove('hidden');
     userPill.classList.add('hidden');
@@ -8577,6 +8609,7 @@ function updateGoogleAccountUi() {
       exportDesc.textContent = '登入 Google 帳號後，一鍵將正式 A4 PDF 歸檔至個人雲端硬碟';
       exportLoginBtn.classList.remove('hidden');
     }
+    cabinetFolderBtn.href = '#';
     cabinetFolderBtn.classList.add('hidden');
   }
 }
@@ -8603,38 +8636,50 @@ async function driveApiFetch(url, options = {}) {
   return res;
 }
 
+let inFlightDriveFolder = { owner: '', promise: null };
 async function ensurePersonalDriveFolder() {
   const owner=window.googleAuthState.user?.email;
   const check=()=>{if (!owner || owner!==window.googleAuthState.user?.email) throw Error('登入帳號已切換。');};
   if (window.googleAuthState.folderId) return window.googleAuthState.folderId;
-  const q = encodeURIComponent(
-    `mimeType='application/vnd.google-apps.folder' and name='${PERSONAL_DRIVE_FOLDER_NAME}' and trashed=false`
-  );
-  const sd = await (
-    await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)`)
-  ).json();
-  check();
-  if (sd.files?.length > 0) {
-    window.googleAuthState.folderId = sd.files[0].id;
-    window.googleAuthState.folderUrl =
-      sd.files[0].webViewLink || `https://drive.google.com/drive/folders/${sd.files[0].id}`;
+  if (inFlightDriveFolder.promise && inFlightDriveFolder.owner === owner) {
+    return await inFlightDriveFolder.promise;
+  }
+  const job = (async () => {
+    const q = encodeURIComponent(
+      `mimeType='application/vnd.google-apps.folder' and name='${PERSONAL_DRIVE_FOLDER_NAME}' and trashed=false`
+    );
+    const sd = await (
+      await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink)`)
+    ).json();
+    check();
+    if (sd.files?.length > 0) {
+      window.googleAuthState.folderId = sd.files[0].id;
+      window.googleAuthState.folderUrl =
+        sd.files[0].webViewLink || `https://drive.google.com/drive/folders/${sd.files[0].id}`;
+      saveGoogleAuthPersistence();
+      updateGoogleAccountUi();
+      return window.googleAuthState.folderId;
+    }
+    const created = await (
+      await driveApiFetch('https://www.googleapis.com/drive/v3/files?fields=id,webViewLink', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: PERSONAL_DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
+      })
+    ).json();
+    check();
+    window.googleAuthState.folderId = created.id;
+    window.googleAuthState.folderUrl = created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`;
     saveGoogleAuthPersistence();
     updateGoogleAccountUi();
-    return window.googleAuthState.folderId;
+    return created.id;
+  })();
+  inFlightDriveFolder = { owner, promise: job };
+  try {
+    return await job;
+  } finally {
+    if (inFlightDriveFolder.promise === job) inFlightDriveFolder = { owner: '', promise: null };
   }
-  const created = await (
-    await driveApiFetch('https://www.googleapis.com/drive/v3/files?fields=id,webViewLink', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: PERSONAL_DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
-    })
-  ).json();
-  check();
-  window.googleAuthState.folderId = created.id;
-  window.googleAuthState.folderUrl = created.webViewLink || `https://drive.google.com/drive/folders/${created.id}`;
-  saveGoogleAuthPersistence();
-  updateGoogleAccountUi();
-  return created.id;
 }
 
 function buildSafeDriveAppProperties(rawObj) {
@@ -8752,7 +8797,7 @@ async function writeWorkspace(owner,silent,retryCount = 0) {
       const payload = {savedMeetings:window.savedMeetings,docRemovals:[...(window.docRemovals||[])],docRestores:[...(window.docRestores||[])], ...rosterSnapshot(),
         brandProfile:window.brandProfile || DEFAULT_BRAND_PROFILE, updatedAt:Date.now()};
       const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-      if (window.googleAuthState.dbFileId) {
+      if (file) {
         const receipt=await driveApiFetch(
           `${guard.url}?uploadType=media&fields=id,version`,
           {
@@ -8764,6 +8809,10 @@ async function writeWorkspace(owner,silent,retryCount = 0) {
         if (!same()) return;
         await verifyDriveWrite(receipt,base);
       } else {
+        if (window.googleAuthState.dbFileId) {
+          if (retryCount < 2) return await writeWorkspace(owner, silent, retryCount + 1);
+          throw Error('雲端版本衝突，請重新同步。');
+        }
         const mp = buildMultipartRelatedBody(
           { name: PERSONAL_DB_FILENAME, parents: [folderId], mimeType: 'application/json' },
           jsonBlob,
@@ -8933,15 +8982,32 @@ savedFile = await verifyDriveWrite(ur,base);
 if (owner!==window.googleAuthState.user?.email) return;
 }
 if (!savedFile) {
-const mp = buildMultipartRelatedBody(
-{ name: filename, parents: [folderId], mimeType: 'application/json', appProperties: appProps },
+let targetFolderId = folderId;
+let mp = buildMultipartRelatedBody(
+{ name: filename, parents: [targetFolderId], mimeType: 'application/json', appProperties: appProps },
 jsonBlob,
 'application/json'
 );
-const cr = await driveApiFetch(
+let cr = await driveApiFetch(
 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',
 { method: 'POST', headers: { 'Content-Type': mp.contentType }, body: mp.body }
 );
+if (cr.status === 404) {
+window.googleAuthState.folderId = null;
+window.googleAuthState.folderUrl = null;
+saveGoogleAuthPersistence();
+targetFolderId = await ensurePersonalDriveFolder();
+if (owner!==window.googleAuthState.user?.email) return;
+mp = buildMultipartRelatedBody(
+{ name: filename, parents: [targetFolderId], mimeType: 'application/json', appProperties: appProps },
+jsonBlob,
+'application/json'
+);
+cr = await driveApiFetch(
+'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',
+{ method: 'POST', headers: { 'Content-Type': mp.contentType }, body: mp.body }
+);
+}
 if (!cr.ok) throw new Error(`建立雲端專案失敗 (HTTP ${cr.status})`);
 savedFile = await cr.json();
 }
@@ -9537,7 +9603,7 @@ async function writePersonalRoster(owner, silent, retryCount = 0) {
       updatedAt: Date.now(),
     };
     const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
-    if (window.googleAuthState.rosterFileId) {
+    if (file) {
       const receipt = await driveApiFetch(`${guard.url}?uploadType=media&fields=id,version`, {
         method: guard.method,
         headers: { 'Content-Type': 'application/json', 'If-Match': guard.tag },
@@ -9546,6 +9612,10 @@ async function writePersonalRoster(owner, silent, retryCount = 0) {
       if (!same()) return false;
       await verifyDriveWrite(receipt, base);
     } else {
+      if (window.googleAuthState.rosterFileId) {
+        if (retryCount < 2) return await writePersonalRoster(owner, silent, retryCount + 1);
+        throw Error('雲端版本衝突，請重新同步。');
+      }
       const mp = buildMultipartRelatedBody(
         { name: fname, parents: [folderId], mimeType: 'application/json' },
         jsonBlob,
@@ -9636,12 +9706,24 @@ async function pullRosterFromCloud(silent = true, force = false, isRetry = false
     if (!remote || remote.meeting || remote.docNo || (remote.rosterOwner && remote.rosterOwner !== getLocalWorkspaceOwnerEmail())) {
       return false;
     }
-    const remoteIds = new Set((Array.isArray(remote.workerRoster) ? remote.workerRoster : []).map((w) => w?.workerId || rosterKey(w)));
-    const remoteRemovedKeys = new Set(Object.keys(remote.rosterRemoved || {}));
+    const remoteChangedAt = new Map();
+    for (const w of Array.isArray(remote.workerRoster) ? remote.workerRoster : []) {
+      if (!w) continue;
+      remoteChangedAt.set(w.workerId || rosterKey(w), Number(w.changedAt) || 0);
+    }
+    const remoteRemovedAt = new Map();
+    for (const [k, ts] of Object.entries(remote.rosterRemoved || {})) {
+      remoteRemovedAt.set(k, Number(ts) || 0);
+    }
     mergeRoster(remote, true);
     const localHasNewer =
-      (window.workerRoster || []).some((w) => !remoteIds.has(w?.workerId || rosterKey(w))) ||
-      (typeof rosterRemoved !== 'undefined' && rosterRemoved instanceof Map && [...rosterRemoved.keys()].some((k) => !remoteRemovedKeys.has(k)));
+      (window.workerRoster || []).some((w) => {
+        const k = w?.workerId || rosterKey(w);
+        return !remoteChangedAt.has(k) || (Number(w?.changedAt) || 0) > remoteChangedAt.get(k);
+      }) ||
+      (typeof rosterRemoved !== 'undefined' &&
+        rosterRemoved instanceof Map &&
+        [...rosterRemoved.entries()].some(([k, ts]) => !remoteRemovedAt.has(k) || (Number(ts) || 0) > remoteRemovedAt.get(k)));
     if (localHasNewer) {
       scheduleRosterCloudSync(300);
     }
@@ -9800,6 +9882,7 @@ let livePreviewTimer;
 let pendingSave = 0,
   lastSaveTime = 0,
   saveQueue = Promise.resolve(),
+  latestSavePromise = Promise.resolve(true),
   lastDoc = '';
 function showSaveStatus(label, failed = false) {
   window.__tbmLastSaveFailed = !!failed;
@@ -9869,22 +9952,24 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false, 
   } catch {}
   showSaveStatus('儲存中…');
   const token = ++pendingSave;
-  const saveResult = saveQueue.then(async () => {
-    if (window.__tbmWipingLocalData || window.switchingWorkspace || bundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) return false;
-    if (token !== pendingSave) return !staged && localOk;
+  const step = saveQueue.then(async () => {
+    if (window.__tbmWipingLocalData || window.switchingWorkspace || bundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) return { done: true, ok: false };
+    if (token !== pendingSave) return { done: false, ok: !staged && localOk };
     let committed = false;
     try {
       committed = !!(await storeBundle(bundle));
     } catch {
       committed = false;
     }
-    if (token !== pendingSave) return !staged && (committed || localOk);
+    if (token !== pendingSave) return { done: false, ok: !staged && (committed || localOk) };
     const ok = committed || localOk;
     if (ok) showSaveStatus('本機已存 ' + getLocalTimeString());
     else showSaveStatus('未能存檔', true);
-    return ok;
+    return { done: true, ok };
   });
-  saveQueue = saveResult.catch(() => false);
+  saveQueue = step.then(() => false, () => false);
+  const saveResult = step.then((r) => (r.done || r.ok || staged ? r.ok : latestSavePromise));
+  latestSavePromise = saveResult;
   updateKpiDashboardStrip();
   renderQuickHistoryDropdown();
   renderProgress();
@@ -9921,6 +10006,7 @@ function computePdfArchiveRevision(m) {
     date: m.date || '',
     time: m.time || '',
     weather: m.weather || '',
+    weatherTemp: m.weatherTemp ?? '',
     contractor: m.contractor || '',
     host: m.host || '',
     workSummary: m.workSummary || '',
@@ -9941,7 +10027,7 @@ function computePdfArchiveRevision(m) {
     photos: photosSig,
     signatures: sigsSig,
     watermark: !!window.isFreePlanActive?.(),
-    brand: { name: bp.name || '', company: bp.companyName || '', title: bp.reportTitle || '', logo: sha256HexSync(bp.logoDataUrl || '') },
+    brand: { name: bp.name || '', subtitle: bp.subtitle || '', company: bp.companyName || '', title: bp.reportTitle || '', logo: sha256HexSync(bp.logoDataUrl || '') },
   });
   return 'v3-' + sha256HexSync(payload);
 }
@@ -10299,7 +10385,10 @@ function syncFormFromCurrentMeeting() {
 
 function onFormFieldInput() {
   const m = window.currentMeeting;
-  if (m.signatures.length) return;
+  if (typeof canUpdateMeetingFields === 'function' ? !canUpdateMeetingFields(m) : m.signatures.length) {
+    syncFormFromCurrentMeeting();
+    return;
+  }
   const previousContractor = m.contractor;
   m.isDefaultUnmodified = false;
   m.projectName = document.getElementById('inputProjectName').value.trim();
@@ -10882,6 +10971,7 @@ function initMobileKeyboardUx() {
     const el = e.target;
     if (!el || !el.matches || !el.matches('input, textarea, select')) return;
     if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
+    if (document.body.classList.contains('lock-scroll') || el.closest('#soloFullscreenModal, #guestFullscreenModal')) return;
     clearTimeout(blurTimer);
     document.body.classList.add('kb-open');
     setTimeout(() => {
@@ -11064,8 +11154,16 @@ window.editingRosterIdx = -1;
 
 function setGuestFsInkColor(color) {
   guestFsInkColor = color;
-  document.getElementById('guestInkBtnBlack')?.classList.toggle('border-amber-400', color === '#0f172a');
-  document.getElementById('guestInkBtnBlue')?.classList.toggle('border-amber-400', color === '#1d4ed8');
+  const blackBtn = document.getElementById('guestInkBtnBlack');
+  const blueBtn = document.getElementById('guestInkBtnBlue');
+  if (blackBtn) {
+    blackBtn.classList.toggle('border-amber-400', color === '#0f172a');
+    blackBtn.classList.toggle('border-slate-600', color !== '#0f172a');
+  }
+  if (blueBtn) {
+    blueBtn.classList.toggle('border-amber-400', color === '#1d4ed8');
+    blueBtn.classList.toggle('border-slate-600', color !== '#1d4ed8');
+  }
 }
 
 function openGuestFullscreenSignature() {
@@ -11369,8 +11467,14 @@ function clearPad(canvas) {
   canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
 }
 
-function resetSignerIdentity() {
+function resetSignerIdentity(e) {
+  const hadSelected = !!window.selectedSignerId;
   window.selectedSignerId = '';
+  const targetId = e?.target?.id || '';
+  if (hadSelected && (targetId === 'signerNameInput' || targetId === 'fsSignerName')) {
+    const roleEl = byId('signerRoleInput');
+    if (roleEl) roleEl.value = '施工人員';
+  }
   if (inlineHasInk || fsHasInk) {
     clearInlineCanvas();
     clearFullscreenCanvas();
@@ -11718,7 +11822,12 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
   const tableGap = compact ? 4 : 6;
   const reviewRowHeight = compact ? 36 : 44;
 
-  const minSigRows = mode === 'ppe-and-sign' ? 6 : 4;
+  const minSigRows =
+    page1Sigs.length < totalSigsCount
+      ? Math.ceil(page1Sigs.length / 2)
+      : mode === 'ppe-and-sign'
+        ? 6
+        : 4;
   const totalRowsNeeded = Math.max(minSigRows, Math.ceil(page1Sigs.length / 2));
   const sigRowHeight = compact
     ? totalRowsNeeded <= 6
@@ -12088,8 +12197,8 @@ function measureHtmlFitsA4(html, densityClass) {
   return fits;
 }
 
-function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}, report) {
-  return measureHtmlFitsA4(buildA4Page1Html(page1Sigs, page1Sigs.length, 1, photoOpts, hazardOpts, report), densityClass);
+function measurePage1FitsSingleA4(page1Sigs, densityClass, photoOpts = {}, hazardOpts = {}, report, totalSigsCount = page1Sigs.length) {
+  return measureHtmlFitsA4(buildA4Page1Html(page1Sigs, totalSigsCount, 1, photoOpts, hazardOpts, report), densityClass);
 }
 
 function pickBestPhotoOpts(densityClass, renderFn, meeting) {
@@ -12129,14 +12238,14 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
   const minPhotoOpts = { photoHeight: 62, compact: true };
 
   let page1SigCount = sigs.length;
-  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts, {}, report)) {
-    let candidate = Math.min(sigs.length - 2, 16);
+  if (sigs.length > 8 && !measurePage1FitsSingleA4(sigs, densityClass, minPhotoOpts, {}, report, sigs.length)) {
+    let candidate = Math.min(sigs.length - 1, 16);
     if (candidate % 2 !== 0) candidate -= 1;
-    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts, {}, report)) candidate -= 2;
+    while (candidate > 4 && !measurePage1FitsSingleA4(sigs.slice(0, candidate), densityClass, minPhotoOpts, {}, report, sigs.length)) candidate -= 2;
     page1SigCount = Math.max(4, candidate);
   }
   const candidatePage1Sigs = sigs.slice(0, page1SigCount);
-  if (measurePage1FitsSingleA4(candidatePage1Sigs, densityClass, minPhotoOpts, {}, report)) {
+  if (measurePage1FitsSingleA4(candidatePage1Sigs, densityClass, minPhotoOpts, {}, report, sigs.length)) {
     const photoOpts = pickBestPhotoOpts(densityClass, (opts) => buildA4Page1Html(candidatePage1Sigs, sigs.length, 1, opts, {}, report), m);
     const overflowSigs = sigs.slice(page1SigCount);
     const sigChunks = [];
@@ -12188,7 +12297,7 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
       report
     );
   if (sigs.length > 0 && !measureHtmlFitsA4(renderPpePage(sigs, 2, 2, minPhotoOpts), densityClass)) {
-    let candidate = Math.min(sigs.length - 2, mergedLastSlice ? 16 : 24);
+    let candidate = Math.min(sigs.length - 1, mergedLastSlice ? 16 : 24);
     if (candidate % 2 !== 0) candidate -= 1;
     while (candidate > 4 && !measureHtmlFitsA4(renderPpePage(sigs.slice(0, candidate), 2, 3, minPhotoOpts), densityClass)) candidate -= 2;
     ppePageSigCount = Math.max(4, candidate);
@@ -12217,11 +12326,17 @@ function buildA4PagesPlan(m = window.currentMeeting, brand = window.brandProfile
 function mountPrintPages() {
   byId('printPages')?.remove();
   const archive = byId('archiveViewer')?.open;
-  if (!archive && (window.activeTab !== 3 || !window.currentMeeting || window._isInModalGuestPreview)) return;
+  if (!archive && ((window.activeTab !== 3 && !window.isPcSplitMode) || !window.currentMeeting || window._isInModalGuestPreview)) return;
+  const sourceEl = archive ? byId('archiveSheet') : byId(window.activeTab === 3 ? 'a4ReportSheet' : 'pcSplitPreviewMount');
+  if (!sourceEl) return;
   const mount = document.createElement('div');
   mount.id = 'printPages';
-  mount.innerHTML = byId(archive ? 'archiveSheet' : 'a4ReportSheet').innerHTML;
+  mount.innerHTML = sourceEl.innerHTML;
   document.body.appendChild(mount);
+}
+function printA4Report() {
+  mountPrintPages();
+  window.print();
 }
 window.addEventListener('beforeprint', mountPrintPages);
 window.addEventListener('afterprint', () => byId('printPages')?.remove());
@@ -12250,6 +12365,8 @@ async function forEachReportPage(consume, meeting = window.currentMeeting) {
         width: 794,
         height: 1123,
         windowWidth: 1024,
+        scrollX: 0,
+        scrollY: 0,
         logging: false,
         ignoreElements: (el) => el.parentNode === document.body && el !== stage,
       });
@@ -12387,8 +12504,12 @@ async function exportAndUploadPdfToDrive() {
     return;
   }
 
-  const btn = document.getElementById('btnUploadDrivePdf');
-  if (btn) btn.disabled = true;
+  if (window.__tbmUploadingDrivePdf) return;
+  window.__tbmUploadingDrivePdf = true;
+  const btns = ['btnUploadDrivePdf', 'btnPcSplitUploadDrivePdf']
+    .map((id) => document.getElementById(id))
+    .filter(Boolean);
+  btns.forEach((b) => { b.disabled = true; });
   showToast('⏳ 正在產出 A4 PDF...', 'info');
   try {
     const meeting = window.currentMeeting;
@@ -12417,7 +12538,8 @@ async function exportAndUploadPdfToDrive() {
   } catch (e) {
     if (e.name !== 'AbortError') showToast('上傳發生異常：' + (e.message || e), 'error');
   } finally {
-    if (btn) btn.disabled = false;
+    window.__tbmUploadingDrivePdf = false;
+    btns.forEach((b) => { b.disabled = false; });
   }
 }
 
@@ -12609,9 +12731,12 @@ function renderGuestRosterContractorFilters() {
     box.innerHTML = '<span class="text-[0.72rem] text-slate-400">目前名冊尚無人員資料</span>';
     return;
   }
+  const availableSet = new Set(contractors);
   if (!Array.isArray(m.shareRosterContractors)) {
     const curC = String(m.contractor || '').trim();
-    m.shareRosterContractors = curC && contractors.includes(curC) ? [curC] : contractors.slice();
+    m.shareRosterContractors = curC && availableSet.has(curC) ? [curC] : contractors.slice();
+  } else {
+    m.shareRosterContractors = m.shareRosterContractors.filter((c) => availableSet.has(c));
   }
   const selectedSet = new Set(m.shareRosterContractors);
   box.innerHTML = contractors
@@ -12631,8 +12756,12 @@ function toggleGuestRosterContractor(name, checked) {
 const m = window.currentMeeting;
 if (!m) return;
 const contractors = getAvailableRosterContractors();
-const next = new Set(Array.isArray(m.shareRosterContractors) ? m.shareRosterContractors : contractors);
-if (checked) next.add(name);
+const availableSet = new Set(contractors);
+const base = Array.isArray(m.shareRosterContractors)
+? m.shareRosterContractors.filter((c) => availableSet.has(c))
+: contractors;
+const next = new Set(base);
+if (checked && availableSet.has(name)) next.add(name);
 else next.delete(name);
 m.shareRosterContractors = Array.from(next);
 renderGuestRosterContractorFilters();
@@ -12754,7 +12883,11 @@ return false;
 function getCurrentMeetingBriefObject() {
 const m = window.currentMeeting || {};
 const allowRoster = getAllowGuestRosterPick();
-const allowedContractors = Array.isArray(m.shareRosterContractors) ? new Set(m.shareRosterContractors) : null;
+const availableContractors = typeof getAvailableRosterContractors === 'function' ? new Set(getAvailableRosterContractors()) : null;
+const activeShareContractors = Array.isArray(m.shareRosterContractors)
+? (availableContractors ? m.shareRosterContractors.filter((c) => availableContractors.has(c)) : m.shareRosterContractors)
+: null;
+const allowedContractors = activeShareContractors ? new Set(activeShareContractors) : null;
 const rosterLimit =
 typeof window.isFreePlanActive === 'function' && window.isFreePlanActive()
 ? (window.FREE_PLAN_LIMITS?.maxQrRosterCount || 20)
@@ -12790,8 +12923,8 @@ host: m.host || '',
 workSummary: m.workSummary || '',
 contractor: m.contractor || '',
 targetContractor:
-allowRoster && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
-? m.shareRosterContractors[0]
+allowRoster && Array.isArray(activeShareContractors) && activeShareContractors.length === 1
+? activeShareContractors[0]
 : '',
 selectedPresets: m.selectedPresets || [],
 hazards: m.hazards || [],
@@ -12805,7 +12938,7 @@ signedNames, signedWorkerKeys,
 function renderGuestQrCodeNow() {
 const m = window.currentMeeting;
 document.getElementById('qrProjectTitle').textContent = m.projectName || '（未填寫工程名稱）';
-document.getElementById('qrDocNoTag').textContent = m.docNo;
+document.getElementById('qrDocNoTag').textContent = formatDisplayDocNo(m.docNo);
 const box = document.getElementById('guestQrCodeBox');
 if (box) {
 box.innerHTML = '';
@@ -12861,9 +12994,13 @@ const rawHazards = (m.hazards || []).filter(Boolean);
 const hazardLines = rawHazards.slice(0, 6).map((h, i) => `${i + 1}. ${h}`);
 if (rawHazards.length > 6) hazardLines.push(`（以上共 ${rawHazards.length} 項，其餘請於簽到頁面詳閱）`);
 const ppe = Array.from(new Set((m.ppe || []).filter(Boolean))).join('、');
+const availableSet = typeof getAvailableRosterContractors === 'function' ? new Set(getAvailableRosterContractors()) : null;
+const activeShare = Array.isArray(m.shareRosterContractors)
+? (availableSet ? m.shareRosterContractors.filter((c) => availableSet.has(c)) : m.shareRosterContractors)
+: [];
 const noticeContractor =
-getAllowGuestRosterPick() && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
-? m.shareRosterContractors[0]
+getAllowGuestRosterPick() && activeShare.length === 1
+? activeShare[0]
 : (m.contractor || '');
 const lines = [
 '【施工前工安危害告知暨簽到通知】',
@@ -12902,7 +13039,7 @@ gp.classList.remove('hidden');
 gp.classList.add('flex');
 gp.style.display = 'flex';
 document.getElementById('btnExitGuestPreview').classList.remove('hidden');
-document.getElementById('guestHeaderDocNo').textContent = `單號：${window.currentMeeting.docNo}`;
+document.getElementById('guestHeaderDocNo').textContent = `單號：${formatDisplayDocNo(window.currentMeeting.docNo)}`;
 applyGuestMeetingBrief(getCurrentMeetingBriefObject());
 setGuestDeclLang('zh');
 document.getElementById('guestSuccessCard').classList.add('hidden');
@@ -12992,6 +13129,8 @@ hideOfflineCode();
 document.getElementById('guestInputName').value = name || '';
 if (contractor && contractor !== '-') {
 document.getElementById('guestInputContractor').value = contractor;
+} else {
+document.getElementById('guestInputContractor').value = guestPageParams?.contractor || '';
 }
 if (role) {
 document.getElementById('guestInputRole').value = role;
@@ -13162,8 +13301,8 @@ listEl.innerHTML =
 renderedGroups || '<div class="text-xs text-slate-400 py-2 text-center">找不到符合條件的人員</div>';
 }
 function applyGuestMeetingBrief(b) {
-byId('guestSummary').textContent = b.workSummary || '';
 if (!b) return;
+byId('guestSummary').textContent = b.workSummary || '';
 document.getElementById('guestProjectName').textContent = b.projectName || '現場工安危害告知';
 document.getElementById('guestLocation').textContent = b.location || '-';
 document.getElementById('guestMeetingDate').textContent = `${b.date || ''}${b.time ? ' ' + b.time : ''}`;
@@ -13459,6 +13598,9 @@ const brief = getCurrentMeetingBriefObject();
 const expiresAt = m.relayExpiresAt || Date.now() + RELAY_TTL_MS;
 brief.expiresAt = expiresAt;
 if (!m.relayKey || !isWebCryptoAvailable()) return false;
+let t1 = null;
+let t2 = null;
+try {
 const enc = await e2eeEncryptJson(brief, m.relayKey);
 if (!enc) return false;
 const bodyObj = {
@@ -13479,9 +13621,6 @@ host: '[ENCRYPTED]',
 hazards: ['[ENCRYPTED]'],
 measures: ['[ENCRYPTED]'],
 };
-let t1 = null;
-let t2 = null;
-try {
 const path=`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`;
 t1 = createFetchTimeoutSignal(9000);
 const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t1.signal});
@@ -13541,6 +13680,8 @@ if (detectRemoteRelayType(url) !== 'firebase') return { ok: false, reason: '未�
 if (!relayKey || !isWebCryptoAvailable()) {
 return { ok: false, reason: '此瀏覽器不支援端對端加密或缺少金鑰，已拒絕明文上傳' };
 }
+let timer = null;
+try {
 const enc = await e2eeEncryptJson(
 {
 workerId:sigRecord.workerId,
@@ -13570,8 +13711,7 @@ iv: enc.iv,
 ct: enc.ct,
 };
 const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-try {
+timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
 const res = await fetch(
 `${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.docNo))}/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.id))}.json`,
 {
@@ -14265,9 +14405,7 @@ if (!checkRes.ok || !sigTag || !same()) continue;
 const remoteSigs = await checkRes.json();
 const entries = Object.values(remoteSigs || {});
 let hasUnresolvedRemote = false;
-let added = 0;
-const isCur = !!(window.currentMeeting && window.currentMeeting.docNo === m.docNo);
-const targetsToSync = isCur && window.currentMeeting !== m ? [m, window.currentMeeting] : [m];
+const stagedSigs = [];
 if (entries.length) {
 if (!m.relayKey || !isWebCryptoAvailable()) continue;
 for (const rawSig of entries) {
@@ -14279,6 +14417,10 @@ hasUnresolvedRemote = true;
 continue;
 }
 const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, m.relayKey);
+if (!same()) {
+hasUnresolvedRemote = true;
+break;
+}
 if (!plain) {
 hasUnresolvedRemote = true;
 continue;
@@ -14300,9 +14442,7 @@ if (!validFormat) {
 hasUnresolvedRemote = true;
 continue;
 }
-const isDeleted = targetsToSync.some((t) => Array.isArray(t.deletedSignatureIds) && t.deletedSignatureIds.includes(sig.id));
-if (isDeleted) continue;
-const cleanSig = {
+stagedSigs.push({
 workerId:typeof sig.workerId==='string'?sig.workerId:'',
 name: sig.name.trim(),
 contractor: sig.contractor || m.contractor || '-',
@@ -14310,19 +14450,39 @@ role: sig.role || '施工人員',
 id: sig.id,
 signatureDataUrl: sig.signatureDataUrl,
 time: sig.time || (typeof getLocalTimeString === 'function' ? getLocalTimeString() : ''),
-};
-for (const t of targetsToSync) {
-if (!Array.isArray(t.signatures)) t.signatures = [];
-const existing=t.signatures.find(s=>s?.id===cleanSig.id);
-if (existing && (existing.signatureDataUrl!==cleanSig.signatureDataUrl || existing.name!==cleanSig.name || existing.contractor!==cleanSig.contractor)) hasUnresolvedRemote=true;
-if (!existing) {
-t.signatures.push({ ...cleanSig });
-t.isDefaultUnmodified = false;
-added++;
-}
-}
+});
 }
 if (hasUnresolvedRemote || !same() || !window.savedMeetings.includes(m)) continue;
+const isCur = !!(window.currentMeeting && window.currentMeeting.docNo === m.docNo);
+const targetsToSync = isCur && window.currentMeeting !== m ? [m, window.currentMeeting] : [m];
+const toAdd = [];
+for (const cleanSig of stagedSigs) {
+const isDeleted = targetsToSync.some((t) => Array.isArray(t.deletedSignatureIds) && t.deletedSignatureIds.includes(cleanSig.id));
+if (isDeleted) continue;
+let conflict = false;
+for (const t of targetsToSync) {
+const existing = (t.signatures || []).find((s) => s?.id === cleanSig.id);
+if (existing && (existing.signatureDataUrl !== cleanSig.signatureDataUrl || existing.name !== cleanSig.name || existing.contractor !== cleanSig.contractor)) {
+conflict = true;
+break;
+}
+}
+if (conflict) {
+hasUnresolvedRemote = true;
+break;
+}
+toAdd.push(cleanSig);
+}
+if (hasUnresolvedRemote || !same() || !window.savedMeetings.includes(m)) continue;
+for (const cleanSig of toAdd) {
+for (const t of targetsToSync) {
+if (!Array.isArray(t.signatures)) t.signatures = [];
+if (!t.signatures.some((s) => s?.id === cleanSig.id)) {
+t.signatures.push({ ...cleanSig });
+t.isDefaultUnmodified = false;
+}
+}
+}
 {
 try {
 if (isCur && typeof renderSignedWorkersList === 'function') renderSignedWorkersList();
@@ -14447,18 +14607,29 @@ const ageDays = (Date.now() - t) / 86400000;
 return ageDays > window.FREE_PLAN_LIMITS.maxLocalRetentionDays;
 };
 async function loadUserEntitlement(uid) {
-if (!uid || !window.firebase?.apps?.length) { ent.plan = 'free'; return 'free'; }
+if (!uid || !window.firebase?.apps?.length) {
+if (!uid) ent.plan = 'free';
+return 'free';
+}
 try {
 const snap = await window.firebase.firestore().collection('entitlements').doc(uid).get();
+if (ent.user?.uid !== uid) return ent.plan || 'free';
 if (!snap.exists) { ent.plan = 'free'; return 'free'; }
 const data = snap.data() || {};
 const rawPlan = String(data.plan || 'free').toLowerCase();
-const exp = data.expiresAt ? (typeof data.expiresAt.toMillis === 'function' ? data.expiresAt.toMillis() : Date.parse(data.expiresAt)) : 0;
+const exp =
+data.expiresAt == null
+? 0
+: typeof data.expiresAt === 'number'
+? data.expiresAt
+: typeof data.expiresAt.toMillis === 'function'
+? data.expiresAt.toMillis()
+: Date.parse(data.expiresAt);
 if (exp && Number.isFinite(exp) && exp < Date.now()) { ent.plan = 'free'; return 'free'; }
 ent.plan = rawPlan === 'pro' || rawPlan === 'enterprise' ? rawPlan : 'free';
 return ent.plan;
 } catch (_) {
-ent.plan = 'free';
+if (ent.user?.uid === uid) ent.plan = 'free';
 return 'free';
 }
 }
@@ -14578,13 +14749,16 @@ ent.inspDraft = null;
 }
 ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
 if (ent.user) {
+const uid = ent.user.uid;
 suppressAutoFirebaseSync = false;
-await loadUserEntitlement(ent.user.uid);
+await loadUserEntitlement(uid);
+if (ent.user?.uid !== uid) return;
 window.renderAccountPlanBadges();
 if (typeof updateGoogleAccountUi === 'function') updateGoogleAccountUi();
 if (typeof renderA4Report === 'function') renderA4Report();
 if (typeof renderSavedRecordsList === 'function') renderSavedRecordsList();
 await window.refreshEnterpriseProjects();
+if (ent.user?.uid !== uid) return;
 if (ent.pendingJoinCode) {
 const c = ent.pendingJoinCode;
 ent.pendingJoinCode = '';
@@ -14675,9 +14849,13 @@ driveSynced
 );
 } catch (e) {
 if (e?.code === 'auth/popup-blocked') {
+try {
 const p2 = new window.firebase.auth.GoogleAuthProvider();
 p2.addScope('https://www.googleapis.com/auth/drive.file');
 await window.firebase.auth().signInWithRedirect(p2);
+} catch (re) {
+showToast('導向登入失敗：' + (re?.message || re?.code || re), 'error');
+}
 } else if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
 showToast('登入失敗：' + (e.message || e.code), 'error');
 }
@@ -14702,10 +14880,14 @@ await window.firebase.auth().signInWithPopup(p);
 showToast('已透過 Apple 帳號登入企業專案檔案室！', 'success');
 } catch (e) {
 if (e?.code === 'auth/popup-blocked') {
+try {
 const p2 = new window.firebase.auth.OAuthProvider('apple.com');
 p2.addScope('email');
 p2.addScope('name');
 await window.firebase.auth().signInWithRedirect(p2);
+} catch (re) {
+showToast('Apple 導向登入失敗：' + (re?.message || re?.code || re), 'error');
+}
 } else if (e?.code === 'auth/operation-not-allowed') {
 showToast('後台尚未啟用 Apple 登入，請先使用 Google 登入，或改用「分享／存到檔案」保存至 iCloud。', 'info');
 } else if (e?.code !== 'auth/popup-closed-by-user' && e?.code !== 'auth/cancelled-popup-request') {
@@ -14757,7 +14939,7 @@ askEnterpriseConfirm(
 async () => {
 if (deletingAccount || handoverBusy) return;
 deletingAccount = true;
-ent.busy = true;
+beginEntBusy();
 renderEnterpriseWorkspace();
 try {
 const blockers = await checkAccountProjects(user);
@@ -14799,7 +14981,7 @@ showToast('刪除帳號失敗：' + (err?.message || err), 'error');
 }
 } finally {
 deletingAccount = false;
-ent.busy = false;
+endEntBusy();
 renderEnterpriseWorkspace();
 }
 }
@@ -14820,8 +15002,12 @@ return `${people === '' ? '' : '實到 ' + people + ' 人｜'}簽名 ${entries} 
 }
 let detailRequest = 0;
 let projectRequest = 0;
+let busyCount = 0;
+function beginEntBusy() { busyCount++; ent.busy = true; }
+function endEntBusy() { busyCount = Math.max(0, busyCount - 1); ent.busy = busyCount > 0; }
 let photoEpoch = 0;
 let detailOwner = '';
+let loadedAllDetails = false;
 const detailSources = [
 ['records', 'submittedAt', 50], ['handoverLogs', 'at', 30],
 ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60],
@@ -14837,10 +15023,12 @@ ent.detailErrors = [];
 ent.partialDetails = [];
 ent.loadingDetails = false;
 detailOwner = '';
+loadedAllDetails = false;
 }
 async function loadDetails(all = false) {
 const db = getDb(), p = getProj();
 if (!db || !p || !ent.user) { clearProjectDetails(); return; }
+if (ent.selectedProjectId !== p.id) ent.selectedProjectId = p.id;
 const owner = ent.user.uid + ':' + p.id;
 if (owner !== detailOwner) clearProjectDetails();
 detailOwner = owner;
@@ -14848,6 +15036,7 @@ const request = ++detailRequest;
 const current = () => request === detailRequest && ent.selectedProjectId === p.id &&
 ent.user?.uid + ':' + p.id === owner;
 ent.loadingDetails = true;
+try {
 const results = await Promise.all(detailSources.map(async ([key, field, size]) => {
 try {
 const query = db.collection('projects').doc(p.id).collection(key).orderBy(field, 'desc');
@@ -14870,7 +15059,10 @@ if (!current()) return;
 for (const result of results) ent[result.key] = result.rows;
 ent.detailErrors = results.filter(r => r.failed).map(r => r.key);
 ent.partialDetails = results.filter(r => r.partial).map(r => r.key);
-ent.loadingDetails = false;
+if (all && ent.detailErrors.length === 0) loadedAllDetails = true;
+} finally {
+if (request === detailRequest) ent.loadingDetails = false;
+}
 }
 window.loadAllProjectDetails = async function () {
 if (!window.isEnterprisePlanActive() || ent.loadingDetails) return;
@@ -14903,7 +15095,7 @@ return true;
 window.refreshEnterpriseProjects = async function () {
 const db = getDb();
 if (!db || !ent.user) return renderEnterpriseWorkspace();
-ent.busy = true;
+beginEntBusy();
 renderEnterpriseWorkspace();
 try {
 const request = ++projectRequest;
@@ -14924,9 +15116,9 @@ return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
 });
 if (!ent.projects.some((p) => p.id === ent.selectedProjectId)) ent.selectedProjectId = ent.projects[0]?.id || '';
 try { localStorage.setItem(ACTIVE_KEY, ent.selectedProjectId); } catch (_) {}
-await loadDetails();
+await loadDetails(loadedAllDetails);
 } catch (e) { showToast('讀取企業專案失敗：' + (e.message || e), 'error'); }
-finally { ent.busy = false; renderEnterpriseWorkspace(); }
+finally { endEntBusy(); renderEnterpriseWorkspace(); }
 };
 window.selectEnterpriseProject = async (id) => {
 if (!ent.projects.some(p => p.id === id) || id === ent.selectedProjectId) return;
@@ -15103,8 +15295,12 @@ const p = getProj();
 if (!p) return;
 if (isArchived(p)) return showToast('此專案已結案封存，如需邀請新成員請先重新啟用。', 'info');
 const url = `${location.origin}${location.pathname}?join=${encodeURIComponent(p.inviteCode)}`;
-if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(() => showToast('已複製小組邀請連結！', 'success'));
-else showToast(`邀請碼：${p.inviteCode}`, 'info');
+if (navigator.clipboard?.writeText) {
+navigator.clipboard
+.writeText(url)
+.then(() => showToast('已複製小組邀請連結！', 'success'))
+.catch(() => showToast(`邀請碼：${p.inviteCode}`, 'info'));
+} else showToast(`邀請碼：${p.inviteCode}`, 'info');
 };
 window.submitCurrentMeetingToProjectArchive = async function () {
 if (!window.isEnterprisePlanActive()) {
@@ -15149,7 +15345,7 @@ throw new Error('APPROVED_LOCKED');
 }
 tx.set(recRef, recPayload);
 });
-await loadDetails(); renderEnterpriseWorkspace();
+await loadDetails(loadedAllDetails); renderEnterpriseWorkspace();
 showToast(photosOmitted ? `已送交「${p.name}」檔案室（因容量上限未附照片，建議同步匯出 PDF 歸檔）` : `已送交「${p.name}」檔案室，待 ${p.pmName} 覆核！`, photosOmitted ? 'info' : 'success');
 } catch (e) {
 if (e?.message === 'APPROVED_LOCKED') showToast('此單號已完成核備歸檔，不可覆蓋原紀錄；如需補件請使用「複製為今日」另開新單。', 'error');
@@ -15183,7 +15379,7 @@ status: 'approved', approvedBy: ent.user.name, approvedByEmail: ent.user.email, 
 });
 });
 if (ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
-await loadDetails(); renderEnterpriseWorkspace();
+await loadDetails(loadedAllDetails); renderEnterpriseWorkspace();
 showToast('已完成核備簽認！', 'success');
 } catch (e) {
 if (e?.message === 'ALREADY_APPROVED') showToast('此筆紀錄已完成核備簽認。', 'info');
@@ -16180,7 +16376,7 @@ const severity = byId('entInspSeverity')?.value || 'normal';
 const dueDate = byId('entInspDueDate')?.value || '';
 ent.inspDraft = { projectId: p.id, desc, reg, contractor, location, severity, dueDate };
 if (!desc) { showToast('請填寫缺失內容或點選上方常見法條。', 'warning'); return; }
-ent.busy = true;
+beginEntBusy();
 renderEnterpriseWorkspace();
 try {
 const data = {
@@ -16204,12 +16400,12 @@ await withProject(db, p, (tx, ref) => tx.set(ref.collection('inspections').doc()
 if (p.id !== ent.selectedProjectId) return;
 ent.inspDraftPhoto = '';
 ent.inspDraft = null;
-await loadDetails();
+await loadDetails(loadedAllDetails);
 showToast('已建立工安稽查缺失單並歸檔！', 'success');
 } catch (e) {
 showToast('建立失敗（請確認 Firestore 已發布 inspections 規則）：' + (e.message || e), 'error');
 } finally {
-ent.busy = false;
+endEntBusy();
 renderEnterpriseWorkspace();
 }
 };
@@ -16244,7 +16440,7 @@ if (snap.data()?.status === 'closed') throw Error('ALREADY_CLOSED');
 tx.update(docRef, patch);
 });
 if (ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
-await loadDetails();
+await loadDetails(loadedAllDetails);
 showToast(afterPhoto ? '已上傳改善後照片並複查結案！' : '已標記複查結案！', 'success');
 renderEnterpriseWorkspace();
 } catch (e) {
@@ -16323,7 +16519,7 @@ ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion
     const k = draftKey(p.id, date);
     if (replace) {
       ent.dailyLogDrafts[k] = { weather: row.weather, workItems: row.workItems, equipment: row.equipment,
-        notes: row.notes, workState: row.workState, actualWorkers: row.summary?.actualWorkers ?? '' };
+        notes: row.notes, workState: row.workState, actualWorkers: String(row.summary?.actualWorkers ?? '') };
       ent.dailyLogPhotos = (row.photos || []).map(ph => ({...ph}));
     }
     window.saveDailyLogDraftField('baseVersion', dayVersion(row));
@@ -16405,7 +16601,7 @@ ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion
     const k = draftKey(p.id, dateStr);
     if (!ent.dailyLogDrafts) ent.dailyLogDrafts = {};
     if (!ent.dailyLogDrafts[k]) ent.dailyLogDrafts[k] = getDailyLogDraft(p.id, dateStr, byId('entDailyWeather')?.value || '');
-    ent.dailyLogDrafts[k][field] = String(val || '');
+    ent.dailyLogDrafts[k][field] = String(val ?? '');
     try { localStorage.setItem(`tbm_dl_draft_${k}`, JSON.stringify(ent.dailyLogDrafts[k])); } catch (_) {}
   };
   window.setDailyLogDate = function (dateStr) {
@@ -16502,7 +16698,7 @@ ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion
       showToast('請填寫今日施工項目，或確認當日已有簽到紀錄／照片。', 'warning');
       return;
     }
-    ent.busy = true;
+    beginEntBusy();
     renderEnterpriseWorkspace();
     try {
       const payload = {
@@ -16536,19 +16732,19 @@ ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion
       }
       if (target === ent.dailyLogPhotos && JSON.stringify(target) === submittedPhotos) ent.dailyLogPhotos = [];
       if (p.id !== ent.selectedProjectId) return;
-      await loadDetails();
+      await loadDetails(loadedAllDetails);
       showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`, 'success');
     } catch (e) {
       if (e.message === 'DAY_CHANGED' && p.id === ent.selectedProjectId) {
         if (!ent.dailyLogDrafts[key]) {
-          ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: summary.actualWorkers ?? '' };
+          ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: String(summary.actualWorkers ?? '') };
           try { localStorage.setItem('tbm_dl_draft_' + key, JSON.stringify(ent.dailyLogDrafts[key])); } catch (_) {}
         }
         await loadDetails(true);
         showToast('其他人已修改日誌，未覆寫。請先比對雲端版，草稿仍保留。', 'warning');
       } else showToast('儲存失敗，請確認連線及專案狀態。' + (e.message || e), 'error');
     } finally {
-      ent.busy = false;
+      endEntBusy();
       renderEnterpriseWorkspace();
     }
   };

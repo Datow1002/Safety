@@ -48,7 +48,10 @@ function syncFormFromCurrentMeeting() {
 
 function onFormFieldInput() {
   const m = window.currentMeeting;
-  if (m.signatures.length) return;
+  if (typeof canUpdateMeetingFields === 'function' ? !canUpdateMeetingFields(m) : m.signatures.length) {
+    syncFormFromCurrentMeeting();
+    return;
+  }
   const previousContractor = m.contractor;
   m.isDefaultUnmodified = false;
   m.projectName = document.getElementById('inputProjectName').value.trim();
@@ -631,6 +634,7 @@ function initMobileKeyboardUx() {
     const el = e.target;
     if (!el || !el.matches || !el.matches('input, textarea, select')) return;
     if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
+    if (document.body.classList.contains('lock-scroll') || el.closest('#soloFullscreenModal, #guestFullscreenModal')) return;
     clearTimeout(blurTimer);
     document.body.classList.add('kb-open');
     setTimeout(() => {

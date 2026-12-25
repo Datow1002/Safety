@@ -156,8 +156,16 @@ window.editingRosterIdx = -1;
 
 function setGuestFsInkColor(color) {
   guestFsInkColor = color;
-  document.getElementById('guestInkBtnBlack')?.classList.toggle('border-amber-400', color === '#0f172a');
-  document.getElementById('guestInkBtnBlue')?.classList.toggle('border-amber-400', color === '#1d4ed8');
+  const blackBtn = document.getElementById('guestInkBtnBlack');
+  const blueBtn = document.getElementById('guestInkBtnBlue');
+  if (blackBtn) {
+    blackBtn.classList.toggle('border-amber-400', color === '#0f172a');
+    blackBtn.classList.toggle('border-slate-600', color !== '#0f172a');
+  }
+  if (blueBtn) {
+    blueBtn.classList.toggle('border-amber-400', color === '#1d4ed8');
+    blueBtn.classList.toggle('border-slate-600', color !== '#1d4ed8');
+  }
 }
 
 function openGuestFullscreenSignature() {

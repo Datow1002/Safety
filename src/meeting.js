@@ -119,6 +119,7 @@ let livePreviewTimer;
 let pendingSave = 0,
   lastSaveTime = 0,
   saveQueue = Promise.resolve(),
+  latestSavePromise = Promise.resolve(true),
   lastDoc = '';
 function showSaveStatus(label, failed = false) {
   window.__tbmLastSaveFailed = !!failed;
@@ -188,22 +189,24 @@ function persistAllStateImmediately(triggerCloud = true, workspaceOnly = false, 
   } catch {}
   showSaveStatus('儲存中…');
   const token = ++pendingSave;
-  const saveResult = saveQueue.then(async () => {
-    if (window.__tbmWipingLocalData || window.switchingWorkspace || bundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) return false;
-    if (token !== pendingSave) return !staged && localOk;
+  const step = saveQueue.then(async () => {
+    if (window.__tbmWipingLocalData || window.switchingWorkspace || bundle.rosterOwner!==getLocalWorkspaceOwnerEmail()) return { done: true, ok: false };
+    if (token !== pendingSave) return { done: false, ok: !staged && localOk };
     let committed = false;
     try {
       committed = !!(await storeBundle(bundle));
     } catch {
       committed = false;
     }
-    if (token !== pendingSave) return !staged && (committed || localOk);
+    if (token !== pendingSave) return { done: false, ok: !staged && (committed || localOk) };
     const ok = committed || localOk;
     if (ok) showSaveStatus('本機已存 ' + getLocalTimeString());
     else showSaveStatus('未能存檔', true);
-    return ok;
+    return { done: true, ok };
   });
-  saveQueue = saveResult.catch(() => false);
+  saveQueue = step.then(() => false, () => false);
+  const saveResult = step.then((r) => (r.done || r.ok || staged ? r.ok : latestSavePromise));
+  latestSavePromise = saveResult;
   updateKpiDashboardStrip();
   renderQuickHistoryDropdown();
   renderProgress();
@@ -240,6 +243,7 @@ function computePdfArchiveRevision(m) {
     date: m.date || '',
     time: m.time || '',
     weather: m.weather || '',
+    weatherTemp: m.weatherTemp ?? '',
     contractor: m.contractor || '',
     host: m.host || '',
     workSummary: m.workSummary || '',
@@ -260,7 +264,7 @@ function computePdfArchiveRevision(m) {
     photos: photosSig,
     signatures: sigsSig,
     watermark: !!window.isFreePlanActive?.(),
-    brand: { name: bp.name || '', company: bp.companyName || '', title: bp.reportTitle || '', logo: sha256HexSync(bp.logoDataUrl || '') },
+    brand: { name: bp.name || '', subtitle: bp.subtitle || '', company: bp.companyName || '', title: bp.reportTitle || '', logo: sha256HexSync(bp.logoDataUrl || '') },
   });
   return 'v3-' + sha256HexSync(payload);
 }

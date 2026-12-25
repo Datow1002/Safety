@@ -48,7 +48,11 @@ async function deleteGuestSigFromRemote(docNo, sigId) {
 function getCurrentMeetingBriefObject() {
   const m = window.currentMeeting || {};
   const allowRoster = getAllowGuestRosterPick();
-  const allowedContractors = Array.isArray(m.shareRosterContractors) ? new Set(m.shareRosterContractors) : null;
+  const availableContractors = typeof getAvailableRosterContractors === 'function' ? new Set(getAvailableRosterContractors()) : null;
+  const activeShareContractors = Array.isArray(m.shareRosterContractors)
+    ? (availableContractors ? m.shareRosterContractors.filter((c) => availableContractors.has(c)) : m.shareRosterContractors)
+    : null;
+  const allowedContractors = activeShareContractors ? new Set(activeShareContractors) : null;
   const rosterLimit =
     typeof window.isFreePlanActive === 'function' && window.isFreePlanActive()
       ? (window.FREE_PLAN_LIMITS?.maxQrRosterCount || 20)
@@ -85,8 +89,8 @@ function getCurrentMeetingBriefObject() {
     workSummary: m.workSummary || '',
     contractor: m.contractor || '',
     targetContractor:
-      allowRoster && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
-        ? m.shareRosterContractors[0]
+      allowRoster && Array.isArray(activeShareContractors) && activeShareContractors.length === 1
+        ? activeShareContractors[0]
         : '',
     selectedPresets: m.selectedPresets || [],
     hazards: m.hazards || [],
@@ -103,7 +107,7 @@ function getCurrentMeetingBriefObject() {
 function renderGuestQrCodeNow() {
   const m = window.currentMeeting;
   document.getElementById('qrProjectTitle').textContent = m.projectName || '（未填寫工程名稱）';
-  document.getElementById('qrDocNoTag').textContent = m.docNo;
+  document.getElementById('qrDocNoTag').textContent = formatDisplayDocNo(m.docNo);
   const box = document.getElementById('guestQrCodeBox');
   if (box) {
     box.innerHTML = '';
@@ -165,9 +169,13 @@ async function copyGuestLineNotice() {
   const hazardLines = rawHazards.slice(0, 6).map((h, i) => `${i + 1}. ${h}`);
   if (rawHazards.length > 6) hazardLines.push(`（以上共 ${rawHazards.length} 項，其餘請於簽到頁面詳閱）`);
   const ppe = Array.from(new Set((m.ppe || []).filter(Boolean))).join('、');
+  const availableSet = typeof getAvailableRosterContractors === 'function' ? new Set(getAvailableRosterContractors()) : null;
+  const activeShare = Array.isArray(m.shareRosterContractors)
+    ? (availableSet ? m.shareRosterContractors.filter((c) => availableSet.has(c)) : m.shareRosterContractors)
+    : [];
   const noticeContractor =
-    getAllowGuestRosterPick() && Array.isArray(m.shareRosterContractors) && m.shareRosterContractors.length === 1
-      ? m.shareRosterContractors[0]
+    getAllowGuestRosterPick() && activeShare.length === 1
+      ? activeShare[0]
       : (m.contractor || '');
   const lines = [
     '【施工前工安危害告知暨簽到通知】',
@@ -207,7 +215,7 @@ function previewGuestModeInModal() {
   gp.classList.add('flex');
   gp.style.display = 'flex';
   document.getElementById('btnExitGuestPreview').classList.remove('hidden');
-  document.getElementById('guestHeaderDocNo').textContent = `單號：${window.currentMeeting.docNo}`;
+  document.getElementById('guestHeaderDocNo').textContent = `單號：${formatDisplayDocNo(window.currentMeeting.docNo)}`;
   applyGuestMeetingBrief(getCurrentMeetingBriefObject());
   setGuestDeclLang('zh');
   document.getElementById('guestSuccessCard').classList.add('hidden');
@@ -306,6 +314,8 @@ function applyGuestWorkerSelection(name, contractor, role, sourceLabel = '', wor
   document.getElementById('guestInputName').value = name || '';
   if (contractor && contractor !== '-') {
     document.getElementById('guestInputContractor').value = contractor;
+  } else {
+    document.getElementById('guestInputContractor').value = guestPageParams?.contractor || '';
   }
   if (role) {
     document.getElementById('guestInputRole').value = role;
@@ -489,8 +499,8 @@ function renderGuestRosterPicker() {
 }
 
 function applyGuestMeetingBrief(b) {
-  byId('guestSummary').textContent = b.workSummary || '';
   if (!b) return;
+  byId('guestSummary').textContent = b.workSummary || '';
   document.getElementById('guestProjectName').textContent = b.projectName || '現場工安危害告知';
   document.getElementById('guestLocation').textContent = b.location || '-';
   document.getElementById('guestMeetingDate').textContent = `${b.date || ''}${b.time ? ' ' + b.time : ''}`;
