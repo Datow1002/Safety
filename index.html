@@ -8959,7 +8959,7 @@ async function verifyDriveWrite(response,base) {
   const result=await response.json();
   if (!result?.id || !/^\d+$/.test(String(result.version)) || !/^\d+$/.test(String(base)))
     throw Error('雲端寫入結果無法確認，請先核對雲端版本。');
-  if (BigInt(result.version)!==BigInt(base)+1n)
+  if (BigInt(result.version)<=BigInt(base))
     throw Error('雲端版本衝突，可能有裝置同時寫入。請保留本機紀錄並核對雲端版本。');
   return result;
 }
