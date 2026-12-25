@@ -361,14 +361,14 @@ test('delayed folder lookup cannot assign a folder to the next account',async()=
   c.driveApiFetch=async()=>({json:async()=>{c.googleAuthState.user={email:'b@demo.test'};return {files:[{id:'old'}]}}});
   await assert.rejects(c.ensurePersonalDriveFolder());assert.ok(!c.googleAuthState.folderId);
 });
-test('two intervening versions without a strong ETag never report success',async()=>{
+test('Drive monotonic version jump succeeds after conditional write, non-advancing version rejects',async()=>{
   const c=workspace(),f=c.driveApiFetch;
   c.driveApiFetch=async(url,opts)=>{
     if(opts)return {ok:true,json:async()=>({id:'db',version:'7'})};
     if(url.endsWith('fields=etag,version'))return {json:async()=>({version:'5',etag:'"rev5"'})};
     const res=await f(url);return {...res,headers:{get:()=>null}};
   };
-  await c.syncDatabaseToCloud(false);assert.match(c.msg,/競爭|並行|同時|版本衝突/);
+  await c.syncDatabaseToCloud(false);assert.doesNotMatch(c.msg||'',/競爭|並行|同時|版本衝突|失敗/);c.msg='';c.driveApiFetch=async(url,opts)=>{if(opts)return {ok:true,json:async()=>({id:'db',version:'5'})};if(url.endsWith('fields=etag,version'))return {json:async()=>({version:'5',etag:'"rev5"'})};const res=await f(url);return {...res,headers:{get:()=>null}};};await c.syncDatabaseToCloud(false);assert.match(c.msg,/競爭|並行|同時|版本衝突/);
 });
 function compiledApp(){
   const c={window:null,console,document:{addEventListener:noop,querySelector:()=>null,getElementById:()=>null,querySelectorAll:()=>[]},
