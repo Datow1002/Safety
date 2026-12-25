@@ -36,6 +36,7 @@ function saveGoogleAuthPersistence() {
           folderId: window.googleAuthState.folderId || null,
           folderUrl: window.googleAuthState.folderUrl || null,
           dbFileId: window.googleAuthState.dbFileId || null,
+          rosterFileId: window.googleAuthState.rosterFileId || null,
         })
       );
     }
@@ -64,6 +65,7 @@ function restoreGoogleAuthFromStorage() {
     window.googleAuthState.folderId = rem.folderId || null;
     window.googleAuthState.folderUrl = rem.folderUrl || null;
     window.googleAuthState.dbFileId = rem.dbFileId || null;
+    window.googleAuthState.rosterFileId = rem.rosterFileId || null;
   }
   return false;
 }
@@ -156,7 +158,7 @@ async function clearPreviousWorkspace() {
 
 async function finalizeGoogleAccountSignIn(user, accessToken, expiresAt, silentMode) {
   if (user.email !== window.googleAuthState.user?.email) {
-    Object.assign(window.googleAuthState, { folderId: null, folderUrl: null, dbFileId: null });
+    Object.assign(window.googleAuthState, { folderId: null, folderUrl: null, dbFileId: null, rosterFileId: null });
   }
   window.googleAuthState.accessToken = accessToken;
   window.googleAuthState.expiresAt = expiresAt;
@@ -284,6 +286,7 @@ function trySilentGoogleReconnect() {
 
 function signOutGoogleAccount() {
   clearTimeout(cloudAutoSyncDebounce);
+  clearTimeout(rosterAutoSyncDebounce);
   window._pendingCloudAction = window._pendingCloudDoc = null;
   if (silentRefreshTimer) clearTimeout(silentRefreshTimer);
   window.googleAuthState = {
@@ -293,6 +296,7 @@ function signOutGoogleAccount() {
     folderId: null,
     folderUrl: null,
     dbFileId: null,
+    rosterFileId: null,
   };
   window.cloudDrivePdfFiles = [];
   window.cloudDriveProjectFiles = [];
@@ -905,6 +909,11 @@ async function pullFromCloudNow(silent = false) {
       if (owner!==window.googleAuthState.user?.email) return;
       mergeCloudDatabaseIntoLocal(cloudData);
     }
+    try {
+      await pullRosterFromCloud(true, true);
+    } catch (e) {
+      console.warn('pullRosterFromCloud skipped:', e);
+    }
     await listPersonalDriveProjectFiles();
     await listPersonalDrivePdfFiles();
     if (!silent) showToast('✅ 雲端同步完成！', 'success');
@@ -1241,3 +1250,206 @@ window.syncGoogleDriveFromFirebaseResult = async function (fbResult) {
     console.warn('Sync Drive from Firebase skipped:', e);
   }
 };
+// ==================== Independent Personal Roster Cloud Sync ====================
+let rosterWriteQueue = Promise.resolve();
+let lastRosterPullAt = 0;
+
+function scheduleRosterCloudSync(delayMs = 500) {
+  if (typeof isPersonalDriveConnected !== 'function' || !isPersonalDriveConnected()) return;
+  if (window.switchingWorkspace) return;
+  if (typeof clearTimeout === 'function' && rosterAutoSyncDebounce) clearTimeout(rosterAutoSyncDebounce);
+  if (typeof setTimeout !== 'function') {
+    syncRosterToCloud(true);
+    return;
+  }
+  rosterAutoSyncDebounce = setTimeout(() => {
+    rosterAutoSyncDebounce = null;
+    syncRosterToCloud(true);
+  }, delayMs);
+}
+
+async function syncRosterToCloud(silent = true) {
+  const owner = window.googleAuthState?.user?.email;
+  const write = () => writePersonalRoster(owner, silent, false);
+  rosterWriteQueue = rosterWriteQueue
+    .catch(() => {})
+    .then(() =>
+      globalThis.navigator?.locks?.request ? navigator.locks.request('tbm-roster-' + owner, write) : write()
+    );
+  return rosterWriteQueue;
+}
+
+async function writePersonalRoster(owner, silent, isRetry = false) {
+  const same = () =>
+    !window.switchingWorkspace &&
+    owner &&
+    window.googleAuthState?.user?.email === owner &&
+    getLocalWorkspaceOwnerEmail() === owner.trim().toLowerCase();
+  if (!same()) return false;
+  if (!isPersonalDriveConnected()) return false;
+  try {
+    const folderId = await ensurePersonalDriveFolder();
+    if (!same()) return false;
+    const fname = typeof PERSONAL_ROSTER_FILENAME === 'string' ? PERSONAL_ROSTER_FILENAME : 'TBM_PERSONAL_ROSTER_V1.json';
+    if (!window.googleAuthState.rosterFileId) {
+      const q = encodeURIComponent(`name='${fname}' and '${folderId}' in parents and trashed=false`);
+      const sd = await (
+        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
+      ).json();
+      if (!same()) return false;
+      if (sd.files?.length > 0) {
+        window.googleAuthState.rosterFileId = sd.files[0].id;
+        saveGoogleAuthPersistence();
+      }
+    }
+    const file = window.googleAuthState.rosterFileId;
+    let base, guard;
+    if (file) {
+      const media = 'https://www.googleapis.com/drive/v3/files/' + file;
+      const vMeta = await (await driveApiFetch(media + '?fields=version')).json();
+      if (!same()) return false;
+      base = vMeta?.version;
+      if (!base) throw Error('無法確認名冊雲端版本，已停止寫入。');
+      const response = await driveApiFetch(media + '?alt=media');
+      const tag = response.headers?.get('ETag');
+      const remote = await response.json();
+      if (!same()) return false;
+      if (remote?.meeting || remote?.docNo || (remote?.rosterOwner && remote.rosterOwner !== getLocalWorkspaceOwnerEmail())) {
+        throw Error('雲端名冊格式或帳號不符。');
+      }
+      guard = await driveUpdateGuard(file, base, tag);
+      if (file !== window.googleAuthState.rosterFileId || !same()) return false;
+      mergeRoster(remote, true);
+    }
+    const payload = {
+      schema: 'tbm_roster_v1',
+      ...rosterSnapshot(),
+      updatedAt: Date.now(),
+    };
+    const jsonBlob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    if (window.googleAuthState.rosterFileId) {
+      const receipt = await driveApiFetch(`${guard.url}?uploadType=media&fields=id,version`, {
+        method: guard.method,
+        headers: { 'Content-Type': 'application/json', 'If-Match': guard.tag },
+        body: jsonBlob,
+      });
+      if (!same()) return false;
+      await verifyDriveWrite(receipt, base);
+    } else {
+      const mp = buildMultipartRelatedBody(
+        { name: fname, parents: [folderId], mimeType: 'application/json' },
+        jsonBlob,
+        'application/json'
+      );
+      const cd = await (
+        await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+          method: 'POST',
+          headers: { 'Content-Type': mp.contentType },
+          body: mp.body,
+        })
+      ).json();
+      if (!same()) return false;
+      if (!cd?.id) throw Error('雲端未回傳名冊檔案 ID');
+      window.googleAuthState.rosterFileId = cd.id;
+      saveGoogleAuthPersistence();
+    }
+    if (typeof updateRosterContractorSuggestions === 'function') updateRosterContractorSuggestions();
+    if (typeof renderRosterChips === 'function') renderRosterChips();
+    if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
+    if (typeof byId === 'function' && byId('rosterModal')?.classList?.contains('flex') && typeof renderRosterModalList === 'function') {
+      renderRosterModalList();
+    }
+    lastRosterPullAt = Date.now();
+    return true;
+  } catch (e) {
+    if (!isRetry && String(e?.message || '').includes('HTTP 404')) {
+      window.googleAuthState.rosterFileId = null;
+      saveGoogleAuthPersistence();
+      return await writePersonalRoster(owner, silent, true);
+    }
+    if (!isRetry && /412|版本衝突/.test(String(e?.message || ''))) {
+      return await writePersonalRoster(owner, silent, true);
+    }
+    console.warn('Personal roster cloud sync error:', e);
+    if (!silent && typeof showToast === 'function') {
+      showToast('常用名單同步失敗：' + (e?.message || '未知錯誤'), 'error');
+    }
+    return false;
+  }
+}
+
+async function pullRosterFromCloud(silent = true, force = false) {
+  if (typeof isPersonalDriveConnected !== 'function' || !isPersonalDriveConnected()) return false;
+  if (window.switchingWorkspace) return false;
+  const owner = window.googleAuthState?.user?.email;
+  const same = () =>
+    !window.switchingWorkspace &&
+    owner &&
+    window.googleAuthState?.user?.email === owner &&
+    getLocalWorkspaceOwnerEmail() === owner.trim().toLowerCase();
+  if (!same()) return false;
+  if (!force && Date.now() - lastRosterPullAt < 8000) return false;
+  lastRosterPullAt = Date.now();
+  try {
+    const folderId = await ensurePersonalDriveFolder();
+    if (!same()) return false;
+    const fname = typeof PERSONAL_ROSTER_FILENAME === 'string' ? PERSONAL_ROSTER_FILENAME : 'TBM_PERSONAL_ROSTER_V1.json';
+    let fileId = window.googleAuthState.rosterFileId;
+    if (!fileId) {
+      const q = encodeURIComponent(`name='${fname}' and '${folderId}' in parents and trashed=false`);
+      const sd = await (
+        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
+      ).json();
+      if (!same()) return false;
+      if (sd.files?.length > 0) {
+        fileId = sd.files[0].id;
+        window.googleAuthState.rosterFileId = fileId;
+        saveGoogleAuthPersistence();
+      }
+    }
+    if (!fileId) {
+      if (Array.isArray(window.workerRoster) && window.workerRoster.length > 0) {
+        scheduleRosterCloudSync(300);
+      }
+      return false;
+    }
+    const res = await driveApiFetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`);
+    if (!same()) return false;
+    const remote = await res.json();
+    if (!same()) return false;
+    if (!remote || remote.meeting || remote.docNo || (remote.rosterOwner && remote.rosterOwner !== getLocalWorkspaceOwnerEmail())) {
+      return false;
+    }
+    mergeRoster(remote, true);
+    if (typeof updateRosterContractorSuggestions === 'function') updateRosterContractorSuggestions();
+    if (typeof renderRosterChips === 'function') renderRosterChips();
+    if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
+    if (typeof byId === 'function' && byId('rosterModal')?.classList?.contains('flex') && typeof renderRosterModalList === 'function') {
+      renderRosterModalList();
+    }
+    return true;
+  } catch (e) {
+    if (String(e?.message || '').includes('HTTP 404')) {
+      window.googleAuthState.rosterFileId = null;
+      saveGoogleAuthPersistence();
+    }
+    console.warn('Pull personal roster failed:', e);
+    if (!silent && typeof showToast === 'function') {
+      showToast('拉取常用名單失敗：' + (e?.message || '未知錯誤'), 'error');
+    }
+    return false;
+  }
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined' && typeof document.addEventListener === 'function') {
+  const refreshRosterOnReturn = () => {
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    if (typeof isPersonalDriveConnected === 'function' && isPersonalDriveConnected()) {
+      pullRosterFromCloud(true, false).catch(() => {});
+    }
+  };
+  document.addEventListener('visibilitychange', refreshRosterOnReturn);
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('focus', refreshRosterOnReturn);
+  }
+}
