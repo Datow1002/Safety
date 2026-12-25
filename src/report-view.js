@@ -98,13 +98,23 @@ function blobToBase64(blob) {
     r.readAsDataURL(blob);
   });
 }
+let cachedSharePdf = { rev: '', blob: null };
+async function getOrBuildPdfBlob(snapshot = null) {
+  const m = snapshot || window.currentMeeting;
+  const rev = typeof computePdfArchiveRevision === 'function' ? computePdfArchiveRevision(m) : '';
+  if (rev && cachedSharePdf.rev === rev && cachedSharePdf.blob) return cachedSharePdf.blob;
+  const blob = await generateSinglePagePdfBlob(m);
+  if (rev) cachedSharePdf = { rev, blob };
+  return blob;
+}
+
 async function sharePdfWithSystemSheet() {
   const btn = document.getElementById('btnSharePdfNative');
   if (btn) btn.disabled = true;
   showToast('⏳ 正在準備 A4 PDF 分享檔...', 'info');
   try {
     const filename = buildExportFilename('pdf');
-    const pdfBlob = await generateSinglePagePdfBlob();
+    const pdfBlob = await getOrBuildPdfBlob();
     showToast(await shareOrDownloadPdf(pdfBlob, filename), 'info');
   } catch (e) {
     if (e?.name !== 'AbortError') showToast('分享失敗：' + (e.message || e), 'error');
@@ -118,8 +128,14 @@ async function shareOrDownloadPdf(blob, filename) {
   if (typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
     const files = [new File([blob], filename, {type:'application/pdf'})];
     if (navigator.canShare({files})) {
-      await navigator.share({title:filename.replace(/\.pdf$/i,''), files});
-      return '已開啟系統分享選單';
+      try {
+        await navigator.share({title:filename.replace(/\.pdf$/i,''), files});
+        return '已開啟系統分享選單';
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+        triggerBlobDownload(blob, filename);
+        return '系統分享遭瀏覽器限制（可再點一次直接分享），已自動改為下載 A4 PDF。';
+      }
     }
   }
   triggerBlobDownload(blob,filename);
@@ -178,7 +194,7 @@ async function exportArchiveView(kind) {
       return;
     }
     const filename = buildExportFilename('pdf',view.snapshot);
-    const blob = await generateSinglePagePdfBlob(view.snapshot);
+    const blob = await getOrBuildPdfBlob(view.snapshot);
     if (!active()) return;
     if (kind === 'share') {
       const result = await shareOrDownloadPdf(blob,filename);

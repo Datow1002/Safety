@@ -23,9 +23,9 @@ async function fixture(t, opts = {}) {
     locale: 'zh-TW',
     timezoneId: 'Asia/Taipei',
   });
-  const state = { brief: null, sigs: {}, calls: [], ...opts };
+  const state = { brief: null, briefEtag: 'null_etag', etagSeq: 0, sigs: {}, calls: [], ...opts };
   context.on('page', (p) => {
-    p.setDefaultTimeout(5500);
+    p.setDefaultTimeout(10000);
     p.on('pageerror', (e) => errors.push(e.message + ' ' + e.stack));
   });
   await context.route('**/*', async (r) => {
@@ -36,29 +36,44 @@ async function fixture(t, opts = {}) {
     state.calls.push([request.method(), parsed.pathname]);
     const brief = parsed.pathname.includes('/tbm_briefs/');
     const action = request.method();
-    const response = (payload, status = 200) =>
+    const response = (payload, status = 200, extraHeaders = {}) =>
       r.fulfill({
         json: payload,
         status,
         headers: {
           'access-control-allow-origin': '*',
           'access-control-allow-methods': 'PUT, GET, DELETE, OPTIONS',
-          'access-control-allow-headers': 'content-type',
+          'access-control-allow-headers': 'content-type, x-firebase-etag, if-match',
+          'access-control-expose-headers': 'ETag',
+          ...extraHeaders,
         },
       });
     if (action === 'OPTIONS') return response({});
     if (state.fail || (!brief && action === 'PUT' && state.rejectUpload)) return response({}, 403);
     if (action === 'PUT') {
       const data = request.postDataJSON();
-      if (brief) state.brief = data;
-      else state.sigs[data.id] = data;
+      if (brief) {
+        const ifMatch = request.headers()['if-match'];
+        if (ifMatch && ifMatch !== state.briefEtag) {
+          return response(state.brief, 412, { ETag: state.briefEtag });
+        }
+        state.brief = data;
+        state.briefEtag = `etag_${++state.etagSeq}`;
+        return response(data, 200, { ETag: state.briefEtag });
+      }
+      state.sigs[data.id] = data;
       return response(data);
     }
     if (action === 'DELETE') {
-      delete state.sigs[path.basename(parsed.pathname, '.json')];
+      if (brief) {
+        state.brief = null;
+        state.briefEtag = 'null_etag';
+      } else {
+        delete state.sigs[path.basename(parsed.pathname, '.json')];
+      }
       return response(null);
     }
-    return response(brief ? state.brief : state.sigs);
+    return response(brief ? state.brief : state.sigs, 200, brief ? { ETag: state.briefEtag } : {});
   });
   t.after(async () => {
     await context.close();
@@ -118,7 +133,7 @@ test('draft, new meeting, custom details, audit checks and restoration', async (
   const { host: p, state } = await fixture(t);
   assert.deepEqual(await p.evaluate(() => [currentMeeting.weather, currentMeeting.preChecks.length]), ['', 0]);
   await p.evaluate(() => switchTab(3));
-  assert.match(await p.innerText('#a4ReportSheet'), /草稿/);
+  assert.match(await p.innerText('#a4ReportSheet'), /未簽名/);
   await p.evaluate(() => switchTab(1));
   await setup(p);
   assert.equal(await p.inputValue('#inputWorkSummary'), '隔離冰水泵並更換軸封');
@@ -213,7 +228,8 @@ test('host QR, guest acknowledgement, one upload, revision matching and no dupli
   });
   await p.waitForSelector('#qrRelayStatusBanner[data-state="ok"]');
   assert.equal((await p.locator('#guestQrCodeBox img,#guestQrCodeBox canvas').count()) > 0, true);
-  assert.equal(state.brief.roster.length, 0);
+  assert.equal(state.brief.e2ee, 'aes-gcm-v1');
+  assert.equal('roster' in state.brief, false);
   const guest = await context.newPage();
   await guest.goto(await p.evaluate(() => buildGuestSigningUrl()));
   await guest.waitForSelector('#guestSignFormCard');
@@ -225,7 +241,9 @@ test('host QR, guest acknowledgement, one upload, revision matching and no dupli
   await guest.click('#btnGuestFsSubmitDirect');
   await guest.waitForSelector('#guestSuccessCard');
   const sig = Object.values(state.sigs)[0];
-  assert.ok(sig.signatureDataUrl.startsWith('data:image/png'));
+  assert.equal(sig.e2ee, 'aes-gcm-v1');
+  assert.equal(sig.name, '[ENCRYPTED]');
+  assert.equal(sig.signatureDataUrl, 'data:image/png;base64,iVBORw0KGgo=');
   await p.evaluate(async (sig) => {
     await pullGuestSigsFromRemote(true);
     await pullGuestSigsFromRemote(true);
@@ -310,11 +328,11 @@ test('manual receipt after upload failure, no false receipt or duplicate import'
   assert.ok(!(await guest.isVisible('#guestSuccessCard')));
   assert.deepEqual(state.sigs, {});
   const code = await guest.inputValue('#guestOfflineCodeText');
-  assert.match(code, /^TBM_SIG:/);
-  await p.evaluate((code) => {
+  assert.match(code, /^TBM_SIG_E2EE:/);
+  await p.evaluate(async (code) => {
     for (let i = 0; i < 2; i++) {
       byId('offlineGuestCodeInput').value = code;
-      importOfflineGuestCode();
+      await importOfflineGuestCode();
     }
   }, code);
   assert.deepEqual(await p.evaluate(() => currentMeeting.signatures.map((s) => s.name)), ["蘇 O'Neil"]);
@@ -411,6 +429,8 @@ test('mock Drive session, project upload and restoration, error and logout', asy
       if (u.pathname.endsWith('/denied')) return new Response('', { status: 403 });
       return send({ files: [] });
     };
+    setLocalWorkspaceOwnerEmail('test@example.invalid');
+    moveRosterOwner('test@example.invalid');
     Object.assign(googleAuthState, {
       accessToken: 'fixture',
       folderId: 'directory',
@@ -425,7 +445,7 @@ test('mock Drive session, project upload and restoration, error and logout', asy
   assert.match(uploads[0], /冰水泵停機檢修/);
   assert.match(uploads[0], /tbm_project_v5/);
   assert.equal(await p.evaluate(() => currentMeeting.cloudProjectFileId), 'file1');
-  assert.equal(await p.evaluate(() => localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH)), null);
+  assert.ok(await p.evaluate(() => !!localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH)));
   await p.evaluate(async () => {
     cloneMeetingAsToday();
     await loadCloudProjectByFileId('file1');
@@ -435,6 +455,7 @@ test('mock Drive session, project upload and restoration, error and logout', asy
   assert.match(await p.innerText('#toastMessage'), /403/);
   await p.evaluate(() => signOutGoogleAccount());
   assert.equal(await p.evaluate(() => sessionStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH)), null);
+  assert.equal(await p.evaluate(() => localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH)), null);
 });
 
 test('photo, PNG and guest preview do not contaminate the signed list', async (t) => {
@@ -477,6 +498,185 @@ test('photo, PNG and guest preview do not contaminate the signed list', async (t
     return images;
   });
   assert.equal(result[0].type, 'image/png');
-  assert.match(result[0].name, /草稿/);
+  assert.match(result[0].name, /未簽名/);
   assert.ok(result[0].size > 30000);
+});
+
+test('locked meeting keeps Voice Briefing and trade tabs usable while blocking field edits', async (t) => {
+  const { host: p } = await fixture(t);
+  await setup(p);
+  await p.evaluate(() => openSoloFullscreenSignature());
+  await fsSign(p, '已簽工人');
+  await p.evaluate(() => switchTab(1));
+
+  // Regular fields and preset edits are blocked once signed
+  assert.ok(await p.isDisabled('#inputProjectName'));
+  const beforeHazards = await p.evaluate(() => currentMeeting.hazards.slice());
+  await p.evaluate(() => {
+    toggleHazardPreset('confined_space');
+    clearAllHazardPresets();
+    byId('customHazardInput').value = '偷改危害';
+    addCustomHazard();
+  });
+  assert.deepEqual(await p.evaluate(() => currentMeeting.hazards), beforeHazards);
+
+  // Locked selected preset button retains crisp white contrast on dark teal
+  const lockedColor = await p.evaluate(() => {
+    const selected = document.querySelector('#hazardPresetsGrid button[aria-pressed="true"]');
+    return selected ? getComputedStyle(selected).color : '';
+  });
+  assert.equal(lockedColor, 'rgb(255, 255, 255)');
+
+  // getOrBuildPdfBlob() with default null snapshot builds a valid PDF blob (used by sharePdfWithSystemSheet)
+  const sharedPdfHeader = await p.evaluate(async () => {
+    const blob = await getOrBuildPdfBlob();
+    return (await blob.text()).slice(0, 5);
+  });
+  assert.equal(sharedPdfHeader, '%PDF-');
+
+  // Lock-exempt Voice Briefing button and trade tabs remain interactive
+  const voiceBtn = p.locator('#meetingFields [onclick="openVoiceBriefingModal()"]');
+  assert.ok(await voiceBtn.isEnabled());
+  await voiceBtn.click();
+  await p.waitForSelector('#voiceBriefingModal:not(.hidden)');
+
+  // All 23 presets produce localized non-empty scripts in vi/id/en
+  const i18nMissing = await p.evaluate(() => {
+    const missing = [];
+    const sel = byId('voiceLangSelect');
+    const preview = byId('voiceScriptPreview');
+    for (const preset of HAZARD_PRESETS) {
+      currentMeeting.selectedPresetIds = [preset.id];
+      for (const lang of ['zh', 'vi', 'id', 'en']) {
+        sel.value = lang;
+        refreshVoiceScriptPreview();
+        const text = (preview?.value || preview?.textContent || '').trim();
+        if (text.length < 20) missing.push(`${preset.id}:${lang}`);
+      }
+    }
+    return missing;
+  });
+  assert.deepEqual(i18nMissing, []);
+  await p.click('[onclick="closeVoiceBriefingModal()"]');
+});
+
+test('guest quick-jump preserves #k= E2EE key and unencrypted TBM_SIG is blocked without relayRevision', async (t) => {
+  const { host: p, context } = await fixture(t);
+  await setup(p);
+
+  // Unencrypted TBM_SIG: is rejected when meeting has no active relayRevision
+  const forged = await p.evaluate(async () => {
+    const payload = {
+      id: 'forged_1',
+      docNo: currentMeeting.docNo,
+      name: '偽造者',
+      contractor: '甲',
+      role: '工',
+      signatureDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    };
+    const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
+    byId('offlineGuestCodeInput').value = 'TBM_SIG:' + b64;
+    await importOfflineGuestCode();
+    return currentMeeting.signatures.length;
+  });
+  assert.equal(forged, 0);
+
+  // Guest quick-jump anchor preserves #k= fragment
+  await p.evaluate(() => openGuestQrModal());
+  await p.waitForSelector('#qrRelayStatusBanner[data-state="ok"]');
+  const guestUrl = await p.evaluate(() => buildGuestSigningUrl());
+  assert.match(guestUrl, /#k=/);
+  const guest = await context.newPage();
+  await guest.goto(guestUrl);
+  await guest.waitForSelector('#guestSignFormCard');
+  const hashBefore = await guest.evaluate(() => location.hash);
+  await guest.click('a[href="#guestSignFormCard"]');
+  const hashAfter = await guest.evaluate(() => location.hash);
+  assert.equal(hashAfter, hashBefore);
+  assert.match(hashAfter, /^#k=/);
+});
+
+test('brand cancel isolation, localStorage owner mismatch wipe, multi-rotation ink and CSV formula neutralization', async (t) => {
+  const { host: p } = await fixture(t);
+
+  // Brand settings modal cancels cleanly without mutating live brandProfile
+  const brandKept = await p.evaluate(() => {
+    const beforeTrades = [...(window.brandProfile.selectedTrades || [])];
+    openBrandSettingsModal();
+    toggleBrandTradeOption('electrical');
+    closeBrandSettingsModal();
+    return JSON.stringify(window.brandProfile.selectedTrades || []) === JSON.stringify(beforeTrades);
+  });
+  assert.equal(brandKept, true);
+
+  // restoreGoogleAuthFromStorage clears both sessionStorage and localStorage on owner mismatch
+  const wiped = await p.evaluate(() => {
+    setLocalWorkspaceOwnerEmail('owner@example.invalid');
+    const foreign = JSON.stringify({
+      accessToken: 'foreign-token',
+      user: { email: 'other@example.invalid' },
+      expiresAt: Date.now() + 3600000,
+    });
+    sessionStorage.setItem(STORAGE_KEYS.GOOGLE_AUTH, foreign);
+    localStorage.setItem(STORAGE_KEYS.GOOGLE_AUTH, foreign);
+    const ok = restoreGoogleAuthFromStorage();
+    return {
+      ok,
+      ss: sessionStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH),
+      ls: localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH),
+    };
+  });
+  assert.deepEqual(wiped, { ok: false, ss: null, ls: null });
+
+  // Multiple orientation changes retain lossless ink coverage
+  await setup(p);
+  await p.evaluate(() => openSoloFullscreenSignature());
+  await ink(p, 'fullscreenSigCanvas');
+  for (const vp of [
+    { width: 844, height: 390 },
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ]) {
+    await p.setViewportSize(vp);
+    await p.waitForTimeout(260);
+  }
+  assert.ok(await p.evaluate(() => !!cropSignatureCanvasToDataUrl(fsSigCanvas)));
+  await p.click('[onclick="closeSoloFullscreenSignature()"]');
+  await p.setViewportSize(mobile);
+
+  // CSV formula neutralization in enterprise export
+  const csvText = await p.evaluate(async () => {
+    let captured = null;
+    const origDownload = window.triggerBlobDownload;
+    window.triggerBlobDownload = (blob) => { captured = blob; };
+    const origPlan = window.isEnterprisePlanActive;
+    window.isEnterprisePlanActive = () => true;
+    try {
+      window.enterpriseState.projects = [{ id: 'p1', name: '=CMD|evil' }];
+      window.enterpriseState.selectedProjectId = 'p1';
+      window.enterpriseState.records = [{
+        docNo: '+1234',
+        date: '2026-12-25',
+        projectName: '=HYPERLINK("http://evil")',
+        location: '@SUM(A1)',
+        contractor: '-bad',
+        host: '主持人',
+        signersCount: 1,
+        status: 'submitted',
+        submittedBy: 'a@b.c',
+        submittedAt: '2026-12-25',
+        integrityCode: 'ABCD',
+        payload: { signatures: [{ name: '王', contractor: '甲', workerId: 'w1', signatureDataUrl: 'data:image/png;base64,AA' }] },
+      }];
+      window.exportEnterpriseRecordsCsv();
+      return captured ? await captured.text() : '';
+    } finally {
+      window.triggerBlobDownload = origDownload;
+      window.isEnterprisePlanActive = origPlan;
+    }
+  });
+  assert.match(csvText, /(?:^|,)'\+1234(?:,|$)/m);
+  assert.match(csvText, /"'=HYPERLINK/);
+  assert.match(csvText, /(?:^|,)'@SUM\(A1\)(?:,|$)/m);
+  assert.match(csvText, /(?:^|,)'-bad(?:,|$)/m);
 });

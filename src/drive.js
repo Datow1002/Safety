@@ -51,6 +51,7 @@ function restoreGoogleAuthFromStorage() {
         const owner=getLocalWorkspaceOwnerEmail();
         if (owner && parsed.user?.email?.trim().toLowerCase()!==owner) {
           sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
+          localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
           return false;
         }
         window.googleAuthState = parsed;
@@ -105,6 +106,7 @@ async function resetLocalWorkspaceForAccountSwitch() {
 }
 async function clearPreviousWorkspace() {
   if (typeof cloudAutoSyncDebounce !== 'undefined') clearTimeout(cloudAutoSyncDebounce);
+  if (typeof rosterAutoSyncDebounce !== 'undefined') clearTimeout(rosterAutoSyncDebounce);
   if (typeof openTbmIndexedDb === 'function') {
     try {
       const db = await openTbmIndexedDb();
@@ -133,7 +135,16 @@ async function clearPreviousWorkspace() {
     [STORAGE_KEYS.BRAND, STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE, 'tbm_snapshot_v6', 'tbm_enterprise_active_project_v1'].forEach((k) => {
       if (k) localStorage.removeItem(k);
     });
-    if (window.enterpriseState) window.enterpriseState.selectedProjectId = '';
+    const extraKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('tbm_dl_draft_')) extraKeys.push(k);
+    }
+    extraKeys.forEach((k) => localStorage.removeItem(k));
+    if (window.enterpriseState) {
+      window.enterpriseState.selectedProjectId = '';
+      window.enterpriseState.dailyLogDrafts = {};
+    }
   } catch (e) {
     return false;
   }
@@ -284,7 +295,7 @@ function trySilentGoogleReconnect() {
   }, 350);
 }
 
-function signOutGoogleAccount() {
+function signOutGoogleAccount(silent = false) {
   clearTimeout(cloudAutoSyncDebounce);
   clearTimeout(rosterAutoSyncDebounce);
   window._pendingCloudAction = window._pendingCloudDoc = null;
@@ -314,12 +325,13 @@ function signOutGoogleAccount() {
   updateGoogleAccountUi();
   renderDrivePdfFilesList();
   renderDriveProjectFilesList();
-  showToast('已登出 Google 帳號', 'info');
+  if (!silent) showToast('已登出 Google 帳號', 'info');
 }
 
 function updateGoogleAccountUi() {
   const isNative = isGasNativeMode() && window.gasNativeState.connected;
   const connected = isNative || isPersonalDriveConnected();
+  const isFree = typeof window.isFreePlanActive === 'function' && window.isFreePlanActive();
   const user = isNative
     ? {
         name: (window.gasNativeState.email || '個人帳號').split('@')[0],
@@ -360,7 +372,9 @@ function updateGoogleAccountUi() {
       cabinetFolderBtn.href = folderUrl;
       cabinetFolderBtn.classList.remove('hidden');
     }
-    exportDesc.textContent = `已連結「${user.name} (${user.email})」的個人雲端硬碟`;
+    exportDesc.textContent = isFree
+      ? '免費版僅提供本機匯出與分享（含浮水印）；升級 Pro／企業版解鎖雲端歸檔與檔案室。'
+      : `已連結「${user.name} (${user.email})」的個人雲端硬碟`;
     exportLoginBtn.classList.add('hidden');
     cabinetSub.textContent = `個人資料夾：${PERSONAL_DRIVE_FOLDER_NAME}（${user.email || user.name}）`;
   } else {
@@ -368,8 +382,13 @@ function updateGoogleAccountUi() {
     signInBtn.classList.remove('hidden');
     userPill.classList.add('hidden');
     userPill.classList.remove('flex');
-    exportDesc.textContent = '登入 Google 帳號後，一鍵將正式 A4 PDF 歸檔至個人雲端硬碟';
-    exportLoginBtn.classList.remove('hidden');
+    if (isFree) {
+      exportDesc.textContent = '免費版僅提供本機匯出與分享（含浮水印）；升級 Pro／企業版解鎖雲端歸檔與檔案室。';
+      exportLoginBtn.classList.add('hidden');
+    } else {
+      exportDesc.textContent = '登入 Google 帳號後，一鍵將正式 A4 PDF 歸檔至個人雲端硬碟';
+      exportLoginBtn.classList.remove('hidden');
+    }
     cabinetFolderBtn.classList.add('hidden');
   }
 }
@@ -383,7 +402,7 @@ async function driveApiFetch(url, options = {}) {
     url,
     Object.assign({}, options, { headers: Object.assign({ Authorization: `Bearer ${token}` }, options.headers || {}) })
   );
-  if (window.switchingWorkspace || owner!==window.googleAuthState.user?.email?.trim().toLowerCase() || owner!==getLocalWorkspaceOwnerEmail() || token!==window.googleAuthState.accessToken) throw Error('登入狀態變更，請重新整理。');
+  if (window.switchingWorkspace || owner!==window.googleAuthState.user?.email?.trim().toLowerCase() || owner!==getLocalWorkspaceOwnerEmail() || !window.googleAuthState.accessToken) throw Error('登入狀態變更，請重新整理。');
   if (res.status===412) throw Error('雲端版本衝突，已停止覆寫。請先同步再重試。');
   if (res.status === 401) {
     window.googleAuthState.accessToken = null;
@@ -494,12 +513,12 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false,
 let cloudWriteQueue = Promise.resolve();
 async function syncDatabaseToCloud(silent = true) {
   const owner = window.googleAuthState.user?.email;
-  const write=()=>writeWorkspace(owner,silent);
+  const write=()=>writeWorkspace(owner,silent,0);
   cloudWriteQueue = cloudWriteQueue.catch(()=>{}).then(()=>globalThis.navigator?.locks?.request
     ? navigator.locks.request('tbm-workspace-'+owner,write) : write());
   return cloudWriteQueue;
 }
-async function writeWorkspace(owner,silent) {
+async function writeWorkspace(owner,silent,retryCount = 0) {
   const same = () => !window.switchingWorkspace && owner && window.googleAuthState.user?.email===owner && getLocalWorkspaceOwnerEmail()===owner.trim().toLowerCase();
   if (!same()) return;
   try {
@@ -562,13 +581,13 @@ async function writeWorkspace(owner,silent) {
           jsonBlob,
           'application/json'
         );
-        const cd = await (
-          await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
-            method: 'POST',
-            headers: { 'Content-Type': mp.contentType },
-            body: mp.body,
-          })
-        ).json();
+        const createRes = await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+          method: 'POST',
+          headers: { 'Content-Type': mp.contentType },
+          body: mp.body,
+        });
+        if (!createRes.ok) throw new Error('Google Drive HTTP ' + createRes.status);
+        const cd = await createRes.json();
         if (!same()) return;
         if (!cd.id) throw Error('雲端未回傳檔案 ID');
         if (cd.id) {
@@ -581,6 +600,15 @@ async function writeWorkspace(owner,silent) {
       return true;
     }
   } catch (e) {
+    if (retryCount < 2 && String(e?.message || '').includes('HTTP 404')) {
+      if (window.googleAuthState.dbFileId) window.googleAuthState.dbFileId = null;
+      else {
+        window.googleAuthState.folderId = null;
+        window.googleAuthState.folderUrl = null;
+      }
+      saveGoogleAuthPersistence();
+      return await writeWorkspace(owner, silent, retryCount + 1);
+    }
     showToast('雲端同步失敗，請確認本機存檔。' + e.message, 'error');
     return false;
   }
@@ -1231,14 +1259,14 @@ window.syncGoogleDriveFromFirebaseResult = async function (fbResult) {
   try {
     const accessToken = fbResult?.credential?.accessToken;
     const fbUser = fbResult?.user;
-    if (!accessToken || !fbUser?.email) return;
+    if (!accessToken || !fbUser?.email) return false;
     const nextEmail = String(fbUser.email).trim().toLowerCase();
     if (isPersonalDriveConnected() && String(window.googleAuthState.user?.email || '').toLowerCase() === nextEmail) {
-      return;
+      return true;
     }
     const prevOwner = getLocalWorkspaceOwnerEmail();
     if (prevOwner && prevOwner !== nextEmail) {
-      return;
+      return false;
     }
     const user = {
       email: fbUser.email,
@@ -1246,8 +1274,10 @@ window.syncGoogleDriveFromFirebaseResult = async function (fbResult) {
       picture: fbUser.photoURL || '',
     };
     await finalizeGoogleAccountSignIn(user, accessToken, Date.now() + 3300 * 1000, true);
+    return true;
   } catch (e) {
     console.warn('Sync Drive from Firebase skipped:', e);
+    return false;
   }
 };
 // ==================== Independent Personal Roster Cloud Sync ====================
@@ -1270,7 +1300,7 @@ function scheduleRosterCloudSync(delayMs = 500) {
 
 async function syncRosterToCloud(silent = true) {
   const owner = window.googleAuthState?.user?.email;
-  const write = () => writePersonalRoster(owner, silent, false);
+  const write = () => writePersonalRoster(owner, silent, 0);
   rosterWriteQueue = rosterWriteQueue
     .catch(() => {})
     .then(() =>
@@ -1279,7 +1309,7 @@ async function syncRosterToCloud(silent = true) {
   return rosterWriteQueue;
 }
 
-async function writePersonalRoster(owner, silent, isRetry = false) {
+async function writePersonalRoster(owner, silent, retryCount = 0) {
   const same = () =>
     !window.switchingWorkspace &&
     owner &&
@@ -1294,7 +1324,7 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
     if (!window.googleAuthState.rosterFileId) {
       const q = encodeURIComponent(`name='${fname}' and '${folderId}' in parents and trashed=false`);
       const sd = await (
-        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
+        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id)`)
       ).json();
       if (!same()) return false;
       if (sd.files?.length > 0) {
@@ -1341,13 +1371,13 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
         jsonBlob,
         'application/json'
       );
-      const cd = await (
-        await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
-          method: 'POST',
-          headers: { 'Content-Type': mp.contentType },
-          body: mp.body,
-        })
-      ).json();
+      const createRes = await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+        method: 'POST',
+        headers: { 'Content-Type': mp.contentType },
+        body: mp.body,
+      });
+      if (!createRes.ok) throw new Error('Google Drive HTTP ' + createRes.status);
+      const cd = await createRes.json();
       if (!same()) return false;
       if (!cd?.id) throw Error('雲端未回傳名冊檔案 ID');
       window.googleAuthState.rosterFileId = cd.id;
@@ -1362,13 +1392,17 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
     lastRosterPullAt = Date.now();
     return true;
   } catch (e) {
-    if (!isRetry && String(e?.message || '').includes('HTTP 404')) {
-      window.googleAuthState.rosterFileId = null;
+    if (retryCount < 2 && String(e?.message || '').includes('HTTP 404')) {
+      if (window.googleAuthState.rosterFileId) window.googleAuthState.rosterFileId = null;
+      else {
+        window.googleAuthState.folderId = null;
+        window.googleAuthState.folderUrl = null;
+      }
       saveGoogleAuthPersistence();
-      return await writePersonalRoster(owner, silent, true);
+      return await writePersonalRoster(owner, silent, retryCount + 1);
     }
-    if (!isRetry && /412|版本衝突/.test(String(e?.message || ''))) {
-      return await writePersonalRoster(owner, silent, true);
+    if (retryCount < 1 && /412|版本衝突/.test(String(e?.message || ''))) {
+      return await writePersonalRoster(owner, silent, retryCount + 1);
     }
     console.warn('Personal roster cloud sync error:', e);
     if (!silent && typeof showToast === 'function') {
@@ -1378,7 +1412,7 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
   }
 }
 
-async function pullRosterFromCloud(silent = true, force = false) {
+async function pullRosterFromCloud(silent = true, force = false, isRetry = false) {
   if (typeof isPersonalDriveConnected !== 'function' || !isPersonalDriveConnected()) return false;
   if (window.switchingWorkspace) return false;
   const owner = window.googleAuthState?.user?.email;
@@ -1388,7 +1422,9 @@ async function pullRosterFromCloud(silent = true, force = false) {
     window.googleAuthState?.user?.email === owner &&
     getLocalWorkspaceOwnerEmail() === owner.trim().toLowerCase();
   if (!same()) return false;
-  if (!force && Date.now() - lastRosterPullAt < 8000) return false;
+  if (!force && !isRetry && Date.now() - lastRosterPullAt < 8000) return false;
+  await rosterWriteQueue.catch(() => {});
+  if (!same()) return false;
   lastRosterPullAt = Date.now();
   try {
     const folderId = await ensurePersonalDriveFolder();
@@ -1398,7 +1434,7 @@ async function pullRosterFromCloud(silent = true, force = false) {
     if (!fileId) {
       const q = encodeURIComponent(`name='${fname}' and '${folderId}' in parents and trashed=false`);
       const sd = await (
-        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
+        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id)`)
       ).json();
       if (!same()) return false;
       if (sd.files?.length > 0) {
@@ -1420,7 +1456,15 @@ async function pullRosterFromCloud(silent = true, force = false) {
     if (!remote || remote.meeting || remote.docNo || (remote.rosterOwner && remote.rosterOwner !== getLocalWorkspaceOwnerEmail())) {
       return false;
     }
+    const remoteIds = new Set((Array.isArray(remote.workerRoster) ? remote.workerRoster : []).map((w) => w?.workerId || rosterKey(w)));
+    const remoteRemovedKeys = new Set(Object.keys(remote.rosterRemoved || {}));
     mergeRoster(remote, true);
+    const localHasNewer =
+      (window.workerRoster || []).some((w) => !remoteIds.has(w?.workerId || rosterKey(w))) ||
+      (typeof rosterRemoved !== 'undefined' && rosterRemoved instanceof Map && [...rosterRemoved.keys()].some((k) => !remoteRemovedKeys.has(k)));
+    if (localHasNewer) {
+      scheduleRosterCloudSync(300);
+    }
     if (typeof updateRosterContractorSuggestions === 'function') updateRosterContractorSuggestions();
     if (typeof renderRosterChips === 'function') renderRosterChips();
     if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
@@ -1429,9 +1473,10 @@ async function pullRosterFromCloud(silent = true, force = false) {
     }
     return true;
   } catch (e) {
-    if (String(e?.message || '').includes('HTTP 404')) {
+    if (!isRetry && String(e?.message || '').includes('HTTP 404')) {
       window.googleAuthState.rosterFileId = null;
       saveGoogleAuthPersistence();
+      return await pullRosterFromCloud(silent, true, true);
     }
     console.warn('Pull personal roster failed:', e);
     if (!silent && typeof showToast === 'function') {

@@ -133,6 +133,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     if (canvas===guestSigCanvas || canvas===guestFsCanvas) hideOfflineCode();
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     const rect = canvas.getBoundingClientRect();
+    pad.rect = rect;
     resizeCanvasPreserveInk(canvas, ctx, rect);
     try {
       canvas.setPointerCapture(e.pointerId);
@@ -140,20 +141,43 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     pad.pointer = e.pointerId;
     pad.pointerType = e.pointerType || 'mouse';
     pad.pointerStartAt = Date.now();
+    const startPt = position(e);
     pad.strokes.push({
       color: color(),
       width: fullscreen ? 4.2 : 3.2,
-      points: [position(e)],
+      points: [startPt],
+      basePoints: [[startPt[0], startPt[1]]],
+      baseW: pad.width || rect.width,
+      baseH: pad.height || rect.height,
     });
   });
+  const toBasePoint = (pt, s) => {
+    if (pad.width && pad.height && s.baseW && s.baseH && (pad.width !== s.baseW || pad.height !== s.baseH)) {
+      const scale = Math.min(pad.width / s.baseW, pad.height / s.baseH) || 1;
+      const dx = (pad.width - s.baseW * scale) / 2;
+      const dy = (pad.height - s.baseH * scale) / 2;
+      return [(pt[0] - dx) / scale, (pt[1] - dy) / scale];
+    }
+    return [pt[0], pt[1]];
+  };
   const move = (e) => {
     if (pad.pointer !== e.pointerId) return;
     if (e.cancelable) e.preventDefault();
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
     if (events && events.length) {
-      for (const ev of events) appendPoint(position(ev));
+      for (const ev of events) {
+        const pt = position(ev);
+        const before = pad.strokes.at(-1)?.points.length || 0;
+        appendPoint(pt);
+        const s = pad.strokes.at(-1);
+        if (s && s.points.length > before) s.basePoints.push(toBasePoint(pt, s));
+      }
     } else {
-      appendPoint(position(e));
+      const pt = position(e);
+      const before = pad.strokes.at(-1)?.points.length || 0;
+      appendPoint(pt);
+      const s = pad.strokes.at(-1);
+      if (s && s.points.length > before) s.basePoints.push(toBasePoint(pt, s));
     }
   };
   const stop = (e) => {
@@ -162,9 +186,13 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     const stroke = pad.strokes.at(-1);
     if (stroke) {
       if (stroke.points.length === 1) {
-        paintDot(ctx, stroke, stroke.points[0]);
-        pad.hint.hidden = true;
-        markInk(true);
+        if (e.type === 'pointercancel') {
+          pad.strokes.pop();
+        } else {
+          paintDot(ctx, stroke, stroke.points[0]);
+          pad.hint.hidden = true;
+          markInk(true);
+        }
       } else {
         paintStrokeTail(ctx, stroke);
       }
@@ -192,12 +220,15 @@ function resizeCanvasPreserveInk(canvas, ctx, preRect) {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (pad.strokes.length && pad.width && pad.height) {
-    const scale = Math.min(width / pad.width, height / pad.height);
-    const dx = (width - pad.width * scale) / 2,
-      dy = (height - pad.height * scale) / 2;
+  if (pad.strokes.length) {
     for (const stroke of pad.strokes) {
-      stroke.points = stroke.points.map(([x, y]) => [x * scale + dx, y * scale + dy]);
+      const bw = stroke.baseW || pad.width || width;
+      const bh = stroke.baseH || pad.height || height;
+      const src = stroke.basePoints || stroke.points;
+      const scale = Math.min(width / bw, height / bh);
+      const dx = (width - bw * scale) / 2,
+        dy = (height - bh * scale) / 2;
+      stroke.points = src.map(([x, y]) => [x * scale + dx, y * scale + dy]);
       paintStroke(ctx, stroke);
     }
   }

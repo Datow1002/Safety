@@ -156,13 +156,39 @@ function applyBrandProfileToUi() {
   setLogoPair('brandLogoPreviewImg', 'brandLogoPreviewIcon');
 }
 
+let brandSettingsDraft = null;
+
+function applyBrandPreviewOnly(logoDataUrl) {
+  const img = document.getElementById('brandLogoPreviewImg');
+  const icon = document.getElementById('brandLogoPreviewIcon');
+  if (!img || !icon) return;
+  if (imageSource(logoDataUrl)) {
+    img.src = logoDataUrl;
+    img.classList.remove('hidden');
+    img.style.display = '';
+    icon.classList.add('hidden');
+    icon.style.display = 'none';
+  } else {
+    img.src = '';
+    img.classList.add('hidden');
+    img.style.display = 'none';
+    icon.classList.remove('hidden');
+    icon.style.display = '';
+  }
+}
+
 function openBrandSettingsModal() {
   const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+  brandSettingsDraft = {
+    logoDataUrl: bp.logoDataUrl || '',
+    selectedTrades: Array.isArray(bp.selectedTrades) ? bp.selectedTrades.slice() : ['general', 'hvac'],
+  };
   document.getElementById('brandNameInput').value = bp.name || '';
   document.getElementById('brandSubtitleInput').value = bp.subtitle || '';
   document.getElementById('brandDefaultContractorInput').value = bp.defaultContractor || '';
   document.getElementById('brandDefaultHostInput').value = bp.defaultHost || '';
   applyBrandProfileToUi();
+  applyBrandPreviewOnly(brandSettingsDraft.logoDataUrl);
   renderBrandTradeOptions();
   highlightFontScaleOption();
   updateBrandCloudSyncNotice();
@@ -172,28 +198,37 @@ function openBrandSettingsModal() {
 }
 
 function closeBrandSettingsModal() {
+  brandSettingsDraft = null;
+  applyBrandProfileToUi();
   const m = document.getElementById('brandSettingsModal');
   m.classList.add('hidden');
   m.classList.remove('flex');
 }
 
 function handleBrandLogoUpload(event) {
-  const targetMeeting = window.currentMeeting;
   const file = event.target.files?.[0];
   event.target.value = '';
   if (!file) return;
+  const targetDraft = brandSettingsDraft;
   const reader = new FileReader();
   reader.onload = (e) => {
     const img = new Image();
     img.onload = () => {
+      if (targetDraft && brandSettingsDraft !== targetDraft) return;
       const maxDim = 240;
       const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
       const c = document.createElement('canvas');
       c.width = Math.max(20, Math.round(img.width * scale));
       c.height = Math.max(20, Math.round(img.height * scale));
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      window.brandProfile.logoDataUrl = c.toDataURL('image/png');
-      applyBrandProfileToUi();
+      const dataUrl = c.toDataURL('image/png');
+      if (brandSettingsDraft) {
+        brandSettingsDraft.logoDataUrl = dataUrl;
+        applyBrandPreviewOnly(dataUrl);
+      } else {
+        window.brandProfile.logoDataUrl = dataUrl;
+        applyBrandProfileToUi();
+      }
       showToast('已載入公司 Logo，請點「儲存並套用」生效', 'info');
     };
     img.onerror = () => showToast('無法讀取照片，請選擇 JPG 或 PNG。', 'error');
@@ -203,9 +238,14 @@ function handleBrandLogoUpload(event) {
 }
 
 function clearBrandLogo() {
-  window.brandProfile.logoDataUrl = '';
-  applyBrandProfileToUi();
-  showToast('已恢復預設工安圖示', 'info');
+  if (brandSettingsDraft) {
+    brandSettingsDraft.logoDataUrl = '';
+    applyBrandPreviewOnly('');
+  } else {
+    window.brandProfile.logoDataUrl = '';
+    applyBrandProfileToUi();
+  }
+  showToast('已恢復預設工安圖示，請點「儲存並套用」生效', 'info');
 }
 
 function updateBrandCloudSyncNotice() {
@@ -224,7 +264,13 @@ function updateBrandCloudSyncNotice() {
 function renderBrandTradeOptions() {
   const grid = document.getElementById('brandTradeOptionsGrid');
   if (!grid || typeof TRADE_CATEGORIES === 'undefined') return;
-  const active = new Set(typeof getActiveTradeIds === 'function' ? getActiveTradeIds() : ['general', 'hvac']);
+  const active = new Set(
+    brandSettingsDraft?.selectedTrades
+      ? brandSettingsDraft.selectedTrades
+      : typeof getActiveTradeIds === 'function'
+        ? getActiveTradeIds()
+        : ['general', 'hvac']
+  );
   grid.innerHTML = TRADE_CATEGORIES.map((t) => {
     const on = active.has(t.id);
     return `<button type="button" onclick="toggleBrandTradeOption('${t.id}')" aria-pressed="${on}" class="py-2 px-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
@@ -236,14 +282,21 @@ function renderBrandTradeOptions() {
 }
 
 function toggleBrandTradeOption(tradeId) {
-  const current = new Set(typeof getActiveTradeIds === 'function' ? getActiveTradeIds() : ['general', 'hvac']);
+  const current = new Set(
+    brandSettingsDraft?.selectedTrades
+      ? brandSettingsDraft.selectedTrades
+      : typeof getActiveTradeIds === 'function'
+        ? getActiveTradeIds()
+        : ['general', 'hvac']
+  );
   if (current.has(tradeId)) {
     if (current.size <= 1) return showToast('請至少保留 1 個工程題庫類別。', 'info');
     current.delete(tradeId);
   } else {
     current.add(tradeId);
   }
-  window.brandProfile.selectedTrades = Array.from(current);
+  if (brandSettingsDraft) brandSettingsDraft.selectedTrades = Array.from(current);
+  else window.brandProfile.selectedTrades = Array.from(current);
   renderBrandTradeOptions();
 }
 
@@ -253,11 +306,16 @@ function saveBrandSettings() {
     document.getElementById('brandSubtitleInput').value.trim() || DEFAULT_BRAND_PROFILE.subtitle;
   window.brandProfile.defaultContractor = document.getElementById('brandDefaultContractorInput').value.trim();
   window.brandProfile.defaultHost = document.getElementById('brandDefaultHostInput').value.trim();
+  if (brandSettingsDraft) {
+    window.brandProfile.logoDataUrl = brandSettingsDraft.logoDataUrl;
+    window.brandProfile.selectedTrades = brandSettingsDraft.selectedTrades.slice();
+  }
   window.brandProfile.updatedAt = Date.now();
 
   try {
     localStorage.setItem(STORAGE_KEYS.BRAND, JSON.stringify(window.brandProfile));
   } catch (e) {}
+  brandSettingsDraft = null;
   applyBrandProfileToUi();
   if (typeof renderHazardPresetsGrid === 'function') renderHazardPresetsGrid();
 
@@ -367,6 +425,7 @@ function showToast(msg, type = 'info') {
   msgEl.textContent = msg;
   const styles = {
     success: 'bg-emerald-700 text-white border-emerald-500',
+    warning: 'bg-amber-600 text-white border-amber-400',
     error: 'bg-rose-700 text-white border-rose-500',
     info: 'bg-slate-900 text-white border-slate-700',
   };
@@ -486,10 +545,12 @@ function triggerBlobDownload(blob, filename) {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
-  document.body.appendChild(a);
+  if (document.body) document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  if (a.parentNode) a.parentNode.removeChild(a);
+  if (typeof setTimeout === 'function' && typeof URL.revokeObjectURL === 'function') {
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
 }
 
 // =========================================================================
@@ -947,6 +1008,7 @@ function deleteSavedMeeting(docNo) {
       }
       renderSavedRecordsList();
       renderQuickHistoryDropdown();
+      if (typeof updateKpiDashboardStrip === 'function') updateKpiDashboardStrip();
       if (isPersonalDriveConnected()) {
         clearTimeout(cloudAutoSyncDebounce);
         cloudAutoSyncDebounce = setTimeout(() => syncDatabaseToCloud(true), 1800);

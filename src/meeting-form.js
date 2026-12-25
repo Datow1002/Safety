@@ -83,7 +83,7 @@ function renderLiveWeatherMeta() {
 }
 
 function clearLiveWeatherMeta() {
-  if (!window.currentMeeting) return;
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   delete window.currentMeeting.weatherTemp;
   delete window.currentMeeting.weatherWind;
   renderLiveWeatherMeta();
@@ -386,7 +386,7 @@ function renderHazardPresetsGrid() {
     tabsEl.innerHTML = tabs
       .map((t) => {
         const active = activePresetTradeTab === t.id;
-        return `<button type="button" onclick="setPresetTradeTab('${t.id}')" class="shrink-0 px-3 py-2 text-xs font-bold border-b-2 transition whitespace-nowrap ${
+        return `<button type="button" data-lock-exempt="1" onclick="setPresetTradeTab('${t.id}')" class="shrink-0 px-3 py-2 text-xs font-bold border-b-2 transition whitespace-nowrap ${
           active ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'
         }">${escapeHtml(t.label)}</button>`;
       })
@@ -418,12 +418,12 @@ function renderHazardPresetsGrid() {
       return `
         <button type="button" aria-pressed="${isSelected}" onclick="toggleHazardPreset('${p.id}')" class="relative rounded-xl p-2.5 sm:p-3 border transition flex flex-col items-center justify-center text-center gap-1.5 min-h-[5.5rem] ${
           isSelected
-            ? 'bg-teal-50/80 border-2 border-teal-700 text-teal-900 shadow-sm'
+            ? 'bg-teal-900 border-2 border-teal-800 text-white shadow-sm'
             : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50/80'
         }">
-          ${isSelected ? '<span class="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-teal-700 text-white text-[0.6rem] font-black inline-flex items-center justify-center">✓</span>' : ''}
-          <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-            isSelected ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-600'
+          ${isSelected ? '<span class="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[0.6rem] font-black inline-flex items-center justify-center">✓</span>' : ''}
+          <div class="preset-icon-box w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+            isSelected ? 'bg-amber-400 text-slate-950' : 'bg-slate-100 text-slate-600'
           }">
             <i class="fa-solid ${p.icon} text-sm"></i>
           </div>
@@ -432,6 +432,9 @@ function renderHazardPresetsGrid() {
       `;
     })
     .join('');
+  if (typeof applyMeetingFieldsLockState === 'function') {
+    applyMeetingFieldsLockState(!!window.currentMeeting?.signatures?.length);
+  }
 }
 
 
@@ -443,6 +446,7 @@ function templateSummary(m) {
 
 function toggleHazardPreset(presetId) {
   const m = window.currentMeeting;
+  if (!m || !canUpdateMeetingFields(m)) return;
   m.isDefaultUnmodified = false;
   if (!Array.isArray(m.selectedPresets)) m.selectedPresets = [];
   const preset = HAZARD_PRESETS.find((p) => p.id === presetId);
@@ -488,6 +492,7 @@ function toggleHazardPreset(presetId) {
 
 function clearAllHazardPresets() {
   const m = window.currentMeeting;
+  if (!m || !canUpdateMeetingFields(m)) return;
   const auto = m.workSummary === templateSummary(m) && !m.customSummary;
   const selected = HAZARD_PRESETS.filter((p) => m.selectedPresets.includes(p.id));
   for (const field of ['hazards', 'measures', 'ppe']) {
@@ -534,9 +539,13 @@ function renderHazardsAndMeasures() {
         `
           )
           .join('');
+  if (typeof applyMeetingFieldsLockState === 'function') {
+    applyMeetingFieldsLockState(!!m?.signatures?.length);
+  }
 }
 
 function addCustomHazard() {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   const inp = document.getElementById('customHazardInput');
   const val = inp.value.trim();
   if (!val) return;
@@ -548,6 +557,7 @@ function addCustomHazard() {
 }
 
 function removeHazardItem(idx) {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   window.currentMeeting.isDefaultUnmodified = false;
   window.currentMeeting.hazards.splice(idx, 1);
   renderHazardsAndMeasures();
@@ -555,6 +565,7 @@ function removeHazardItem(idx) {
 }
 
 function addCustomMeasure() {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   const inp = document.getElementById('customMeasureInput');
   const val = inp.value.trim();
   if (!val) return;
@@ -566,6 +577,7 @@ function addCustomMeasure() {
 }
 
 function removeMeasureItem(idx) {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   window.currentMeeting.isDefaultUnmodified = false;
   window.currentMeeting.measures.splice(idx, 1);
   renderHazardsAndMeasures();
@@ -585,9 +597,13 @@ function renderPpeList() {
     `
     )
     .join('');
+  if (typeof applyMeetingFieldsLockState === 'function') {
+    applyMeetingFieldsLockState(!!window.currentMeeting?.signatures?.length);
+  }
 }
 
 function addCustomPpe() {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   const inp = document.getElementById('customPpeInput');
   const val = inp.value.trim();
   if (!val) return;
@@ -599,6 +615,7 @@ function addCustomPpe() {
 }
 
 function removePpeItem(idx) {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   window.currentMeeting.isDefaultUnmodified = false;
   window.currentMeeting.ppe.splice(idx, 1);
   renderPpeList();

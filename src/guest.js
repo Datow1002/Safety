@@ -28,61 +28,8 @@ function sanitizeRemoteDocKey(docNo) {
   return String(docNo || 'TBM_DEFAULT').replace(/[^A-Za-z0-9_-]/g, '_');
 }
 
-async function pushMeetingBriefToRemote(relayUrl) {
-  const url = normalizeRemoteRelayUrl(relayUrl || getConfiguredRemoteRelayUrl());
-  if (detectRemoteRelayType(url) !== 'firebase') return false;
-  const brief = getCurrentMeetingBriefObject();
-  try {
-    const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...brief, updatedAt: Date.now() }),
-      signal: AbortSignal.timeout(9000),
-    });
-    return res.ok;
-  } catch (e) {
-    return false;
-  }
-}
-
-async function fetchMeetingBriefFromRemote(relayUrl, docNo) {
-  const url = normalizeRemoteRelayUrl(relayUrl);
-  if (detectRemoteRelayType(url) !== 'firebase' || !docNo) return null;
-  try {
-    const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(9000),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data && typeof data === 'object' && data.docNo ? data : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-async function uploadGuestSigToRemote(relayUrl, sigRecord) {
-  const url = normalizeRemoteRelayUrl(relayUrl);
-  if (detectRemoteRelayType(url) !== 'firebase') return { ok: false, reason: '未設定有效後台' };
-  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-  try {
-    const res = await fetch(
-      `${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.docNo))}/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.id))}.json`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...sigRecord, uploadedAt: Date.now() }),
-        signal: ctrl ? ctrl.signal : undefined,
-      }
-    );
-    return res.ok ? { ok: true } : { ok: false, reason: `HTTP ${res.status}` };
-  } catch (e) {
-    return { ok: false, reason: e && e.name === 'AbortError' ? '連線逾時' : e.message || '連線失敗' };
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
+// pushMeetingBriefToRemote, fetchMeetingBriefFromRemote, and uploadGuestSigToRemote
+// are implemented with AES-256-GCM E2EE in src/crypto.js.
 
 async function deleteGuestSigFromRemote(docNo, sigId) {
   const url = getConfiguredRemoteRelayUrl();
@@ -151,17 +98,7 @@ function getCurrentMeetingBriefObject() {
   };
 }
 
-function buildGuestSigningUrl() {
-  const m = window.currentMeeting;
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  const params = new URLSearchParams();
-  params.set('g', '1');
-  params.set('d', m.docNo || '');
-  params.set('r', m.relayRevision || '');
-  return `${url.toString()}?${params.toString()}`;
-}
+// function buildGuestSigningUrl is implemented with AES-256-GCM E2EE (#k=) in src/crypto.js.
 
 function renderGuestQrCodeNow() {
   const m = window.currentMeeting;
@@ -683,12 +620,23 @@ function resetGuestForNextWorker() {
 
 // Only available after the guest has received and acknowledged the actual briefing.
 let retryGuestRecord=null;
+let retryGuestPreviewDataUrl=null;
 function guestSubmission(fields) {
-  if (retryGuestRecord && Object.keys(fields).every(k=>retryGuestRecord[k]===fields[k])) return retryGuestRecord;
+  if (
+    retryGuestRecord &&
+    Object.keys(fields).every((k) =>
+      k === 'signatureDataUrl'
+        ? retryGuestRecord[k] === fields[k] || (retryGuestPreviewDataUrl && retryGuestPreviewDataUrl === fields[k])
+        : retryGuestRecord[k] === fields[k]
+    )
+  ) {
+    return retryGuestRecord;
+  }
   return {...fields,id:'gsig_'+Date.now()+'_'+generateMeetingKey(),time:getLocalTimeString()};
 }
 function hideOfflineCode() {
   retryGuestRecord=null;
+  retryGuestPreviewDataUrl=null;
   byId('guestOfflineCodeBox').classList.add('hidden');
   byId('guestOfflineCodeText').value = '';
 }

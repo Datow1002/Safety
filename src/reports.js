@@ -64,7 +64,7 @@ function computeMeetingIntegrityCode(m) {
     ws: m?.workSummary || '',
     wt: m?.weather || '',
     nt: m?.notes || '',
-    sg: (m?.signatures || []).filter(Boolean).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
+    sg: (m?.signatures || []).filter(Boolean).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', String(s?.signatureDataUrl || '')]),
   });
   const hex = sha256HexSync(payload).slice(0, 12).toUpperCase();
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
@@ -216,7 +216,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 8px; background:#ffffff;">
             ${isoCompanyLine}
             <div style="font-size:${isContPage ? '15px' : '17px'}; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表${mode === 'ppe-and-sign' ? '（防護具與簽名）' : mode === 'cont-with-sign' ? '（續頁）' : ''}</div>
-            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(isContPage ? `${m.projectName || ''} ｜ ${m.date} ${m.time}` : bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(isContPage ? `${m.projectName || ''} ｜ ${[m.date, m.time].filter(Boolean).join(' ')}` : bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -358,7 +358,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 6px; background:#ffffff;">${isoLogoCell}</td>
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 8px; background:#ffffff;">
             <div style="font-size:15px; font-weight:900; color:#0f172a; letter-spacing:0.8px;">工安危害告知與工具箱會議簽到紀錄表（續頁）</div>
-            <div style="font-size:9.5px; font-weight:600; color:#475569; margin-top:2px;">工程名稱：${escapeHtml(m.projectName || '（未填寫工程名稱）')} ｜ ${escapeHtml(m.date)}</div>
+            <div style="font-size:9.5px; font-weight:600; color:#475569; margin-top:2px;">工程名稱：${escapeHtml(m.projectName || '（未填寫工程名稱）')} ｜ ${escapeHtml(m.date || '')}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -444,7 +444,7 @@ function buildA4HazardContinuationPageHtml(
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 6px; background:#ffffff;">${isoLogoCell}</td>
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 8px; background:#ffffff;">
             <div style="font-size:15px; font-weight:900; color:#0f172a; letter-spacing:0.8px;">工安危害告知與工具箱會議紀錄表（危害與對策續頁）</div>
-            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(m.projectName || '')} ｜ ${escapeHtml(m.date)} ${escapeHtml(m.time)}</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(m.projectName || '')} ｜ ${escapeHtml([m.date, m.time].filter(Boolean).join(' '))}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -655,6 +655,7 @@ window.addEventListener('beforeprint', mountPrintPages);
 window.addEventListener('afterprint', () => byId('printPages')?.remove());
 
 async function forEachReportPage(consume, meeting = window.currentMeeting) {
+  meeting = meeting || window.currentMeeting;
   const snapshot = structuredClone(meeting);
   const brand = structuredClone(window.brandProfile || DEFAULT_BRAND_PROFILE);
   await document.fonts?.ready;
@@ -698,6 +699,8 @@ function buildExportFilename(ext, m = window.currentMeeting) {
 }
 
 async function generateSinglePagePdfBlob(meeting = window.currentMeeting) {
+  meeting = meeting || window.currentMeeting;
+  if (!window.jspdf?.jsPDF) throw new Error('PDF 元件尚未就緒，請稍後再試');
   const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   await forEachReportPage((canvas, i) => {
     if (i) pdf.addPage();
@@ -738,7 +741,8 @@ async function downloadBlankPaperSheetPdf() {
   const input = window.prompt('請輸入空白紙本簽到表需簽署的人員數（2～100 人，預設 16 人）：', '16');
   if (input === null) return;
   const parsed = parseInt(String(input).trim(), 10);
-  const count = Number.isFinite(parsed) ? Math.min(100, Math.max(2, parsed)) : 16;
+  const rawCount = Number.isFinite(parsed) ? Math.min(100, Math.max(2, parsed)) : 16;
+  const count = Math.min(100, Math.ceil(rawCount / 2) * 2);
   showToast(`正在產生 ${count} 人空白紙本簽到表…`, 'info');
   try {
     const project = (orig.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);

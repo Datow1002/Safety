@@ -431,12 +431,21 @@ function updateStorageArchiveBadges() {
   }
 }
 
+function applyMeetingFieldsLockState(locked) {
+  const fs = byId('meetingFields');
+  if (!fs) return;
+  fs.dataset.locked = locked ? '1' : '0';
+  fs.querySelectorAll('input, textarea, select, button').forEach((el) => {
+    el.disabled = el.dataset.lockExempt === '1' ? false : !!locked;
+  });
+}
+
 function renderProgress() {
   const m = window.currentMeeting;
   const a = meetingAudit(m);
   const locked = !!m.signatures.length;
   byId('meetingHeadline').textContent = m.projectName || '今日作業危害告知';
-  byId('meetingFields').disabled = locked;
+  applyMeetingFieldsLockState(locked);
   byId('recordLock').hidden = !locked;
   byId('meetingSteps').innerHTML = a.items
     .slice(0, 4)
@@ -505,11 +514,17 @@ function renderPreChecksList() {
           )
           .join('')}</select></label>`
   ).join('');
+  applyMeetingFieldsLockState(!!m.signatures?.length);
 }
 
 function changeCheck(index, select) {
   const m = window.currentMeeting,
     item = DEFAULT_PRE_CHECKS[index];
+  if (typeof canUpdateMeetingFields === 'function' && !canUpdateMeetingFields(m)) {
+    select.value = checkValue(m, item);
+    select.dataset.state = select.value;
+    return;
+  }
   m.isDefaultUnmodified = false;
   m.preChecks = m.preChecks.filter((c) => c !== item);
   m.notApplicable = (m.notApplicable || []).filter((c) => c !== item);

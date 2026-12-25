@@ -341,7 +341,10 @@ function resetRosterWorkspace() {
   rosterOwner=null;
   rosterRemoved=new Map();
   window.editingRosterIdx=-1;
-  localStorage.removeItem('tbm_deleted_worker_keys_v1');
+  try {
+    localStorage.removeItem('tbm_deleted_worker_keys_v1');
+    localStorage.removeItem(rosterStorageKey(''));
+  } catch {}
 }
 function rememberRosterRemoval(w) {
   const key=rosterKey(w);
@@ -470,6 +473,7 @@ function addWorkerToRosterFromModal() {
     cancelEditRosterWorker();
     updateRosterContractorSuggestions();
     renderRosterChips();
+    if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
     renderRosterModalList();
     persistAllStateImmediately(true,true);
     showToast(`已更新人員資料：${name}`, 'success');
@@ -480,6 +484,7 @@ function addWorkerToRosterFromModal() {
     document.getElementById('newRosterName').value = '';
     updateRosterContractorSuggestions();
     renderRosterChips();
+    if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
     renderRosterModalList();
     persistAllStateImmediately(true,true);
     showToast(`已新增 ${name} 至常用名冊`, 'success');

@@ -9,8 +9,8 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="工安簽TBM">
     <meta name="application-name" content="工安簽TBM">
-    <meta name="theme-color" content="#0f172a">
-    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <meta name="theme-color" content="#10283c">
+    <meta name="referrer" content="no-referrer">
     <link rel="manifest" href="./manifest.webmanifest">
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
@@ -1111,6 +1111,10 @@ img,video{
   --tw-border-opacity:1;
   border-color:rgb(15 118 110 / var(--tw-border-opacity, 1));
 }
+.border-teal-800{
+  --tw-border-opacity:1;
+  border-color:rgb(17 94 89 / var(--tw-border-opacity, 1));
+}
 .border-transparent{
   border-color:transparent;
 }
@@ -1287,16 +1291,9 @@ img,video{
 .bg-slate-950\/90{
   background-color:rgb(2 6 23 / 0.9);
 }
-.bg-teal-100{
-  --tw-bg-opacity:1;
-  background-color:rgb(204 251 241 / var(--tw-bg-opacity, 1));
-}
 .bg-teal-50{
   --tw-bg-opacity:1;
   background-color:rgb(240 253 250 / var(--tw-bg-opacity, 1));
-}
-.bg-teal-50\/80{
-  background-color:rgb(240 253 250 / 0.8);
 }
 .bg-teal-500{
   --tw-bg-opacity:1;
@@ -1309,6 +1306,10 @@ img,video{
 .bg-teal-700{
   --tw-bg-opacity:1;
   background-color:rgb(15 118 110 / var(--tw-bg-opacity, 1));
+}
+.bg-teal-900{
+  --tw-bg-opacity:1;
+  background-color:rgb(19 78 74 / var(--tw-bg-opacity, 1));
 }
 .bg-white{
   --tw-bg-opacity:1;
@@ -2602,7 +2603,7 @@ button:disabled{
 :where(button,span,div,p,li){
   overflow-wrap:anywhere;
 }
-input:not([type]),input[type='text'],input[type='date'],input[type='time'],select,textarea{
+input:not([type]),input[type='text'],input[type='search'],input[type='email'],input[type='date'],input[type='time'],select,textarea{
   font-size:max(16px, 1rem)!important;
 }
 input[type='checkbox']{
@@ -2908,17 +2909,18 @@ input[type='checkbox']{
   flex-shrink:0;
   text-decoration:underline;
 }
-#meetingFields:disabled :is(input,textarea,select,button){
+#meetingFields[data-locked='1'] :is(input,textarea,select,button):not([data-lock-exempt='1']){
   color:#536577;
   -webkit-text-fill-color:currentColor;
   opacity:1;
   cursor:default;
 }
-#meetingFields:disabled button:not([aria-pressed]){
+#meetingFields[data-locked='1'] button:not([aria-pressed]):not([data-lock-exempt='1']){
   display:none;
 }
-#meetingFields:disabled [aria-pressed='true']{
-  color:white;
+#meetingFields[data-locked='1'] button[aria-pressed='true']:not([data-lock-exempt='1']){
+  color:#ffffff;
+  -webkit-text-fill-color:#ffffff;
 }
 #hazardPresetsGrid button{
   min-height:74px;
@@ -2929,12 +2931,14 @@ input[type='checkbox']{
 }
 #hazardPresetsGrid button[aria-pressed='true']{
   background:#113e52;
+  color:#ffffff;
+  border-color:#0d3040;
 }
-#hazardPresetsGrid button > div:first-child{
+#hazardPresetsGrid button .preset-icon-box{
   background:#eaf2f5;
   color:#225268;
 }
-#hazardPresetsGrid button[aria-pressed='true'] > div:first-child{
+#hazardPresetsGrid button[aria-pressed='true'] .preset-icon-box{
   background:var(--gold);
   color:var(--deep);
 }
@@ -3329,13 +3333,13 @@ input[type='checkbox']{
   }
   #hazardPresetsGrid button{
     display:flex;
-    align-items:flex-start;
+    align-items:center;
     padding:10px 8px;
     gap:6px;
   }
-  #hazardPresetsGrid button > div:first-child{
-    width:26px;
-    height:28px;
+  #hazardPresetsGrid button .preset-icon-box{
+    width:30px;
+    height:30px;
     font-size:14px;
   }
   #hazardPresetsGrid button .truncate{
@@ -3586,9 +3590,8 @@ input[type='checkbox']{
   justify-content:center;
 }
 .report-photos img{
-  max-height:132px;
-  max-width:47%;
-  object-fit:contain;
+  width:100%;
+  object-fit:cover;
 }
 .report-signatures td,.report-signatures th{
   text-align:center;
@@ -3678,7 +3681,7 @@ body > div > span + img[width='1'][height='1']{
 #mainWorkspace #hazardPresetsGrid .text-slate-400{
   color:#536a79;
 }
-#meetingFields:disabled #hazardPresetsGrid button:not([aria-pressed='true']){
+#meetingFields[data-locked='1'] #hazardPresetsGrid button:not([aria-pressed='true']){
   opacity:0.75;
 }
 @media (max-width: 460px){
@@ -3728,8 +3731,9 @@ body > div > span + img[width='1'][height='1']{
   #mainWorkspace #hazardPresetsGrid .text-xs{
     font-size:14px;
   }
-  #mainWorkspace #hazardPresetsGrid button > div:first-child{
-    width:23px;
+  #mainWorkspace #hazardPresetsGrid button .preset-icon-box{
+    width:28px;
+    height:28px;
   }
   #guestSigningPage button{
     max-width:100%;
@@ -4218,7 +4222,7 @@ body.kb-open #hostMobileBottomNav{
                                 </div>
                             </div>
                             <div class="flex items-center gap-2">
-                                <button type="button" onclick="openVoiceBriefingModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition">
+                                <button type="button" data-lock-exempt="1" onclick="openVoiceBriefingModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition">
                                     <i class="fa-solid fa-volume-high text-amber-400"></i>
                                     <span>語音宣讀早會</span>
                                 </button>
@@ -4231,7 +4235,7 @@ body.kb-open #hostMobileBottomNav{
                         <div class="p-4 sm:p-5 space-y-4">
                             <!-- Category Underline Tabs & Selected Summary -->
                             <div class="space-y-2.5">
-                                <div id="hazardTradeTabs" class="flex items-center gap-1 overflow-x-auto border-b border-slate-200 -mx-1 px-1"></div>
+                                <div id="hazardTradeTabs" class="flex flex-wrap items-center gap-1 border-b border-slate-200 -mx-1 px-1"></div>
                                 <div id="hazardSelectedSummary" class="text-xs text-slate-500 font-medium min-h-[1.25rem]"></div>
                             </div>
                             <!-- Trade Preset Cards (3-col icon-top grid) -->
@@ -4682,7 +4686,7 @@ body.kb-open #hostMobileBottomNav{
             <aside id="pcSplitPreviewColumn" class="hidden sticky top-32 bg-slate-200/80 rounded-2xl border border-slate-300 p-3.5 overflow-hidden">
                 <div class="flex items-center justify-between mb-2.5 px-1">
                     <span class="text-xs font-bold text-slate-700"><i class="fa-solid fa-file-lines mr-1"></i>即時 A4 預覽</span>
-                    <button type="button" onclick="exportAndUploadPdfToDrive()" class="bg-slate-900 hover:bg-slate-800 text-white text-[0.78rem] font-bold px-3 py-1 rounded-lg">歸檔雲端</button>
+                    <button type="button" id="btnPcSplitUploadDrivePdf" onclick="exportAndUploadPdfToDrive()" class="bg-slate-900 hover:bg-slate-800 text-white text-[0.78rem] font-bold px-3 py-1 rounded-lg">歸檔雲端</button>
                 </div>
                 <div id="pcSplitScaleWrapper" class="w-full overflow-hidden flex justify-center">
                     <div id="pcSplitPreviewMount" class="a4-pages-stack"></div>
@@ -4898,12 +4902,12 @@ body.kb-open #hostMobileBottomNav{
 
     <!-- ==================== VOICE BRIEFING MODAL ==================== -->
     <div id="voiceBriefingModal" class="fixed inset-0 z-[95] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-3">
-        <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden animate-fadeIn">
-            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div class="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col animate-fadeIn">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
                 <h3 class="text-sm font-bold"><i class="fa-solid fa-microphone-lines text-amber-400 mr-1.5"></i>工地早會語音宣讀</h3>
                 <button type="button" onclick="closeVoiceBriefingModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm">✕</button>
             </div>
-            <div class="p-5 space-y-4">
+            <div class="p-5 space-y-4 overflow-y-auto">
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold text-slate-600 mb-1">播報語言</label>
@@ -4985,8 +4989,8 @@ body.kb-open #hostMobileBottomNav{
 
     <!-- ==================== COMMERCIAL GOOGLE LOGIN WELCOME MODAL ==================== -->
     <div id="commercialWelcomeModal" class="fixed inset-0 z-[120] hidden items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
-        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-fadeIn">
-            <div class="bg-slate-900 p-6 text-center text-white relative">
+        <div class="bg-white w-full max-w-md rounded-3xl shadow-2xl border border-slate-200 overflow-hidden max-h-[90dvh] flex flex-col animate-fadeIn">
+            <div class="bg-slate-900 p-6 text-center text-white relative shrink-0">
                 <button type="button" onclick="closeCommercialWelcomeModal(true)" class="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-slate-200 flex items-center justify-center text-sm">✕</button>
                 <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-400 text-2xl">
                     <i class="fa-solid fa-helmet-safety"></i>
@@ -4994,7 +4998,7 @@ body.kb-open #hostMobileBottomNav{
                 <h2 id="welcomeBrandHeading" class="text-lg font-extrabold">工安簽TBM</h2>
                 <p class="text-xs text-slate-300 mt-1">登入 Google 帳號，立即啟用個人雲端硬碟自動歸檔</p>
             </div>
-            <div class="p-6 space-y-4">
+            <div class="p-6 space-y-4 overflow-y-auto">
                 <div class="space-y-2.5 text-xs text-slate-700">
                     <div class="flex items-start gap-2.5">
                         <span class="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center shrink-0 font-bold">1</span>
@@ -5156,7 +5160,7 @@ body.kb-open #hostMobileBottomNav{
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button" id="btnExitGuestPreview" onclick="exitGuestPreviewMode()" class="hidden px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold">返回主辦端</button>
-                    <a href="#guestSignFormCard" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-black">前往簽名 ↓</a>
+                    <a href="#guestSignFormCard" onclick="event.preventDefault(); document.getElementById('guestSignFormCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 text-xs font-black">前往簽名 ↓</a>
                 </div>
             </div>
         </header>
@@ -5377,15 +5381,15 @@ body.kb-open #hostMobileBottomNav{
 
     <!-- ==================== EDIT SIGNED WORKER MODAL ==================== -->
     <div id="editSignedWorkerModal" class="fixed inset-0 z-[135] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-        <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden animate-fadeIn">
-            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col animate-fadeIn">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between shrink-0">
                 <h3 class="text-sm font-bold flex items-center gap-2">
                     <i class="fa-solid fa-pen text-amber-400"></i>
                     <span>修正已簽人員的工種</span>
                 </h3>
                 <button type="button" onclick="closeEditSignedWorkerModal()" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm">✕</button>
             </div>
-            <div class="p-5 space-y-3">
+            <div class="p-5 space-y-3 overflow-y-auto">
                 <p class="text-[0.75rem] text-slate-500">姓名與廠商已鎖定。若需更換，請移除該筆紀錄並由本人重簽。</p>
                 <div>
                     <label class="block text-xs font-semibold text-slate-600 mb-1">人員姓名 <span class="text-rose-500">*</span></label>
@@ -5409,10 +5413,10 @@ body.kb-open #hostMobileBottomNav{
 
     <!-- ==================== IN-PAGE CONFIRMATION MODAL ==================== -->
     <div id="confirmDialogModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmDialogTitle" class="fixed inset-0 z-[140] hidden items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
-        <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-5 space-y-4 animate-fadeIn">
-            <h3 id="confirmDialogTitle" class="text-base font-bold text-slate-900">確認操作</h3>
-            <p id="confirmDialogMessage" class="text-xs text-slate-600 leading-relaxed"></p>
-            <div class="flex justify-end gap-2">
+        <div class="bg-white w-full max-w-sm rounded-3xl shadow-2xl p-5 space-y-4 max-h-[90dvh] flex flex-col animate-fadeIn">
+            <h3 id="confirmDialogTitle" class="text-base font-bold text-slate-900 shrink-0">確認操作</h3>
+            <p id="confirmDialogMessage" class="text-xs text-slate-600 leading-relaxed overflow-y-auto"></p>
+            <div class="flex justify-end gap-2 shrink-0">
                 <button type="button" onclick="resolveConfirmDialog(false)" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs">取消</button>
                 <button type="button" onclick="resolveConfirmDialog(true)" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs">確定執行</button>
             </div>
@@ -6032,13 +6036,37 @@ setLogoPair('headerBrandLogoImg', 'headerBrandDefaultIcon');
 setLogoPair('guestBrandLogoImg', 'guestBrandDefaultIcon');
 setLogoPair('brandLogoPreviewImg', 'brandLogoPreviewIcon');
 }
+let brandSettingsDraft = null;
+function applyBrandPreviewOnly(logoDataUrl) {
+const img = document.getElementById('brandLogoPreviewImg');
+const icon = document.getElementById('brandLogoPreviewIcon');
+if (!img || !icon) return;
+if (imageSource(logoDataUrl)) {
+img.src = logoDataUrl;
+img.classList.remove('hidden');
+img.style.display = '';
+icon.classList.add('hidden');
+icon.style.display = 'none';
+} else {
+img.src = '';
+img.classList.add('hidden');
+img.style.display = 'none';
+icon.classList.remove('hidden');
+icon.style.display = '';
+}
+}
 function openBrandSettingsModal() {
 const bp = window.brandProfile || DEFAULT_BRAND_PROFILE;
+brandSettingsDraft = {
+logoDataUrl: bp.logoDataUrl || '',
+selectedTrades: Array.isArray(bp.selectedTrades) ? bp.selectedTrades.slice() : ['general', 'hvac'],
+};
 document.getElementById('brandNameInput').value = bp.name || '';
 document.getElementById('brandSubtitleInput').value = bp.subtitle || '';
 document.getElementById('brandDefaultContractorInput').value = bp.defaultContractor || '';
 document.getElementById('brandDefaultHostInput').value = bp.defaultHost || '';
 applyBrandProfileToUi();
+applyBrandPreviewOnly(brandSettingsDraft.logoDataUrl);
 renderBrandTradeOptions();
 highlightFontScaleOption();
 updateBrandCloudSyncNotice();
@@ -6047,27 +6075,36 @@ m.classList.remove('hidden');
 m.classList.add('flex');
 }
 function closeBrandSettingsModal() {
+brandSettingsDraft = null;
+applyBrandProfileToUi();
 const m = document.getElementById('brandSettingsModal');
 m.classList.add('hidden');
 m.classList.remove('flex');
 }
 function handleBrandLogoUpload(event) {
-const targetMeeting = window.currentMeeting;
 const file = event.target.files?.[0];
 event.target.value = '';
 if (!file) return;
+const targetDraft = brandSettingsDraft;
 const reader = new FileReader();
 reader.onload = (e) => {
 const img = new Image();
 img.onload = () => {
+if (targetDraft && brandSettingsDraft !== targetDraft) return;
 const maxDim = 240;
 const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
 const c = document.createElement('canvas');
 c.width = Math.max(20, Math.round(img.width * scale));
 c.height = Math.max(20, Math.round(img.height * scale));
 c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-window.brandProfile.logoDataUrl = c.toDataURL('image/png');
+const dataUrl = c.toDataURL('image/png');
+if (brandSettingsDraft) {
+brandSettingsDraft.logoDataUrl = dataUrl;
+applyBrandPreviewOnly(dataUrl);
+} else {
+window.brandProfile.logoDataUrl = dataUrl;
 applyBrandProfileToUi();
+}
 showToast('已載入公司 Logo，請點「儲存並套用」生效', 'info');
 };
 img.onerror = () => showToast('無法讀取照片，請選擇 JPG 或 PNG。', 'error');
@@ -6076,9 +6113,14 @@ img.src = e.target.result;
 reader.readAsDataURL(file);
 }
 function clearBrandLogo() {
+if (brandSettingsDraft) {
+brandSettingsDraft.logoDataUrl = '';
+applyBrandPreviewOnly('');
+} else {
 window.brandProfile.logoDataUrl = '';
 applyBrandProfileToUi();
-showToast('已恢復預設工安圖示', 'info');
+}
+showToast('已恢復預設工安圖示，請點「儲存並套用」生效', 'info');
 }
 function updateBrandCloudSyncNotice() {
 const txt = document.getElementById('brandCloudSyncText');
@@ -6094,7 +6136,13 @@ txt.textContent =
 function renderBrandTradeOptions() {
 const grid = document.getElementById('brandTradeOptionsGrid');
 if (!grid || typeof TRADE_CATEGORIES === 'undefined') return;
-const active = new Set(typeof getActiveTradeIds === 'function' ? getActiveTradeIds() : ['general', 'hvac']);
+const active = new Set(
+brandSettingsDraft?.selectedTrades
+? brandSettingsDraft.selectedTrades
+: typeof getActiveTradeIds === 'function'
+? getActiveTradeIds()
+: ['general', 'hvac']
+);
 grid.innerHTML = TRADE_CATEGORIES.map((t) => {
 const on = active.has(t.id);
 return `<button type="button" onclick="toggleBrandTradeOption('${t.id}')" aria-pressed="${on}" class="py-2 px-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 ${
@@ -6105,14 +6153,21 @@ on
 }).join('');
 }
 function toggleBrandTradeOption(tradeId) {
-const current = new Set(typeof getActiveTradeIds === 'function' ? getActiveTradeIds() : ['general', 'hvac']);
+const current = new Set(
+brandSettingsDraft?.selectedTrades
+? brandSettingsDraft.selectedTrades
+: typeof getActiveTradeIds === 'function'
+? getActiveTradeIds()
+: ['general', 'hvac']
+);
 if (current.has(tradeId)) {
 if (current.size <= 1) return showToast('請至少保留 1 個工程題庫類別。', 'info');
 current.delete(tradeId);
 } else {
 current.add(tradeId);
 }
-window.brandProfile.selectedTrades = Array.from(current);
+if (brandSettingsDraft) brandSettingsDraft.selectedTrades = Array.from(current);
+else window.brandProfile.selectedTrades = Array.from(current);
 renderBrandTradeOptions();
 }
 function saveBrandSettings() {
@@ -6121,10 +6176,15 @@ window.brandProfile.subtitle =
 document.getElementById('brandSubtitleInput').value.trim() || DEFAULT_BRAND_PROFILE.subtitle;
 window.brandProfile.defaultContractor = document.getElementById('brandDefaultContractorInput').value.trim();
 window.brandProfile.defaultHost = document.getElementById('brandDefaultHostInput').value.trim();
+if (brandSettingsDraft) {
+window.brandProfile.logoDataUrl = brandSettingsDraft.logoDataUrl;
+window.brandProfile.selectedTrades = brandSettingsDraft.selectedTrades.slice();
+}
 window.brandProfile.updatedAt = Date.now();
 try {
 localStorage.setItem(STORAGE_KEYS.BRAND, JSON.stringify(window.brandProfile));
 } catch (e) {}
+brandSettingsDraft = null;
 applyBrandProfileToUi();
 if (typeof renderHazardPresetsGrid === 'function') renderHazardPresetsGrid();
 if (window.currentMeeting && !window.currentMeeting.signatures.length) {
@@ -6222,6 +6282,7 @@ function showToast(msg, type = 'info') {
   msgEl.textContent = msg;
   const styles = {
     success: 'bg-emerald-700 text-white border-emerald-500',
+    warning: 'bg-amber-600 text-white border-amber-400',
     error: 'bg-rose-700 text-white border-rose-500',
     info: 'bg-slate-900 text-white border-slate-700',
   };
@@ -6341,10 +6402,12 @@ function triggerBlobDownload(blob, filename) {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
-  document.body.appendChild(a);
+  if (document.body) document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  if (a.parentNode) a.parentNode.removeChild(a);
+  if (typeof setTimeout === 'function' && typeof URL.revokeObjectURL === 'function') {
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
 }
 
 
@@ -6802,6 +6865,7 @@ function deleteSavedMeeting(docNo) {
       }
       renderSavedRecordsList();
       renderQuickHistoryDropdown();
+      if (typeof updateKpiDashboardStrip === 'function') updateKpiDashboardStrip();
       if (isPersonalDriveConnected()) {
         clearTimeout(cloudAutoSyncDebounce);
         cloudAutoSyncDebounce = setTimeout(() => syncDatabaseToCloud(true), 1800);
@@ -7357,7 +7421,10 @@ function resetRosterWorkspace() {
   rosterOwner=null;
   rosterRemoved=new Map();
   window.editingRosterIdx=-1;
-  localStorage.removeItem('tbm_deleted_worker_keys_v1');
+  try {
+    localStorage.removeItem('tbm_deleted_worker_keys_v1');
+    localStorage.removeItem(rosterStorageKey(''));
+  } catch {}
 }
 function rememberRosterRemoval(w) {
   const key=rosterKey(w);
@@ -7486,6 +7553,7 @@ function addWorkerToRosterFromModal() {
     cancelEditRosterWorker();
     updateRosterContractorSuggestions();
     renderRosterChips();
+    if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
     renderRosterModalList();
     persistAllStateImmediately(true,true);
     showToast(`已更新人員資料：${name}`, 'success');
@@ -7496,6 +7564,7 @@ function addWorkerToRosterFromModal() {
     document.getElementById('newRosterName').value = '';
     updateRosterContractorSuggestions();
     renderRosterChips();
+    if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
     renderRosterModalList();
     persistAllStateImmediately(true,true);
     showToast(`已新增 ${name} 至常用名冊`, 'success');
@@ -7759,6 +7828,81 @@ const TRADE_VOICE_I18N = {
     id: 'Perawatan AC: pastikan energi sudah diisolasi, mesin berhenti sepenuhnya dan tidak ada tekanan berbahaya yang tersisa',
     en: 'For HVAC maintenance, verify energy isolation, complete standstill and control of residual pressure',
   },
+  'chiller-rigging': {
+    vi: 'Cẩu lắp máy làm lạnh chiller: kiểm tra tải trọng cẩu, buộc cáp chắc chắn, lập rào chắn khu vực cẩu và tuyệt đối không đứng dưới thiết bị',
+    id: 'Pengangkatan unit chiller: periksa kapasitas crane, pastikan sling terpasang kuat, pasang barikade area angkat dan jangan berdiri di bawah beban',
+    en: 'Chiller rigging: verify lifting capacity and slings, barricade the drop zone, and never stand beneath suspended equipment',
+  },
+  'duct-height': {
+    vi: 'Lắp đặt ống gió trên cao: đeo dây an toàn toàn thân móc đôi, đeo găng tay chống cắt khi cầm tôn sắc và cố định dụng cụ chống rơi',
+    id: 'Pemasangan ducting di ketinggian: pakai full body harness berkait ganda, gunakan sarung tangan anti-sayat untuk plat tajam, dan amankan alat agar tidak jatuh',
+    en: 'Overhead duct installation: wear a dual-lanyard full-body harness, cut-resistant gloves for sharp sheet metal, and tether tools against drops',
+  },
+  'pipe-welding': {
+    vi: 'Hàn ống và thử áp: dọn vật dễ cháy, đặt bình chữa cháy gần nơi hàn, giữ khoảng cách an toàn khi thử áp và kiểm tra đồng hồ áp suất',
+    id: 'Pengelasan pipa dan uji tekan: singkirkan bahan mudah terbakar, siapkan APAR, jaga jarak aman saat uji tekan dan pantau pengukur tekanan',
+    en: 'Pipe welding and pressure testing: clear flammables, keep a fire extinguisher nearby, stay clear during pressure tests, and monitor gauges closely',
+  },
+  cleanroom: {
+    vi: 'Thi công phòng sạch và sàn nâng: tuân thủ quy định không bụi, đặt cảnh báo tại vị trí mở sàn nâng và kiểm tra hệ thống điện trần trước khi thao tác',
+    id: 'Pekerjaan ruang bersih dan lantai akses: patuhi prosedur bebas debu, pasang tanda peringatan di bukaan lantai akses, dan cek kelistrikan plafon sebelum kerja',
+    en: 'Cleanroom and raised-floor work: follow contamination controls, barricade open floor tiles, and check ceiling utilities before starting',
+  },
+  'panel-loto': {
+    vi: 'Kiểm tra tủ điện và LOTO: cắt nguồn điện, khóa và treo thẻ LOTO, đo thử không còn điện áp và mang găng tay cách điện',
+    id: 'Inspeksi panel dan LOTO: matikan daya, pasang gembok dan tag LOTO, pastikan tegangan nol sebelum bekerja, serta pakai sarung tangan isolasi',
+    en: 'Electrical panel LOTO: de-energize circuits, apply lockout-tagout, verify zero voltage, and wear rated insulated gloves',
+  },
+  'mep-plumbing': {
+    vi: 'Lắp đặt đường ống cấp thoát nước: kiểm tra cắt mài an toàn, tránh vấp ngã ống trên sàn và giữ khu vực thi công khô ráo tránh trượt ngã',
+    id: 'Pemasangan pipa plumbing: gunakan alat potong dengan aman, rapikan pipa agar tidak tersandung, dan jaga lantai tetap kering dari risiko terpeleset',
+    en: 'Plumbing installation: use pipe cutters safely, keep pipes clear of walkways, and watch for wet or slippery floors',
+  },
+  'mep-wiring': {
+    vi: 'Kéo dây điện và đấu nối: xác nhận đã ngắt nguồn điện, dùng thang cách điện ổn định và kiểm tra cách điện dây dẫn trước khi cấp điện',
+    id: 'Penarikan kabel dan penyambungan: pastikan daya sudah diputus, gunakan tangga isolasi yang stabil, dan periksa isolasi kabel sebelum menyalakan listrik',
+    en: 'Electrical wiring and termination: confirm power is off, use insulated stable ladders, and verify insulation before energizing',
+  },
+  'mep-tray': {
+    vi: 'Lắp máng cáp trên cao: kiểm tra giàn giáo hoặc thang chắc chắn, đeo dây an toàn và găng tay chống cắt, không để bulông rơi xuống dưới',
+    id: 'Pemasangan cable tray di ketinggian: periksa perancah atau tangga agar kokoh, pakai harness dan sarung tangan anti-sayat, serta cegah baut jatuh ke bawah',
+    en: 'Cable tray installation: verify stable access platforms, wear fall protection and cut-resistant gloves, and prevent hardware from dropping',
+  },
+  'const-formwork': {
+    vi: 'Lắp dựng cốp pha và cây chống: kiểm tra chống đỡ vững chắc, cẩn thận đinh nhọn và cạnh gỗ sắc, tuyệt đối không trèo trên cốp pha chưa cố định',
+    id: 'Pemasangan bekisting dan perancah: pastikan penopang kokoh, waspadai paku dan tepi tajam, serta jangan memanjat bekisting yang belum terkunci',
+    en: 'Formwork and shoring: verify all supports are braced securely, watch for nails and sharp edges, and never climb unsecured formwork',
+  },
+  'const-rebar': {
+    vi: 'Gia công và lắp dựng cốt thép: đậy nắp bảo vệ đầu thép chờ, đeo găng tay dày khi buộc thép và phối hợp nhịp nhàng khi khiêng thanh thép dài',
+    id: 'Pekerjaan pembesian: pasang pelindung pada ujung besi mencuat, pakai sarung tangan tebal, dan koordinasikan saat mengangkat besi panjang',
+    en: 'Rebar work: cap exposed rebar ends, wear heavy-duty gloves, and coordinate lifts when carrying long steel bars',
+  },
+  'const-concrete': {
+    vi: 'Đổ bê tông và đầm dùi: tránh đứng gần đầu vòi bơm bê tông, mang ủng và kính bảo hộ chống bắn vữa, kiểm tra dây điện máy đầm chống rò điện',
+    id: 'Pengecoran beton: hindari berdiri dekat selang pompa beton, pakai sepatu bot dan kacamata pelindung, serta periksa kabel vibrator dari kebocoran listrik',
+    en: 'Concrete pouring: stay clear of the pump hose whip zone, wear boots and eye protection against splashes, and inspect vibrator cords for faults',
+  },
+  'elv-cabling': {
+    vi: 'Kéo cáp điện nhẹ và camera: làm việc trên trần nhớ dùng thang chữ A đúng quy cách, không đứng trên bậc trên cùng và chú ý dây điện có điện gần đó',
+    id: 'Penarikan kabel ELV dan CCTV: saat bekerja di plafon gunakan tangga A dengan benar, jangan berdiri di anak tangga teratas, dan waspadai kabel bertegangan di dekatnya',
+    en: 'Low-voltage and CCTV cabling: use A-frame ladders properly without standing on the top cap, and watch for nearby live electrical cables',
+  },
+  'elv-rack': {
+    vi: 'Lắp đặt tủ rack và thiết bị mạng: cẩn thận nâng thiết bị nặng đúng tư thế, giữ lối đi không vướng dây cáp và kiểm tra nguồn điện phòng máy',
+    id: 'Pemasangan rak server dan perangkat: angkat peralatan berat dengan posisi benar, jaga jalur bebas kabel, dan cek suplai listrik ruang server',
+    en: 'Server rack and equipment installation: use team lifts for heavy gear, keep walkways clear of cables, and verify power safety in server rooms',
+  },
+  'fire-sprinkler': {
+    vi: 'Lắp đặt đường ống chữa cháy sprinkler: cẩn thận khi ren ống và nâng ống nặng trên cao, đeo găng tay và kính bảo hộ, cố định giá treo chắc chắn',
+    id: 'Pemasangan pipa sprinkler kebakaran: hati-hati saat mengulir dan mengangkat pipa berat di ketinggian, pakai sarung tangan dan kacamata, serta kencangkan gantungan pipa',
+    en: 'Fire sprinkler piping: take care when threading and lifting heavy overhead pipes, wear gloves and eye protection, and secure hangers firmly',
+  },
+  'fire-alarm': {
+    vi: 'Lắp đặt và kiểm tra báo cháy: thông báo trước khi thử chuông báo cháy, thao tác cẩn thận trên thang và giữ khu vực tủ trung tâm gọn gàng',
+    id: 'Pemasangan dan pengujian alarm kebakaran: beri tahu sebelum uji alarm, bekerja dengan aman di atas tangga, dan jaga area panel tetap rapi',
+    en: 'Fire alarm installation and testing: notify the site before alarm tests, practice ladder safety, and keep the control panel area clear',
+  },
   height: {
     vi: 'Làm việc trên cao: nhớ đeo dây an toàn toàn thân, móc đủ hai móc vào dây cứu sinh và buộc chặt dụng cụ tránh rơi xuống dưới',
     id: 'Pekerjaan di ketinggian: wajib pakai full body harness, kaitkan dua pengait pada tali pengaman, dan amankan peralatan agar tidak jatuh',
@@ -7840,8 +7984,7 @@ function formatFriendlyVoiceLabel(v) {
   const lang = v.lang || '';
   const low = name.toLowerCase();
   if (/siri/i.test(name) && /tw|taiwan|台灣|臺灣/i.test(name + ' ' + lang)) {
-    const genderTag = /1|male|男|2/i.test(name) ? `（${name}）` : '';
-    return `★ Siri 台灣語音 ${name}${genderTag && !name.includes('（') ? '' : ''}`.trim();
+    return `★ Siri 台灣語音 (${name})`;
   }
   if (/li-mu|limu/i.test(low)) return `★ Siri／Apple 台灣男聲 (${name})`;
   if (/yu-shu|yushu/i.test(low)) return `★ Siri／Apple 台灣女聲 (${name})`;
@@ -7970,10 +8113,11 @@ function refreshVoiceScriptPreview() {
       `${m.notes ? '另外特別叮嚀：' + m.notes + '。' : ''}` +
       `安全第一，請依序完成簽名後再開始作業，謝謝各位！`;
   } else if (lang === 'vi-VN') {
-    const tradePoints = selectedIds
-      .map((id) => TRADE_VOICE_I18N[id]?.vi)
-      .filter(Boolean)
-      .join('. ');
+    const tradePoints =
+      selectedIds
+        .map((id) => TRADE_VOICE_I18N[id]?.vi)
+        .filter(Boolean)
+        .join('. ') || TRADE_VOICE_I18N.general.vi;
     script =
       `Chào buổi sáng anh em! Trước khi bắt đầu công việc hôm nay, chúng ta dành một phút họp an toàn nhé. ` +
       `${weatherTip ? weatherTip.vi + ' ' : ''}` +
@@ -7981,10 +8125,11 @@ function refreshVoiceScriptPreview() {
       `Trước khi vào công trường, nhớ kiểm tra đầy đủ mũ bảo hộ, giày bảo hộ và thiết bị bảo vệ cá nhân. ` +
       `Nếu thấy nguy hiểm hoặc không khỏe, hãy báo ngay cho tổ trưởng. An toàn là trên hết, anh em ký tên xong rồi mới bắt đầu làm việc nhé! Cảm ơn mọi người!`;
   } else if (lang === 'id-ID') {
-    const tradePoints = selectedIds
-      .map((id) => TRADE_VOICE_I18N[id]?.id)
-      .filter(Boolean)
-      .join('. ');
+    const tradePoints =
+      selectedIds
+        .map((id) => TRADE_VOICE_I18N[id]?.id)
+        .filter(Boolean)
+        .join('. ') || TRADE_VOICE_I18N.general.id;
     script =
       `Selamat pagi teman-teman! Sebelum mulai kerja hari ini, kita luangkan satu menit untuk briefing keselamatan kerja ya. ` +
       `${weatherTip ? weatherTip.id + ' ' : ''}` +
@@ -7992,10 +8137,11 @@ function refreshVoiceScriptPreview() {
       `Sebelum masuk area kerja, pastikan helm, sepatu safety, dan APD lainnya sudah dipakai dengan benar. ` +
       `Kalau ada kondisi bahaya atau badan kurang sehat, segera lapor ke mandor. Utamakan keselamatan, silakan tanda tangan dulu sebelum mulai bekerja ya. Terima kasih semuanya!`;
   } else {
-    const tradePoints = selectedIds
-      .map((id) => TRADE_VOICE_I18N[id]?.en)
-      .filter(Boolean)
-      .join('. ');
+    const tradePoints =
+      selectedIds
+        .map((id) => TRADE_VOICE_I18N[id]?.en)
+        .filter(Boolean)
+        .join('. ') || TRADE_VOICE_I18N.general.en;
     script =
       `Good morning everyone! Let's take one minute for today's toolbox safety talk before we get started. ` +
       `${weatherTip ? weatherTip.en + ' ' : ''}` +
@@ -8093,6 +8239,7 @@ function restoreGoogleAuthFromStorage() {
         const owner=getLocalWorkspaceOwnerEmail();
         if (owner && parsed.user?.email?.trim().toLowerCase()!==owner) {
           sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
+          localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
           return false;
         }
         window.googleAuthState = parsed;
@@ -8147,6 +8294,7 @@ async function resetLocalWorkspaceForAccountSwitch() {
 }
 async function clearPreviousWorkspace() {
   if (typeof cloudAutoSyncDebounce !== 'undefined') clearTimeout(cloudAutoSyncDebounce);
+  if (typeof rosterAutoSyncDebounce !== 'undefined') clearTimeout(rosterAutoSyncDebounce);
   if (typeof openTbmIndexedDb === 'function') {
     try {
       const db = await openTbmIndexedDb();
@@ -8175,7 +8323,16 @@ async function clearPreviousWorkspace() {
     [STORAGE_KEYS.BRAND, STORAGE_KEYS.CURRENT, STORAGE_KEYS.SAVED, STORAGE_KEYS.ROSTER, STORAGE_KEYS.UI_STATE, 'tbm_snapshot_v6', 'tbm_enterprise_active_project_v1'].forEach((k) => {
       if (k) localStorage.removeItem(k);
     });
-    if (window.enterpriseState) window.enterpriseState.selectedProjectId = '';
+    const extraKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('tbm_dl_draft_')) extraKeys.push(k);
+    }
+    extraKeys.forEach((k) => localStorage.removeItem(k));
+    if (window.enterpriseState) {
+      window.enterpriseState.selectedProjectId = '';
+      window.enterpriseState.dailyLogDrafts = {};
+    }
   } catch (e) {
     return false;
   }
@@ -8326,7 +8483,7 @@ function trySilentGoogleReconnect() {
   }, 350);
 }
 
-function signOutGoogleAccount() {
+function signOutGoogleAccount(silent = false) {
   clearTimeout(cloudAutoSyncDebounce);
   clearTimeout(rosterAutoSyncDebounce);
   window._pendingCloudAction = window._pendingCloudDoc = null;
@@ -8356,12 +8513,13 @@ function signOutGoogleAccount() {
   updateGoogleAccountUi();
   renderDrivePdfFilesList();
   renderDriveProjectFilesList();
-  showToast('已登出 Google 帳號', 'info');
+  if (!silent) showToast('已登出 Google 帳號', 'info');
 }
 
 function updateGoogleAccountUi() {
   const isNative = isGasNativeMode() && window.gasNativeState.connected;
   const connected = isNative || isPersonalDriveConnected();
+  const isFree = typeof window.isFreePlanActive === 'function' && window.isFreePlanActive();
   const user = isNative
     ? {
         name: (window.gasNativeState.email || '個人帳號').split('@')[0],
@@ -8402,7 +8560,9 @@ function updateGoogleAccountUi() {
       cabinetFolderBtn.href = folderUrl;
       cabinetFolderBtn.classList.remove('hidden');
     }
-    exportDesc.textContent = `已連結「${user.name} (${user.email})」的個人雲端硬碟`;
+    exportDesc.textContent = isFree
+      ? '免費版僅提供本機匯出與分享（含浮水印）；升級 Pro／企業版解鎖雲端歸檔與檔案室。'
+      : `已連結「${user.name} (${user.email})」的個人雲端硬碟`;
     exportLoginBtn.classList.add('hidden');
     cabinetSub.textContent = `個人資料夾：${PERSONAL_DRIVE_FOLDER_NAME}（${user.email || user.name}）`;
   } else {
@@ -8410,8 +8570,13 @@ function updateGoogleAccountUi() {
     signInBtn.classList.remove('hidden');
     userPill.classList.add('hidden');
     userPill.classList.remove('flex');
-    exportDesc.textContent = '登入 Google 帳號後，一鍵將正式 A4 PDF 歸檔至個人雲端硬碟';
-    exportLoginBtn.classList.remove('hidden');
+    if (isFree) {
+      exportDesc.textContent = '免費版僅提供本機匯出與分享（含浮水印）；升級 Pro／企業版解鎖雲端歸檔與檔案室。';
+      exportLoginBtn.classList.add('hidden');
+    } else {
+      exportDesc.textContent = '登入 Google 帳號後，一鍵將正式 A4 PDF 歸檔至個人雲端硬碟';
+      exportLoginBtn.classList.remove('hidden');
+    }
     cabinetFolderBtn.classList.add('hidden');
   }
 }
@@ -8425,7 +8590,7 @@ async function driveApiFetch(url, options = {}) {
     url,
     Object.assign({}, options, { headers: Object.assign({ Authorization: `Bearer ${token}` }, options.headers || {}) })
   );
-  if (window.switchingWorkspace || owner!==window.googleAuthState.user?.email?.trim().toLowerCase() || owner!==getLocalWorkspaceOwnerEmail() || token!==window.googleAuthState.accessToken) throw Error('登入狀態變更，請重新整理。');
+  if (window.switchingWorkspace || owner!==window.googleAuthState.user?.email?.trim().toLowerCase() || owner!==getLocalWorkspaceOwnerEmail() || !window.googleAuthState.accessToken) throw Error('登入狀態變更，請重新整理。');
   if (res.status===412) throw Error('雲端版本衝突，已停止覆寫。請先同步再重試。');
   if (res.status === 401) {
     window.googleAuthState.accessToken = null;
@@ -8536,12 +8701,12 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false,
 let cloudWriteQueue = Promise.resolve();
 async function syncDatabaseToCloud(silent = true) {
   const owner = window.googleAuthState.user?.email;
-  const write=()=>writeWorkspace(owner,silent);
+  const write=()=>writeWorkspace(owner,silent,0);
   cloudWriteQueue = cloudWriteQueue.catch(()=>{}).then(()=>globalThis.navigator?.locks?.request
     ? navigator.locks.request('tbm-workspace-'+owner,write) : write());
   return cloudWriteQueue;
 }
-async function writeWorkspace(owner,silent) {
+async function writeWorkspace(owner,silent,retryCount = 0) {
   const same = () => !window.switchingWorkspace && owner && window.googleAuthState.user?.email===owner && getLocalWorkspaceOwnerEmail()===owner.trim().toLowerCase();
   if (!same()) return;
   try {
@@ -8604,13 +8769,13 @@ async function writeWorkspace(owner,silent) {
           jsonBlob,
           'application/json'
         );
-        const cd = await (
-          await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
-            method: 'POST',
-            headers: { 'Content-Type': mp.contentType },
-            body: mp.body,
-          })
-        ).json();
+        const createRes = await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+          method: 'POST',
+          headers: { 'Content-Type': mp.contentType },
+          body: mp.body,
+        });
+        if (!createRes.ok) throw new Error('Google Drive HTTP ' + createRes.status);
+        const cd = await createRes.json();
         if (!same()) return;
         if (!cd.id) throw Error('雲端未回傳檔案 ID');
         if (cd.id) {
@@ -8623,6 +8788,15 @@ async function writeWorkspace(owner,silent) {
       return true;
     }
   } catch (e) {
+    if (retryCount < 2 && String(e?.message || '').includes('HTTP 404')) {
+      if (window.googleAuthState.dbFileId) window.googleAuthState.dbFileId = null;
+      else {
+        window.googleAuthState.folderId = null;
+        window.googleAuthState.folderUrl = null;
+      }
+      saveGoogleAuthPersistence();
+      return await writeWorkspace(owner, silent, retryCount + 1);
+    }
     showToast('雲端同步失敗，請確認本機存檔。' + e.message, 'error');
     return false;
   }
@@ -9265,14 +9439,14 @@ window.syncGoogleDriveFromFirebaseResult = async function (fbResult) {
   try {
     const accessToken = fbResult?.credential?.accessToken;
     const fbUser = fbResult?.user;
-    if (!accessToken || !fbUser?.email) return;
+    if (!accessToken || !fbUser?.email) return false;
     const nextEmail = String(fbUser.email).trim().toLowerCase();
     if (isPersonalDriveConnected() && String(window.googleAuthState.user?.email || '').toLowerCase() === nextEmail) {
-      return;
+      return true;
     }
     const prevOwner = getLocalWorkspaceOwnerEmail();
     if (prevOwner && prevOwner !== nextEmail) {
-      return;
+      return false;
     }
     const user = {
       email: fbUser.email,
@@ -9280,8 +9454,10 @@ window.syncGoogleDriveFromFirebaseResult = async function (fbResult) {
       picture: fbUser.photoURL || '',
     };
     await finalizeGoogleAccountSignIn(user, accessToken, Date.now() + 3300 * 1000, true);
+    return true;
   } catch (e) {
     console.warn('Sync Drive from Firebase skipped:', e);
+    return false;
   }
 };
 
@@ -9304,7 +9480,7 @@ function scheduleRosterCloudSync(delayMs = 500) {
 
 async function syncRosterToCloud(silent = true) {
   const owner = window.googleAuthState?.user?.email;
-  const write = () => writePersonalRoster(owner, silent, false);
+  const write = () => writePersonalRoster(owner, silent, 0);
   rosterWriteQueue = rosterWriteQueue
     .catch(() => {})
     .then(() =>
@@ -9313,7 +9489,7 @@ async function syncRosterToCloud(silent = true) {
   return rosterWriteQueue;
 }
 
-async function writePersonalRoster(owner, silent, isRetry = false) {
+async function writePersonalRoster(owner, silent, retryCount = 0) {
   const same = () =>
     !window.switchingWorkspace &&
     owner &&
@@ -9328,7 +9504,7 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
     if (!window.googleAuthState.rosterFileId) {
       const q = encodeURIComponent(`name='${fname}' and '${folderId}' in parents and trashed=false`);
       const sd = await (
-        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
+        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id)`)
       ).json();
       if (!same()) return false;
       if (sd.files?.length > 0) {
@@ -9375,13 +9551,13 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
         jsonBlob,
         'application/json'
       );
-      const cd = await (
-        await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
-          method: 'POST',
-          headers: { 'Content-Type': mp.contentType },
-          body: mp.body,
-        })
-      ).json();
+      const createRes = await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+        method: 'POST',
+        headers: { 'Content-Type': mp.contentType },
+        body: mp.body,
+      });
+      if (!createRes.ok) throw new Error('Google Drive HTTP ' + createRes.status);
+      const cd = await createRes.json();
       if (!same()) return false;
       if (!cd?.id) throw Error('雲端未回傳名冊檔案 ID');
       window.googleAuthState.rosterFileId = cd.id;
@@ -9396,13 +9572,17 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
     lastRosterPullAt = Date.now();
     return true;
   } catch (e) {
-    if (!isRetry && String(e?.message || '').includes('HTTP 404')) {
-      window.googleAuthState.rosterFileId = null;
+    if (retryCount < 2 && String(e?.message || '').includes('HTTP 404')) {
+      if (window.googleAuthState.rosterFileId) window.googleAuthState.rosterFileId = null;
+      else {
+        window.googleAuthState.folderId = null;
+        window.googleAuthState.folderUrl = null;
+      }
       saveGoogleAuthPersistence();
-      return await writePersonalRoster(owner, silent, true);
+      return await writePersonalRoster(owner, silent, retryCount + 1);
     }
-    if (!isRetry && /412|版本衝突/.test(String(e?.message || ''))) {
-      return await writePersonalRoster(owner, silent, true);
+    if (retryCount < 1 && /412|版本衝突/.test(String(e?.message || ''))) {
+      return await writePersonalRoster(owner, silent, retryCount + 1);
     }
     console.warn('Personal roster cloud sync error:', e);
     if (!silent && typeof showToast === 'function') {
@@ -9412,7 +9592,7 @@ async function writePersonalRoster(owner, silent, isRetry = false) {
   }
 }
 
-async function pullRosterFromCloud(silent = true, force = false) {
+async function pullRosterFromCloud(silent = true, force = false, isRetry = false) {
   if (typeof isPersonalDriveConnected !== 'function' || !isPersonalDriveConnected()) return false;
   if (window.switchingWorkspace) return false;
   const owner = window.googleAuthState?.user?.email;
@@ -9422,7 +9602,9 @@ async function pullRosterFromCloud(silent = true, force = false) {
     window.googleAuthState?.user?.email === owner &&
     getLocalWorkspaceOwnerEmail() === owner.trim().toLowerCase();
   if (!same()) return false;
-  if (!force && Date.now() - lastRosterPullAt < 8000) return false;
+  if (!force && !isRetry && Date.now() - lastRosterPullAt < 8000) return false;
+  await rosterWriteQueue.catch(() => {});
+  if (!same()) return false;
   lastRosterPullAt = Date.now();
   try {
     const folderId = await ensurePersonalDriveFolder();
@@ -9432,7 +9614,7 @@ async function pullRosterFromCloud(silent = true, force = false) {
     if (!fileId) {
       const q = encodeURIComponent(`name='${fname}' and '${folderId}' in parents and trashed=false`);
       const sd = await (
-        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)
+        await driveApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id)`)
       ).json();
       if (!same()) return false;
       if (sd.files?.length > 0) {
@@ -9454,7 +9636,15 @@ async function pullRosterFromCloud(silent = true, force = false) {
     if (!remote || remote.meeting || remote.docNo || (remote.rosterOwner && remote.rosterOwner !== getLocalWorkspaceOwnerEmail())) {
       return false;
     }
+    const remoteIds = new Set((Array.isArray(remote.workerRoster) ? remote.workerRoster : []).map((w) => w?.workerId || rosterKey(w)));
+    const remoteRemovedKeys = new Set(Object.keys(remote.rosterRemoved || {}));
     mergeRoster(remote, true);
+    const localHasNewer =
+      (window.workerRoster || []).some((w) => !remoteIds.has(w?.workerId || rosterKey(w))) ||
+      (typeof rosterRemoved !== 'undefined' && rosterRemoved instanceof Map && [...rosterRemoved.keys()].some((k) => !remoteRemovedKeys.has(k)));
+    if (localHasNewer) {
+      scheduleRosterCloudSync(300);
+    }
     if (typeof updateRosterContractorSuggestions === 'function') updateRosterContractorSuggestions();
     if (typeof renderRosterChips === 'function') renderRosterChips();
     if (typeof renderFullscreenRosterStrip === 'function') renderFullscreenRosterStrip();
@@ -9463,9 +9653,10 @@ async function pullRosterFromCloud(silent = true, force = false) {
     }
     return true;
   } catch (e) {
-    if (String(e?.message || '').includes('HTTP 404')) {
+    if (!isRetry && String(e?.message || '').includes('HTTP 404')) {
       window.googleAuthState.rosterFileId = null;
       saveGoogleAuthPersistence();
+      return await pullRosterFromCloud(silent, true, true);
     }
     console.warn('Pull personal roster failed:', e);
     if (!silent && typeof showToast === 'function') {
@@ -9921,12 +10112,21 @@ function updateStorageArchiveBadges() {
   }
 }
 
+function applyMeetingFieldsLockState(locked) {
+  const fs = byId('meetingFields');
+  if (!fs) return;
+  fs.dataset.locked = locked ? '1' : '0';
+  fs.querySelectorAll('input, textarea, select, button').forEach((el) => {
+    el.disabled = el.dataset.lockExempt === '1' ? false : !!locked;
+  });
+}
+
 function renderProgress() {
   const m = window.currentMeeting;
   const a = meetingAudit(m);
   const locked = !!m.signatures.length;
   byId('meetingHeadline').textContent = m.projectName || '今日作業危害告知';
-  byId('meetingFields').disabled = locked;
+  applyMeetingFieldsLockState(locked);
   byId('recordLock').hidden = !locked;
   byId('meetingSteps').innerHTML = a.items
     .slice(0, 4)
@@ -9995,11 +10195,17 @@ function renderPreChecksList() {
           )
           .join('')}</select></label>`
   ).join('');
+  applyMeetingFieldsLockState(!!m.signatures?.length);
 }
 
 function changeCheck(index, select) {
   const m = window.currentMeeting,
     item = DEFAULT_PRE_CHECKS[index];
+  if (typeof canUpdateMeetingFields === 'function' && !canUpdateMeetingFields(m)) {
+    select.value = checkValue(m, item);
+    select.dataset.state = select.value;
+    return;
+  }
   m.isDefaultUnmodified = false;
   m.preChecks = m.preChecks.filter((c) => c !== item);
   m.notApplicable = (m.notApplicable || []).filter((c) => c !== item);
@@ -10128,7 +10334,7 @@ function renderLiveWeatherMeta() {
 }
 
 function clearLiveWeatherMeta() {
-  if (!window.currentMeeting) return;
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   delete window.currentMeeting.weatherTemp;
   delete window.currentMeeting.weatherWind;
   renderLiveWeatherMeta();
@@ -10431,7 +10637,7 @@ function renderHazardPresetsGrid() {
     tabsEl.innerHTML = tabs
       .map((t) => {
         const active = activePresetTradeTab === t.id;
-        return `<button type="button" onclick="setPresetTradeTab('${t.id}')" class="shrink-0 px-3 py-2 text-xs font-bold border-b-2 transition whitespace-nowrap ${
+        return `<button type="button" data-lock-exempt="1" onclick="setPresetTradeTab('${t.id}')" class="shrink-0 px-3 py-2 text-xs font-bold border-b-2 transition whitespace-nowrap ${
           active ? 'border-teal-700 text-teal-800' : 'border-transparent text-slate-500 hover:text-slate-800'
         }">${escapeHtml(t.label)}</button>`;
       })
@@ -10463,12 +10669,12 @@ function renderHazardPresetsGrid() {
       return `
         <button type="button" aria-pressed="${isSelected}" onclick="toggleHazardPreset('${p.id}')" class="relative rounded-xl p-2.5 sm:p-3 border transition flex flex-col items-center justify-center text-center gap-1.5 min-h-[5.5rem] ${
           isSelected
-            ? 'bg-teal-50/80 border-2 border-teal-700 text-teal-900 shadow-sm'
+            ? 'bg-teal-900 border-2 border-teal-800 text-white shadow-sm'
             : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50/80'
         }">
-          ${isSelected ? '<span class="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-teal-700 text-white text-[0.6rem] font-black inline-flex items-center justify-center">✓</span>' : ''}
-          <div class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-            isSelected ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-600'
+          ${isSelected ? '<span class="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-amber-400 text-slate-950 text-[0.6rem] font-black inline-flex items-center justify-center">✓</span>' : ''}
+          <div class="preset-icon-box w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+            isSelected ? 'bg-amber-400 text-slate-950' : 'bg-slate-100 text-slate-600'
           }">
             <i class="fa-solid ${p.icon} text-sm"></i>
           </div>
@@ -10477,6 +10683,9 @@ function renderHazardPresetsGrid() {
       `;
     })
     .join('');
+  if (typeof applyMeetingFieldsLockState === 'function') {
+    applyMeetingFieldsLockState(!!window.currentMeeting?.signatures?.length);
+  }
 }
 
 
@@ -10488,6 +10697,7 @@ function templateSummary(m) {
 
 function toggleHazardPreset(presetId) {
   const m = window.currentMeeting;
+  if (!m || !canUpdateMeetingFields(m)) return;
   m.isDefaultUnmodified = false;
   if (!Array.isArray(m.selectedPresets)) m.selectedPresets = [];
   const preset = HAZARD_PRESETS.find((p) => p.id === presetId);
@@ -10533,6 +10743,7 @@ function toggleHazardPreset(presetId) {
 
 function clearAllHazardPresets() {
   const m = window.currentMeeting;
+  if (!m || !canUpdateMeetingFields(m)) return;
   const auto = m.workSummary === templateSummary(m) && !m.customSummary;
   const selected = HAZARD_PRESETS.filter((p) => m.selectedPresets.includes(p.id));
   for (const field of ['hazards', 'measures', 'ppe']) {
@@ -10579,9 +10790,13 @@ function renderHazardsAndMeasures() {
         `
           )
           .join('');
+  if (typeof applyMeetingFieldsLockState === 'function') {
+    applyMeetingFieldsLockState(!!m?.signatures?.length);
+  }
 }
 
 function addCustomHazard() {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   const inp = document.getElementById('customHazardInput');
   const val = inp.value.trim();
   if (!val) return;
@@ -10593,6 +10808,7 @@ function addCustomHazard() {
 }
 
 function removeHazardItem(idx) {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   window.currentMeeting.isDefaultUnmodified = false;
   window.currentMeeting.hazards.splice(idx, 1);
   renderHazardsAndMeasures();
@@ -10600,6 +10816,7 @@ function removeHazardItem(idx) {
 }
 
 function addCustomMeasure() {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   const inp = document.getElementById('customMeasureInput');
   const val = inp.value.trim();
   if (!val) return;
@@ -10611,6 +10828,7 @@ function addCustomMeasure() {
 }
 
 function removeMeasureItem(idx) {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   window.currentMeeting.isDefaultUnmodified = false;
   window.currentMeeting.measures.splice(idx, 1);
   renderHazardsAndMeasures();
@@ -10630,9 +10848,13 @@ function renderPpeList() {
     `
     )
     .join('');
+  if (typeof applyMeetingFieldsLockState === 'function') {
+    applyMeetingFieldsLockState(!!window.currentMeeting?.signatures?.length);
+  }
 }
 
 function addCustomPpe() {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   const inp = document.getElementById('customPpeInput');
   const val = inp.value.trim();
   if (!val) return;
@@ -10644,6 +10866,7 @@ function addCustomPpe() {
 }
 
 function removePpeItem(idx) {
+  if (!window.currentMeeting || !canUpdateMeetingFields(window.currentMeeting)) return;
   window.currentMeeting.isDefaultUnmodified = false;
   window.currentMeeting.ppe.splice(idx, 1);
   renderPpeList();
@@ -10698,6 +10921,7 @@ function setFullscreenInkColor(color) {
 }
 
 function cropSignatureCanvasToDataUrl(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return null;
   const w = canvas.width,
     h = canvas.height;
   const imgData = canvas.getContext('2d').getImageData(0, 0, w, h).data;
@@ -11031,6 +11255,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     if (canvas===guestSigCanvas || canvas===guestFsCanvas) hideOfflineCode();
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
     const rect = canvas.getBoundingClientRect();
+    pad.rect = rect;
     resizeCanvasPreserveInk(canvas, ctx, rect);
     try {
       canvas.setPointerCapture(e.pointerId);
@@ -11038,20 +11263,43 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     pad.pointer = e.pointerId;
     pad.pointerType = e.pointerType || 'mouse';
     pad.pointerStartAt = Date.now();
+    const startPt = position(e);
     pad.strokes.push({
       color: color(),
       width: fullscreen ? 4.2 : 3.2,
-      points: [position(e)],
+      points: [startPt],
+      basePoints: [[startPt[0], startPt[1]]],
+      baseW: pad.width || rect.width,
+      baseH: pad.height || rect.height,
     });
   });
+  const toBasePoint = (pt, s) => {
+    if (pad.width && pad.height && s.baseW && s.baseH && (pad.width !== s.baseW || pad.height !== s.baseH)) {
+      const scale = Math.min(pad.width / s.baseW, pad.height / s.baseH) || 1;
+      const dx = (pad.width - s.baseW * scale) / 2;
+      const dy = (pad.height - s.baseH * scale) / 2;
+      return [(pt[0] - dx) / scale, (pt[1] - dy) / scale];
+    }
+    return [pt[0], pt[1]];
+  };
   const move = (e) => {
     if (pad.pointer !== e.pointerId) return;
     if (e.cancelable) e.preventDefault();
     const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
     if (events && events.length) {
-      for (const ev of events) appendPoint(position(ev));
+      for (const ev of events) {
+        const pt = position(ev);
+        const before = pad.strokes.at(-1)?.points.length || 0;
+        appendPoint(pt);
+        const s = pad.strokes.at(-1);
+        if (s && s.points.length > before) s.basePoints.push(toBasePoint(pt, s));
+      }
     } else {
-      appendPoint(position(e));
+      const pt = position(e);
+      const before = pad.strokes.at(-1)?.points.length || 0;
+      appendPoint(pt);
+      const s = pad.strokes.at(-1);
+      if (s && s.points.length > before) s.basePoints.push(toBasePoint(pt, s));
     }
   };
   const stop = (e) => {
@@ -11060,9 +11308,13 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     const stroke = pad.strokes.at(-1);
     if (stroke) {
       if (stroke.points.length === 1) {
-        paintDot(ctx, stroke, stroke.points[0]);
-        pad.hint.hidden = true;
-        markInk(true);
+        if (e.type === 'pointercancel') {
+          pad.strokes.pop();
+        } else {
+          paintDot(ctx, stroke, stroke.points[0]);
+          pad.hint.hidden = true;
+          markInk(true);
+        }
       } else {
         paintStrokeTail(ctx, stroke);
       }
@@ -11090,12 +11342,15 @@ function resizeCanvasPreserveInk(canvas, ctx, preRect) {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (pad.strokes.length && pad.width && pad.height) {
-    const scale = Math.min(width / pad.width, height / pad.height);
-    const dx = (width - pad.width * scale) / 2,
-      dy = (height - pad.height * scale) / 2;
+  if (pad.strokes.length) {
     for (const stroke of pad.strokes) {
-      stroke.points = stroke.points.map(([x, y]) => [x * scale + dx, y * scale + dy]);
+      const bw = stroke.baseW || pad.width || width;
+      const bh = stroke.baseH || pad.height || height;
+      const src = stroke.basePoints || stroke.points;
+      const scale = Math.min(width / bw, height / bh);
+      const dx = (width - bw * scale) / 2,
+        dy = (height - bh * scale) / 2;
+      stroke.points = src.map(([x, y]) => [x * scale + dx, y * scale + dy]);
       paintStroke(ctx, stroke);
     }
   }
@@ -11381,7 +11636,7 @@ function computeMeetingIntegrityCode(m) {
     ws: m?.workSummary || '',
     wt: m?.weather || '',
     nt: m?.notes || '',
-    sg: (m?.signatures || []).filter(Boolean).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', (s?.signatureDataUrl || '').length]),
+    sg: (m?.signatures || []).filter(Boolean).map((s) => [s?.name || '', s?.contractor || '', s?.time || '', String(s?.signatureDataUrl || '')]),
   });
   const hex = sha256HexSync(payload).slice(0, 12).toUpperCase();
   return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
@@ -11533,7 +11788,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:5px 8px; background:#ffffff;">
             ${isoCompanyLine}
             <div style="font-size:${isContPage ? '15px' : '17px'}; font-weight:900; color:#0f172a; letter-spacing:1px; line-height:1.25;">工安危害告知與工具箱會議簽到紀錄表${mode === 'ppe-and-sign' ? '（防護具與簽名）' : mode === 'cont-with-sign' ? '（續頁）' : ''}</div>
-            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(isContPage ? `${m.projectName || ''} ｜ ${m.date} ${m.time}` : bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(isContPage ? `${m.projectName || ''} ｜ ${[m.date, m.time].filter(Boolean).join(' ')}` : bp.subtitle || DEFAULT_BRAND_PROFILE.subtitle)}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -11675,7 +11930,7 @@ function buildA4ContinuationPageHtml(sliceSigs, startIdx, pageNum, totalPages, t
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 6px; background:#ffffff;">${isoLogoCell}</td>
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 8px; background:#ffffff;">
             <div style="font-size:15px; font-weight:900; color:#0f172a; letter-spacing:0.8px;">工安危害告知與工具箱會議簽到紀錄表（續頁）</div>
-            <div style="font-size:9.5px; font-weight:600; color:#475569; margin-top:2px;">工程名稱：${escapeHtml(m.projectName || '（未填寫工程名稱）')} ｜ ${escapeHtml(m.date)}</div>
+            <div style="font-size:9.5px; font-weight:600; color:#475569; margin-top:2px;">工程名稱：${escapeHtml(m.projectName || '（未填寫工程名稱）')} ｜ ${escapeHtml(m.date || '')}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -11761,7 +12016,7 @@ function buildA4HazardContinuationPageHtml(
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 6px; background:#ffffff;">${isoLogoCell}</td>
           <td rowspan="3" style="text-align:center; vertical-align:middle; padding:4px 8px; background:#ffffff;">
             <div style="font-size:15px; font-weight:900; color:#0f172a; letter-spacing:0.8px;">工安危害告知與工具箱會議紀錄表（危害與對策續頁）</div>
-            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(m.projectName || '')} ｜ ${escapeHtml(m.date)} ${escapeHtml(m.time)}</div>
+            <div style="font-size:9px; font-weight:600; color:#475569; margin-top:2px;">${escapeHtml(m.projectName || '')} ｜ ${escapeHtml([m.date, m.time].filter(Boolean).join(' '))}</div>
           </td>
           <td style="font-size:9px; padding:3px 6px; background:#f8fafc;"><strong>表單編號：</strong><span style="font-family:monospace;">ISO-45001-TBM</span></td>
         </tr>
@@ -11972,6 +12227,7 @@ window.addEventListener('beforeprint', mountPrintPages);
 window.addEventListener('afterprint', () => byId('printPages')?.remove());
 
 async function forEachReportPage(consume, meeting = window.currentMeeting) {
+  meeting = meeting || window.currentMeeting;
   const snapshot = structuredClone(meeting);
   const brand = structuredClone(window.brandProfile || DEFAULT_BRAND_PROFILE);
   await document.fonts?.ready;
@@ -12015,6 +12271,8 @@ function buildExportFilename(ext, m = window.currentMeeting) {
 }
 
 async function generateSinglePagePdfBlob(meeting = window.currentMeeting) {
+  meeting = meeting || window.currentMeeting;
+  if (!window.jspdf?.jsPDF) throw new Error('PDF 元件尚未就緒，請稍後再試');
   const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   await forEachReportPage((canvas, i) => {
     if (i) pdf.addPage();
@@ -12055,7 +12313,8 @@ async function downloadBlankPaperSheetPdf() {
   const input = window.prompt('請輸入空白紙本簽到表需簽署的人員數（2～100 人，預設 16 人）：', '16');
   if (input === null) return;
   const parsed = parseInt(String(input).trim(), 10);
-  const count = Number.isFinite(parsed) ? Math.min(100, Math.max(2, parsed)) : 16;
+  const rawCount = Number.isFinite(parsed) ? Math.min(100, Math.max(2, parsed)) : 16;
+  const count = Math.min(100, Math.ceil(rawCount / 2) * 2);
   showToast(`正在產生 ${count} 人空白紙本簽到表…`, 'info');
   try {
     const project = (orig.projectName || '工具箱會議').replace(/[\/:*?"<>|]/g, '').slice(0, 22);
@@ -12170,13 +12429,23 @@ function blobToBase64(blob) {
     r.readAsDataURL(blob);
   });
 }
+let cachedSharePdf = { rev: '', blob: null };
+async function getOrBuildPdfBlob(snapshot = null) {
+  const m = snapshot || window.currentMeeting;
+  const rev = typeof computePdfArchiveRevision === 'function' ? computePdfArchiveRevision(m) : '';
+  if (rev && cachedSharePdf.rev === rev && cachedSharePdf.blob) return cachedSharePdf.blob;
+  const blob = await generateSinglePagePdfBlob(m);
+  if (rev) cachedSharePdf = { rev, blob };
+  return blob;
+}
+
 async function sharePdfWithSystemSheet() {
   const btn = document.getElementById('btnSharePdfNative');
   if (btn) btn.disabled = true;
   showToast('⏳ 正在準備 A4 PDF 分享檔...', 'info');
   try {
     const filename = buildExportFilename('pdf');
-    const pdfBlob = await generateSinglePagePdfBlob();
+    const pdfBlob = await getOrBuildPdfBlob();
     showToast(await shareOrDownloadPdf(pdfBlob, filename), 'info');
   } catch (e) {
     if (e?.name !== 'AbortError') showToast('分享失敗：' + (e.message || e), 'error');
@@ -12190,8 +12459,14 @@ async function shareOrDownloadPdf(blob, filename) {
   if (typeof File === 'function' && navigator.canShare && typeof navigator.share === 'function') {
     const files = [new File([blob], filename, {type:'application/pdf'})];
     if (navigator.canShare({files})) {
-      await navigator.share({title:filename.replace(/\.pdf$/i,''), files});
-      return '已開啟系統分享選單';
+      try {
+        await navigator.share({title:filename.replace(/\.pdf$/i,''), files});
+        return '已開啟系統分享選單';
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+        triggerBlobDownload(blob, filename);
+        return '系統分享遭瀏覽器限制（可再點一次直接分享），已自動改為下載 A4 PDF。';
+      }
     }
   }
   triggerBlobDownload(blob,filename);
@@ -12250,7 +12525,7 @@ async function exportArchiveView(kind) {
       return;
     }
     const filename = buildExportFilename('pdf',view.snapshot);
-    const blob = await generateSinglePagePdfBlob(view.snapshot);
+    const blob = await getOrBuildPdfBlob(view.snapshot);
     if (!active()) return;
     if (kind === 'share') {
       const result = await shareOrDownloadPdf(blob,filename);
@@ -12310,46 +12585,7 @@ function openGuestQrModal() {
   byId('guestQrModal').classList.add('flex');
   publishBrief();
 }
-async function publishBrief() {
-  const m = window.currentMeeting;
-  const attempt = ++relayAttempt;
-  allowGuestLinks(false);
-  clearInterval(hostRemotePollTimer);
-  byId('qrProjectTitle').textContent = m.projectName;
-  byId('qrDocNoTag').textContent = m.docNo;
-  renderQrModalSignedChips();
-  const box = byId('guestQrCodeBox');
-  box.textContent = '正在準備簽名連結…';
-  setConnection('qrRelayStatus', '正在確認雲端收件…', 'waiting');
-  const unavailable = (message) => {
-    box.textContent = message;
-    setConnection('qrRelayStatus', '尚未連線，請用本機簽名', 'error');
-  };
-  if (!/^https?:$/.test(location.protocol)) return unavailable('請從正式網站開啟，才能使用跨裝置掃碼。');
-  if (!m.relayRevision || m.relayBasis !== briefingKey(m)) {
-    m.relayRevision = generateMeetingKey();
-    m.relayBasis = briefingKey(m);
-  }
-  m.shareRoster = byId('allowGuestRosterPickToggle').checked;
-  persistAllStateImmediately(true);
-  const rosterSwitch = byId('allowGuestRosterPickToggle');
-  rosterSwitch.disabled = true;
-  const ok = await pushMeetingBriefToRemote(relayEndpoint());
-  rosterSwitch.disabled = false;
-  if (attempt !== relayAttempt || m !== window.currentMeeting) return;
-  if (!ok) return unavailable('發佈失敗。請檢查網路與資料庫權限，按同步重試。');
-  const result = await pullGuestSigsFromRemote(true);
-  if (attempt !== relayAttempt || m !== window.currentMeeting) return;
-  if (result === null) return unavailable('無法讀取工班簽名，請按同步重試。');
-  try {
-    renderGuestQrCodeNow();
-    allowGuestLinks(true);
-    setConnection('qrRelayStatus', '會議已發佈，正在收件', 'ok');
-    hostRemotePollTimer = setInterval(() => pullGuestSigsFromRemote(true), 5000);
-  } catch {
-    unavailable('無法產生 QR Code，請改用現場連簽。');
-  }
-}
+
 function getAvailableRosterContractors() {
   const m = window.currentMeeting || {};
   const list = (window.workerRoster || [])
@@ -12416,42 +12652,6 @@ publishBrief();
 function getAllowGuestRosterPick() {
 return byId('allowGuestRosterPickToggle').checked;
 }
-async function pullGuestSigsFromRemote(silent = false) {
-const m = window.currentMeeting;
-const revision = m?.relayRevision;
-const docNo = m?.docNo;
-const url = relayEndpoint();
-if (!docNo || !url || (m.relayBasis && m.relayBasis !== briefingKey(m))) {
-if (!silent) showToast('本單尚未發佈，請開啟工班掃碼。', 'info');
-return null;
-}
-try {
-const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
-cache: 'no-store',
-signal: AbortSignal.timeout(9000),
-});
-if (!res.ok) throw Error();
-const data = await res.json();
-if (window.currentMeeting !== m || m.docNo !== docNo || revision !== m.relayRevision) return null;
-let count = 0;
-for (const sig of Object.values(data || {})) {
-if (acceptIncomingGuestSignature(sig, true) === 'added') count++;
-}
-if (count) {
-renderRosterChips();
-renderSignedWorkersList();
-renderQrModalSignedChips();
-persistAllStateImmediately(true);
-}
-if (relayReady) setConnection('qrRelayStatus', '收件正常 · ' + getLocalTimeString(), 'ok');
-if (count || !silent) showToast(`新增 ${count} 筆工班簽名，共 ${m.signatures.length} 筆。`, 'success');
-return count;
-} catch {
-if (relayReady) setConnection('qrRelayStatus', '收件中斷，正在重試', 'error');
-if (!silent) showToast('無法接收簽名，請檢查網路。', 'error');
-return null;
-}
-}
 function acceptIncomingGuestSignature(sig, silent = false) {
 const m = window.currentMeeting;
 if (
@@ -12511,47 +12711,6 @@ brief.docNo === docNo &&
 (!brief.ppe || (Array.isArray(brief.ppe) && brief.ppe.every((i) => typeof i === 'string')))
 );
 }
-async function startGuestPage() {
-for (const id of ['hostMainHeader', 'mainWorkspace', 'hostMobileBottomNav']) byId(id).style.display = 'none';
-byId('guestSigningPage').classList.remove('hidden');
-byId('guestSigningPage').classList.add('flex');
-const p = new URLSearchParams(location.search);
-const docNo = p.get('d') || p.get('docNo') || '';
-const revision = p.get('r') || '';
-const api = relayEndpoint();
-for (const id of ['guestInputName', 'guestInputContractor', 'guestInputRole', 'guestFsSignerName']) {
-byId(id).addEventListener('input', hideOfflineCode);
-}
-byId('guestHeaderDocNo').textContent = '單號 ' + docNo;
-byId('guestContent').hidden = true;
-document.querySelector('a[href="#guestSignFormCard"]').hidden = true;
-setConnection('guestConn', '正在讀取本次危害告知…', 'waiting');
-try {
-if (!/^[A-Za-z0-9_-]{4,80}$/.test(docNo) || (p.has('api') && normalizeRemoteRelayUrl(p.get('api')) !== api))
-throw Error();
-const brief = await fetchMeetingBriefFromRemote(api, docNo);
-if (!validBrief(brief, docNo, revision)) throw Error();
-guestPageParams = { docNo, api, revision, contractor: brief.contractor, content: briefingKey(brief) };
-applyGuestMeetingBrief(brief);
-setGuestDeclLang('zh');
-byId('guestContent').hidden = false;
-document.querySelector('a[href="#guestSignFormCard"]').hidden = false;
-setConnection('guestConn', '已讀取本次會議，請逐項確認後親筆簽名。', 'ok');
-initGuestCanvas();
-initGuestFullscreenCanvas();
-const refresh = () => {
-if (!byId('guestFullscreenModal').classList.contains('hidden')) syncFullscreenModalViewport();
-else resizeCanvasPreserveInk(guestSigCanvas, guestSigCtx);
-};
-window.visualViewport?.addEventListener('resize', refresh);
-window.visualViewport?.addEventListener('scroll', refresh);
-window.addEventListener('resize', refresh);
-} catch {
-byId('guestContent').hidden = true;
-setConnection('guestConn', '無法核對本次會議，暫停簽名。請重試或向主持人取得最新連結。', 'error');
-byId('guestRetry').hidden = false;
-}
-}
 let guestSigCanvas = null,
 guestSigCtx = null,
 guestHasInk = false;
@@ -12578,59 +12737,6 @@ return 'invalid';
 }
 function sanitizeRemoteDocKey(docNo) {
 return String(docNo || 'TBM_DEFAULT').replace(/[^A-Za-z0-9_-]/g, '_');
-}
-async function pushMeetingBriefToRemote(relayUrl) {
-const url = normalizeRemoteRelayUrl(relayUrl || getConfiguredRemoteRelayUrl());
-if (detectRemoteRelayType(url) !== 'firebase') return false;
-const brief = getCurrentMeetingBriefObject();
-try {
-const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`, {
-method: 'PUT',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ ...brief, updatedAt: Date.now() }),
-signal: AbortSignal.timeout(9000),
-});
-return res.ok;
-} catch (e) {
-return false;
-}
-}
-async function fetchMeetingBriefFromRemote(relayUrl, docNo) {
-const url = normalizeRemoteRelayUrl(relayUrl);
-if (detectRemoteRelayType(url) !== 'firebase' || !docNo) return null;
-try {
-const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
-cache: 'no-store',
-signal: AbortSignal.timeout(9000),
-});
-if (!res.ok) return null;
-const data = await res.json();
-return data && typeof data === 'object' && data.docNo ? data : null;
-} catch (e) {
-return null;
-}
-}
-async function uploadGuestSigToRemote(relayUrl, sigRecord) {
-const url = normalizeRemoteRelayUrl(relayUrl);
-if (detectRemoteRelayType(url) !== 'firebase') return { ok: false, reason: '未設定有效後台' };
-const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-const timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-try {
-const res = await fetch(
-`${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.docNo))}/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.id))}.json`,
-{
-method: 'PUT',
-headers: { 'Content-Type': 'application/json' },
-body: JSON.stringify({ ...sigRecord, uploadedAt: Date.now() }),
-signal: ctrl ? ctrl.signal : undefined,
-}
-);
-return res.ok ? { ok: true } : { ok: false, reason: `HTTP ${res.status}` };
-} catch (e) {
-return { ok: false, reason: e && e.name === 'AbortError' ? '連線逾時' : e.message || '連線失敗' };
-} finally {
-if (timer) clearTimeout(timer);
-}
 }
 async function deleteGuestSigFromRemote(docNo, sigId) {
 const url = getConfiguredRemoteRelayUrl();
@@ -12695,17 +12801,6 @@ notes: m.notes || '',
 roster,
 signedNames, signedWorkerKeys,
 };
-}
-function buildGuestSigningUrl() {
-const m = window.currentMeeting;
-const url = new URL(window.location.href);
-url.search = '';
-url.hash = '';
-const params = new URLSearchParams();
-params.set('g', '1');
-params.set('d', m.docNo || '');
-params.set('r', m.relayRevision || '');
-return `${url.toString()}?${params.toString()}`;
 }
 function renderGuestQrCodeNow() {
 const m = window.currentMeeting;
@@ -13189,12 +13284,23 @@ document.getElementById('guestSignFormCard').classList.remove('hidden');
 requestAnimationFrame(() => resizeCanvasPreserveInk(guestSigCanvas, guestSigCtx));
 }
 let retryGuestRecord=null;
+let retryGuestPreviewDataUrl=null;
 function guestSubmission(fields) {
-if (retryGuestRecord && Object.keys(fields).every(k=>retryGuestRecord[k]===fields[k])) return retryGuestRecord;
+if (
+retryGuestRecord &&
+Object.keys(fields).every((k) =>
+k === 'signatureDataUrl'
+? retryGuestRecord[k] === fields[k] || (retryGuestPreviewDataUrl && retryGuestPreviewDataUrl === fields[k])
+: retryGuestRecord[k] === fields[k]
+)
+) {
+return retryGuestRecord;
+}
 return {...fields,id:'gsig_'+Date.now()+'_'+generateMeetingKey(),time:getLocalTimeString()};
 }
 function hideOfflineCode() {
 retryGuestRecord=null;
+retryGuestPreviewDataUrl=null;
 byId('guestOfflineCodeBox').classList.add('hidden');
 byId('guestOfflineCodeText').value = '';
 }
@@ -13307,7 +13413,8 @@ m.relayKey=generateRelayKey();
 m.relayPublished=false;
 m.relayCleaned=false;
 }
-m.relayExpiresAt = Date.now() + RELAY_TTL_MS;
+m.relayIssuedAt = Date.now();
+m.relayExpiresAt = m.relayIssuedAt + RELAY_TTL_MS;
 m.shareRoster = byId('allowGuestRosterPickToggle').checked;
 if (!(await persistAllStateImmediately(true))) return unavailable('無法保存本機收件資料，請確認裝置儲存空間後重試。');
 if (attempt !== relayAttempt || m !== window.currentMeeting) return;
@@ -13332,6 +13439,17 @@ hostRemotePollTimer = setInterval(() => pullGuestSigsFromRemote(true), 5000);
 } catch {
 unavailable('無法產生 QR Code，請改用現場連簽。');
 }
+}
+function createFetchTimeoutSignal(ms) {
+if (typeof AbortController === 'function' && typeof setTimeout === 'function') {
+const ctrl = new AbortController();
+const id = setTimeout(() => ctrl.abort(), ms);
+return { signal: ctrl.signal, clear: () => clearTimeout(id) };
+}
+return {
+signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined,
+clear: () => {},
+};
 }
 async function pushMeetingBriefToRemote(relayUrl) {
 const url = normalizeRemoteRelayUrl(relayUrl || getConfiguredRemoteRelayUrl());
@@ -13361,33 +13479,43 @@ host: '[ENCRYPTED]',
 hazards: ['[ENCRYPTED]'],
 measures: ['[ENCRYPTED]'],
 };
+let t1 = null;
+let t2 = null;
 try {
 const path=`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`;
-const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:AbortSignal.timeout(9000)});
+t1 = createFetchTimeoutSignal(9000);
+const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t1.signal});
 const tag=read.headers?.get('ETag');
 if (!read.ok || !tag) return false;
 const existing=await read.json();
+t1.clear();
+t1 = null;
 if (window.currentMeeting!==m || m.relayRevision!==brief.revision || !m.relayKey) return false;
 if (existing && !existing.closed && existing.revision!==brief.revision) return false;
 if (existing?.closed && m.relayPublished) return false;
+t2 = createFetchTimeoutSignal(9000);
 const res = await fetch(path, {
 method: 'PUT',
 headers: { 'Content-Type': 'application/json','If-Match':tag },
 body: JSON.stringify(bodyObj),
-signal: AbortSignal.timeout(9000),
+signal: t2.signal,
 });
 return res.ok;
 } catch (e) {
 return false;
+} finally {
+if (t1) t1.clear();
+if (t2) t2.clear();
 }
 }
 async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
 const url = normalizeRemoteRelayUrl(relayUrl);
 if (detectRemoteRelayType(url) !== 'firebase' || !docNo) return null;
+const t = createFetchTimeoutSignal(9000);
 try {
 const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
 cache: 'no-store',
-signal: AbortSignal.timeout(9000),
+signal: t.signal,
 });
 if (!res.ok) return null;
 const data = await res.json();
@@ -13403,6 +13531,8 @@ if (plain.expiresAt && Date.now() > Number(plain.expiresAt)) return { __expired:
 return plain;
 } catch (e) {
 return null;
+} finally {
+t.clear();
 }
 }
 async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
@@ -13483,11 +13613,18 @@ if (!docNo || !url || (m.relayBasis && m.relayBasis !== briefingKey(m))) {
 if (!silent) showToast('本單尚未發佈，請開啟工班掃碼。', 'info');
 return null;
 }
+const tCtrl = typeof AbortController === 'function' && typeof setTimeout === 'function' ? new AbortController() : null;
+const tTimer = tCtrl ? setTimeout(() => tCtrl.abort(), 9000) : null;
+const tSig = tCtrl
+? tCtrl.signal
+: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+? AbortSignal.timeout(9000)
+: undefined;
 try {
 const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
 cache: 'no-store',
 ...(snapshot ? {headers:{'X-Firebase-ETag':'true'}} : {}),
-signal: AbortSignal.timeout(9000),
+signal: tSig,
 });
 if (!res.ok) throw Error();
 if (snapshot) {
@@ -13495,10 +13632,14 @@ snapshot.tag=res.headers?.get('ETag');
 if (!snapshot.tag) throw Error('缺少簽名版本');
 }
 const data = await res.json();
+if (tTimer) clearTimeout(tTimer);
 if (window.currentMeeting !== m || m.docNo !== docNo || revision !== m.relayRevision) return null;
 let count = 0;
 let failedDecrypt = 0;
 for (const rawSig of Object.values(data || {})) {
+if (rawSig && rawSig.docNo === docNo && rawSig.revision && revision && rawSig.revision !== revision) {
+continue;
+}
 if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct || !key) {
 failedDecrypt++;
 continue;
@@ -13541,6 +13682,8 @@ return count;
 if (relayReady) setConnection('qrRelayStatus', '收件中斷，正在重試', 'error');
 if (!silent) showToast('無法接收簽名，請檢查網路。', 'error');
 return null;
+} finally {
+if (tTimer) clearTimeout(tTimer);
 }
 }
 async function startGuestPage() {
@@ -13715,6 +13858,10 @@ async function showOfflineCode(signature, canvas) {
 if (canvas === guestFsCanvas) confirmGuestFullscreenToPreview();
 hideOfflineCode();
 retryGuestRecord=signature;
+retryGuestPreviewDataUrl =
+typeof guestFsCanvas !== 'undefined' && canvas === guestFsCanvas && typeof cropSignatureCanvasToDataUrl === 'function'
+? cropSignatureCanvasToDataUrl(guestSigCanvas)
+: signature.signatureDataUrl;
 let enc;
 try {
 if (guestPageParams?.key && isWebCryptoAvailable()) enc=await e2eeEncryptJson(signature,guestPageParams.key);
@@ -13747,6 +13894,9 @@ if (parts.length !== 2 || !key) return showToast('此加密回傳碼與本場次
 sig = await e2eeDecryptJson(parts[0], parts[1], key);
 if (!sig) return showToast('加密回傳碼解密失敗，請確認是否為本場次。', 'error');
 } else {
+if (!meeting?.relayRevision) {
+return showToast('本場次尚未發佈或已結束掃碼，無法匯入明文回傳碼。', 'error');
+}
 const cleaned = raw.startsWith('TBM_SIG:') ? raw.slice(8) : raw;
 sig = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(cleaned), (ch) => ch.charCodeAt(0))));
 }
@@ -13772,6 +13922,17 @@ if (!m?.relayKey || !m.relayRevision) return showToast('目前沒有可結束的
 const { docNo, relayKey, relayRevision } = m;
 const sameSession = () => window.currentMeeting === m && m.docNo === docNo &&
 m.relayKey === relayKey && m.relayRevision === relayRevision;
+const mkTimeout = (ms) => {
+if (typeof AbortController === 'function' && typeof setTimeout === 'function') {
+const c = new AbortController();
+const id = setTimeout(() => c.abort(), ms);
+return { signal: c.signal, clear: () => clearTimeout(id) };
+}
+return {
+signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined,
+clear: () => {},
+};
+};
 openConfirmDialog(
 '結束收件並作廢此連結',
 '確定要立即停用本次掃碼連結並清除雲端暫存內容嗎？（系統會先確認最後一批簽名已接收，再作廢連結並清除雲端簽名暫存）',
@@ -13784,15 +13945,21 @@ allowGuestLinks(false);
 byId('guestQrCodeBox').textContent = '正在結束收件。若未成功，請再次按「結束收件」重試。';
 {
 const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
+let t1 = null;
+let t2 = null;
 try {
 const briefUrl=`${url}/tbm_briefs/${docKey}.json`;
-const read=await fetch(briefUrl,{headers:{'X-Firebase-ETag':'true'},cache:'no-store',signal:AbortSignal.timeout(9000)});
+t1 = mkTimeout(9000);
+const read=await fetch(briefUrl,{headers:{'X-Firebase-ETag':'true'},cache:'no-store',signal:t1.signal});
 const tag=read.headers?.get('ETag');
 if (!read.ok || !tag) throw Error('無法核對告知版本');
 const brief=await read.json();
+t1.clear();
+t1 = null;
 if (!sameSession()) return;
 if (brief && brief.revision!==relayRevision && !brief.closed)
 return showToast('其他裝置已發布新版，已停止作廢舊連結。','error');
+t2 = mkTimeout(9000);
 const res = await fetch(briefUrl, {
 method: 'PUT',
 headers: { 'Content-Type': 'application/json','If-Match':tag },
@@ -13802,12 +13969,15 @@ revision: 'CLOSED',
 closed: true,
 updatedAt: Date.now(),
 }),
-signal: AbortSignal.timeout(9000),
+signal: t2.signal,
 });
 if (!res.ok) throw new Error(`HTTP ${res.status}`);
 } catch (e) {
 showToast('無法連線至雲端停用連結，已保留目前金鑰，請於網路恢復後重試。', 'error');
 return;
+} finally {
+if (t1) t1.clear();
+if (t2) t2.clear();
 }
 const snapshot={};
 let pulled = null;
@@ -13822,16 +13992,20 @@ showToast('雲端連結已停用，但最後一批簽名尚未確認收齊，已
 return;
 }
 if (!sameSession()) return;
+let t3 = null;
 try {
 if (!snapshot.tag) throw Error('缺少簽名版本');
+t3 = mkTimeout(9000);
 const delRes = await fetch(`${url}/tbm_sigs/${docKey}.json`, {
 method: 'DELETE',headers:{'If-Match':snapshot.tag},
-signal: AbortSignal.timeout(9000),
+signal: t3.signal,
 });
 if (!delRes.ok) throw new Error(`HTTP ${delRes.status}`);
 } catch (e) {
 showToast('連結已停用，可能仍有新簽名或清除失敗。已保留金鑰，請再按結束收件。', 'error');
 return;
+} finally {
+if (t3) t3.clear();
 }
 }
 if (!sameSession()) return;
@@ -13859,6 +14033,12 @@ hostRemotePollTimer = null;
 if (typeof cloudAutoSyncDebounce !== 'undefined' && cloudAutoSyncDebounce) {
 clearTimeout(cloudAutoSyncDebounce);
 }
+if (typeof rosterAutoSyncDebounce !== 'undefined' && rosterAutoSyncDebounce) {
+clearTimeout(rosterAutoSyncDebounce);
+}
+try {
+if (typeof saveQueue !== 'undefined' && saveQueue) await saveQueue;
+} catch (e) {}
 let dbStatus = 'ok';
 try {
 if (window.indexedDB) {
@@ -13883,15 +14063,46 @@ showToast('清除本機資料庫失敗，請重新整理後再試一次。', 'er
 return;
 }
 try {
-if (typeof signOutGoogleAccount === 'function') signOutGoogleAccount();
+if (window.googleAuthState) window.googleAuthState.accessToken = null;
+if (window.firebase?.apps?.length && window.firebase.auth().currentUser) {
+await window.firebase.auth().signOut();
+}
+} catch (e) {}
+try {
+if (window.indexedDB) {
+await Promise.race([
+new Promise((resolve) => {
+const req = indexedDB.deleteDatabase('firebaseLocalStorageDb');
+req.onsuccess = req.onerror = req.onblocked = () => resolve();
+}),
+new Promise((resolve) => setTimeout(resolve, 800)),
+]);
+}
+} catch (e) {}
+try {
+if (typeof signOutGoogleAccount === 'function') signOutGoogleAccount(true);
 } catch (e) {}
 try {
 const toRemove = [];
 for (let i = 0; i < localStorage.length; i++) {
 const k = localStorage.key(i);
-if (k && /^(tbm_|safesite_|TBM_)/i.test(k)) toRemove.push(k);
+if (k && /^(tbm_|safesite_|TBM_|firebase:)/i.test(k)) toRemove.push(k);
 }
 toRemove.forEach((k) => localStorage.removeItem(k));
+} catch (e) {}
+try {
+const sRemove = [];
+for (let i = 0; i < sessionStorage.length; i++) {
+const k = sessionStorage.key(i);
+if (k && /^(tbm_|safesite_|TBM_|firebase:)/i.test(k)) sRemove.push(k);
+}
+sRemove.forEach((k) => sessionStorage.removeItem(k));
+} catch (e) {}
+try {
+if (typeof caches !== 'undefined' && caches.keys) {
+const keys = await caches.keys();
+await Promise.all(keys.filter((k) => k.startsWith('safesite-tbm-')).map((k) => caches.delete(k)));
+}
 } catch (e) {}
 showToast('已徹底清除本機所有個資與快取，即將重新整理…', 'success');
 setTimeout(() => window.location.reload(), 700);
@@ -14060,6 +14271,9 @@ const targetsToSync = isCur && window.currentMeeting !== m ? [m, window.currentM
 if (entries.length) {
 if (!m.relayKey || !isWebCryptoAvailable()) continue;
 for (const rawSig of entries) {
+if (rawSig && rawSig.docNo === m.docNo && rawSig.revision && revision && rawSig.revision !== revision) {
+continue;
+}
 if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct) {
 hasUnresolvedRemote = true;
 continue;
@@ -14131,6 +14345,9 @@ for (const t of [...window.savedMeetings,window.currentMeeting]) {
 if (t?.docNo!==m.docNo || t.relayRevision!==revision || t.relayKey!==key) continue;
 t.relayPublished=false;
 t.relayCleaned=true;
+t.relayRevision='';
+t.relayBasis='';
+t.relayExpiresAt=0;
 delete t.relayKey;
 }
 cleanedAny = true;
@@ -14165,7 +14382,7 @@ const ent = (window.enterpriseState = {
 sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
 user: null, projects: [],
 selectedProjectId: '', activeSubTab: 'archive', archiveFilter: 'all',
-records: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
+records: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
 });
 const PLAN_LIMITS_ENFORCED = true;
 window.FREE_PLAN_LIMITS = {
@@ -14215,7 +14432,16 @@ return window.getAccountPlan() === 'enterprise';
 window.isMeetingExpiredForFree = function (m) {
 if (!m || !window.isFreePlanActive()) return false;
 const raw = m.date || m.updatedAt || m.createdAt || '';
-const t = Date.parse(String(raw).replace(/\//g, '-'));
+let t = NaN;
+const s = String(raw).trim();
+const ymd = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
+if (ymd) {
+t = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]), 23, 59, 59, 999).getTime();
+} else if (typeof raw === 'number' && Number.isFinite(raw)) {
+t = raw;
+} else {
+t = Date.parse(s.replace(/\//g, '-'));
+}
 if (!Number.isFinite(t)) return false;
 const ageDays = (Date.now() - t) / 86400000;
 return ageDays > window.FREE_PLAN_LIMITS.maxLocalRetentionDays;
@@ -14276,10 +14502,12 @@ const isFree = window.isFreePlanActive();
 const isEnt = window.isEnterprisePlanActive();
 const btnEnt = byId('btnSubmitProjectArchive');
 const btnDrive = byId('btnUploadDrivePdf');
+const btnPcSplitDrive = byId('btnPcSplitUploadDrivePdf');
 const quickLogin = byId('exportQuickLoginBtn');
 const cloudDesc = byId('exportCloudStatusDesc');
 if (btnEnt) btnEnt.classList.toggle('hidden', !isEnt);
 if (btnDrive) btnDrive.classList.toggle('hidden', isFree);
+if (btnPcSplitDrive) btnPcSplitDrive.classList.toggle('hidden', isFree);
 if (quickLogin && isFree) quickLogin.classList.add('hidden');
 if (cloudDesc && isFree) {
 cloudDesc.textContent = '免費版僅提供本機匯出與分享（含浮水印）；升級 Pro／企業版解鎖雲端歸檔與檔案室。';
@@ -14340,28 +14568,43 @@ window.syncGoogleDriveFromFirebaseResult(res);
 ent.sdkReady = true;
 auth.onAuthStateChanged(async (u) => {
 ent.authChecking = false;
+const hadUser = !!ent.user;
 if (ent.user?.uid !== u?.uid) {
 projectRequest++;
 clearProjectDetails();
 ent.projects = [];
 ent.dailyLogDrafts = {};
+ent.inspDraft = null;
 }
 ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
 if (ent.user) {
+suppressAutoFirebaseSync = false;
 await loadUserEntitlement(ent.user.uid);
 window.renderAccountPlanBadges();
-if (typeof renderReport === 'function') renderReport();
-if (ent.pendingJoinCode) { const c = ent.pendingJoinCode; ent.pendingJoinCode = ''; await window.joinEnterpriseProjectByCode(c); }
-else await window.refreshEnterpriseProjects();
+if (typeof updateGoogleAccountUi === 'function') updateGoogleAccountUi();
+if (typeof renderA4Report === 'function') renderA4Report();
+if (typeof renderSavedRecordsList === 'function') renderSavedRecordsList();
+await window.refreshEnterpriseProjects();
+if (ent.pendingJoinCode) {
+const c = ent.pendingJoinCode;
+ent.pendingJoinCode = '';
+await window.joinEnterpriseProjectByCode(c);
+}
 } else {
 ent.plan = 'free';
 window.renderAccountPlanBadges();
+if (typeof updateGoogleAccountUi === 'function') updateGoogleAccountUi();
+if (typeof renderA4Report === 'function') renderA4Report();
+if (typeof renderSavedRecordsList === 'function') renderSavedRecordsList();
 ent.projects = []; ent.records = []; ent.handoverLogs = [];
 renderEnterpriseWorkspace();
 const tok = window.googleAuthState?.accessToken;
 const exp = window.googleAuthState?.expiresAt || 0;
-if (tok && Date.now() < exp - 15000) {
+if (!hadUser && !window.__tbmWipingLocalData && !deletingAccount && !suppressAutoFirebaseSync && tok && Date.now() < exp - 15000) {
 window.syncEnterpriseAuthFromGoogleToken(tok, window.googleAuthState?.user?.email).catch(() => {});
+} else if (ent.pendingJoinCode) {
+showToast(`偵測到專案邀請碼 ${ent.pendingJoinCode}，請先登入企業帳號以加入專案。`, 'info');
+if (typeof switchTab === 'function') switchTab(4);
 }
 }
 });
@@ -14420,10 +14663,16 @@ if (rem?.email) params.login_hint = rem.email;
 }
 if (Object.keys(params).length) p.setCustomParameters(params);
 const res = await window.firebase.auth().signInWithPopup(p);
+let driveSynced = false;
 if (res?.credential?.accessToken && typeof window.syncGoogleDriveFromFirebaseResult === 'function') {
-window.syncGoogleDriveFromFirebaseResult(res);
+driveSynced = !!(await window.syncGoogleDriveFromFirebaseResult(res));
 }
-showToast('已登入企業專案檔案室（並同步雲端硬碟）！', 'success');
+showToast(
+driveSynced
+? '已登入企業專案檔案室（並同步雲端硬碟）！'
+: '已登入企業專案檔案室！（本機雲端硬碟保留原帳號，未覆寫）',
+'success'
+);
 } catch (e) {
 if (e?.code === 'auth/popup-blocked') {
 const p2 = new window.firebase.auth.GoogleAuthProvider();
@@ -14468,9 +14717,11 @@ renderEnterpriseWorkspace();
 }
 };
 window.signOutEnterpriseAccount = async function () {
+suppressAutoFirebaseSync = true;
 if (window.firebase?.apps.length) { await window.firebase.auth().signOut(); showToast('已登出企業專案檔案室', 'info'); }
 };
 let deletingAccount = false;
+let suppressAutoFirebaseSync = false;
 async function checkAccountProjects(user) {
 const email = roleEmail(user.email), db = getDb();
 if (!db || !email || !user.uid || ent.user?.uid !== user.uid || ent.user?.email !== email)
@@ -14519,9 +14770,21 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
 () => window.setEnterpriseSubTab('handover'));
 return;
 }
+suppressAutoFirebaseSync = true;
 await user.delete();
 try {
 localStorage.removeItem('tbm_enterprise_active_project_v1');
+const uidPrefix = `tbm_dl_draft_${user.uid}::`;
+const extra = [];
+for (let i = 0; i < localStorage.length; i++) {
+const k = localStorage.key(i);
+if (k && k.startsWith(uidPrefix)) extra.push(k);
+}
+extra.forEach((k) => localStorage.removeItem(k));
+if (typeof getLocalWorkspaceOwnerEmail === 'function' && getLocalWorkspaceOwnerEmail() === roleEmail(email)) {
+if (typeof setLocalWorkspaceOwnerEmail === 'function') setLocalWorkspaceOwnerEmail('');
+else localStorage.removeItem('tbm_local_owner_email_v5');
+}
 } catch (_) {}
 if (typeof window.signOutGoogleAccount === 'function') {
 try { await window.signOutGoogleAccount(true); } catch (_) {}
@@ -14717,6 +14980,9 @@ doApply(false);
 };
 const pendingProjectCreates = new Map();
 window.createEnterpriseProjectPrompt = async function () {
+if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+return showToast('此功能為企業版專屬。', 'warning');
+}
 const db = getDb(); if (ent.creatingProject || ent.busy) return;
 if (!db || !ent.user) return showToast('請先登入企業專案帳號', 'error');
 const name = (byId('entNewProjName')?.value || '').trim();
@@ -14782,26 +15048,54 @@ const current=byId('entCreateProject');
 if (current) { current.disabled=!!ent.busy; if(current===button) current.textContent=label; }
 }
 };
+function stripJoinParamFromUrl() {
+try {
+const u = new URL(window.location.href);
+if (u.searchParams.has('join')) {
+u.searchParams.delete('join');
+window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+}
+} catch (_) {}
+}
 window.joinEnterpriseProjectByCode = async function (raw) {
 const db = getDb();
 const code = String(raw || byId('entJoinCodeInput')?.value || '').trim().toUpperCase();
 if (!db || !ent.user) { ent.pendingJoinCode = code; return window.signInEnterpriseAccount(); }
+if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+stripJoinParamFromUrl();
+return showToast('加入企業工程專案為企業版專屬功能。', 'warning');
+}
 if (!code) return showToast('請輸入專案邀請碼', 'error');
 try {
 const inv = await db.collection('inviteCodes').doc(code).get();
-if (!inv.exists) return showToast('查無此邀請碼', 'error');
+if (!inv.exists) { stripJoinParamFromUrl(); return showToast('查無此邀請碼', 'error'); }
 const { projectId, projectName } = inv.data();
 if (ent.projects.some((p) => p.id === projectId)) {
+stripJoinParamFromUrl();
 await window.selectEnterpriseProject(projectId);
 return showToast(`您已是專案「${projectName || code}」的成員，已切換至此專案！`, 'info');
 }
-await db.collection('projects').doc(projectId).update({
+const projRef = db.collection('projects').doc(projectId);
+let alreadyMember = false;
+try {
+const snap = await projRef.get();
+if (snap.exists) {
+const data = snap.data() || {};
+if (data.deleting) { stripJoinParamFromUrl(); return showToast('此專案正在清除中，無法加入。', 'error'); }
+if (isArchived(data)) { stripJoinParamFromUrl(); return showToast('此專案已結案封存，無法加入新成員。', 'warning'); }
+if (normalizedEmails(data.memberEmails).includes(ent.user.email)) alreadyMember = true;
+}
+} catch (_) {}
+if (!alreadyMember) {
+await projRef.update({
 memberEmails: window.firebase.firestore.FieldValue.arrayUnion(ent.user.email),
 members: window.firebase.firestore.FieldValue.arrayUnion({ email: ent.user.email, name: ent.user.name, title: '現場工程師', role: 'member', joinedAt: nowStr() }),
 });
+}
+stripJoinParamFromUrl();
 ent.selectedProjectId = projectId;
 await window.refreshEnterpriseProjects();
-showToast(`已加入專案「${projectName || code}」！`, 'success');
+showToast(alreadyMember ? `您已是專案「${projectName || code}」的成員，已切換至此專案！` : `已加入專案「${projectName || code}」！`, alreadyMember ? 'info' : 'success');
 } catch (e) { showToast('加入失敗：' + (e.message || e), 'error'); }
 };
 window.copyEnterpriseInviteLink = function () {
@@ -14825,23 +15119,29 @@ if (m.enterpriseProjectId && m.enterpriseProjectId !== p.id) return showToast('�
 try {
 const recRef = db.collection('projects').doc(p.id).collection('records').doc(m.docNo);
 const snap = JSON.parse(JSON.stringify(m));
+for (const k of ['relayKey', 'relayRevision', 'relayBasis', 'relayExpiresAt', 'relayIssuedAt', 'relayPublished', 'relayCleaned']) {
+delete snap[k];
+}
+const byteSize = (obj) => new TextEncoder().encode(JSON.stringify(obj)).byteLength;
+const buildRecPayload = (payloadSnap) => ({
+docNo: m.docNo, displayDocNo: typeof formatDisplayDocNo === 'function' ? formatDisplayDocNo(m.docNo) : m.docNo,
+date: m.date || '', time: m.time || '', projectName: m.projectName || p.name, contractor: m.contractor || '',
+workSummary: m.workSummary || '工具箱會議紀錄', signersCount: (payloadSnap.signatures || []).length,
+sha256: typeof computeMeetingIntegrityCode === 'function' ? computeMeetingIntegrityCode(payloadSnap) : '',
+submittedBy: ent.user.name, submittedByEmail: ent.user.email, submittedAt: nowStr(),
+status: 'pending', approvedBy: '', approvedAt: '', payload: payloadSnap,
+});
 let photosOmitted = false;
-if (JSON.stringify(snap).length > 750000 && Array.isArray(snap.photos) && snap.photos.length) {
+let recPayload = buildRecPayload(snap);
+if (byteSize(recPayload) > 900 * 1024 && Array.isArray(snap.photos) && snap.photos.length) {
 snap.photos = [];
 snap.photoIds = [];
 photosOmitted = true;
+recPayload = buildRecPayload(snap);
 }
-if (JSON.stringify(snap).length > 950000) {
+if (byteSize(recPayload) > 950 * 1024) {
 return showToast('此筆紀錄資料量超過雲端單檔上限（1MB），請改以 PDF 匯出歸檔。', 'error');
 }
-const recPayload = {
-docNo: m.docNo, displayDocNo: typeof formatDisplayDocNo === 'function' ? formatDisplayDocNo(m.docNo) : m.docNo,
-date: m.date || '', time: m.time || '', projectName: m.projectName || p.name, contractor: m.contractor || '',
-workSummary: m.workSummary || '工具箱會議紀錄', signersCount: (m.signatures || []).length,
-sha256: typeof computeMeetingIntegrityCode === 'function' ? computeMeetingIntegrityCode(m) : '',
-submittedBy: ent.user.name, submittedByEmail: ent.user.email, submittedAt: nowStr(),
-status: 'pending', approvedBy: '', approvedAt: '', payload: snap,
-};
 await withProject(db, p, async tx => {
 const existingRec = await tx.get(recRef);
 if (existingRec.exists && existingRec.data()?.status === 'approved') {
@@ -14862,16 +15162,35 @@ const snapshot = structuredClone(getEnterpriseMeetingData(record));
 if (!record || !validMeeting(snapshot)) return showToast('此筆紀錄缺少完整內容', 'error');
 openArchiveViewer(snapshot);
 };
+const approvingRecords = new Set();
 window.approveEnterpriseRecord = async function (recId) {
-const db = getDb(), p = getProj();
-if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可核備', 'error');
+if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+return showToast('此功能為企業版專屬。', 'warning');
+}
+const db = getDb(), p = getProj(), uid = ent.user?.uid;
+if (!db || !p || !uid || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可核備', 'error');
+const lockKey = `${p.id}::${recId}`;
+if (approvingRecords.has(lockKey)) return;
+approvingRecords.add(lockKey);
 try {
-await withProject(db, p, (tx, ref) => tx.update(ref.collection('records').doc(recId), {
+await withProject(db, p, async (tx, ref) => {
+const recRef = ref.collection('records').doc(recId);
+const snap = await tx.get(recRef);
+if (!snap.exists) throw Error('找不到此筆紀錄');
+if (snap.data()?.status === 'approved') throw Error('ALREADY_APPROVED');
+tx.update(recRef, {
 status: 'approved', approvedBy: ent.user.name, approvedByEmail: ent.user.email, approvedAt: nowStr(),
-}));
+});
+});
+if (ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
 await loadDetails(); renderEnterpriseWorkspace();
 showToast('已完成核備簽認！', 'success');
-} catch (e) { showToast('核備失敗：' + (e.message || e), 'error'); }
+} catch (e) {
+if (e?.message === 'ALREADY_APPROVED') showToast('此筆紀錄已完成核備簽認。', 'info');
+else showToast('核備失敗：' + (e.message || e), 'error');
+} finally {
+approvingRecords.delete(lockKey);
+}
 };
 let handoverBusy = false;
 function transferPatch(live, oldEmail, next, newName, action, adminOnly) {
@@ -14959,6 +15278,9 @@ finally {handoverBusy=false;}
 });
 };
 window.saveEnterpriseProjectSettings = async function () {
+if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+return showToast('此功能為企業版專屬。', 'warning');
+}
 const db = getDb(), p = getProj();
 if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可編輯專案資料', 'error');
 const name = (byId('entEditProjName')?.value || '').trim();
@@ -14991,19 +15313,27 @@ function askEnterpriseConfirm(title, message, onConfirm) {
 if (typeof openConfirmDialog === 'function') openConfirmDialog(title, message, onConfirm);
 else if (window.confirm(message)) onConfirm();
 }
+let togglingArchive = false;
 window.toggleEnterpriseProjectArchive = function () {
-const db = getDb(), p = getProj();
-if (!db || !p || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可調整專案狀態', 'error');
+if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+return showToast('此功能為企業版專屬。', 'warning');
+}
+if (togglingArchive) return;
+const db = getDb(), p = getProj(), uid = ent.user?.uid;
+if (!db || !p || !uid || !isPmOrAdmin(p)) return showToast('僅現任專案負責人或管理員可調整專案狀態', 'error');
 const nextArchived = !isArchived(p);
 const title = nextArchived ? '確認結案封存專案' : '確認重新啟用專案';
 const msg = nextArchived
 ? `確定要將「${p.name}」設為結案封存嗎？封存後歷史會議紀錄與交接軌跡皆會完整保留並可匯出，但現場將無法再送交新單據（隨時可重新啟用）。`
 : `確定要重新啟用已封存的專案「${p.name}」嗎？重新啟用後，小組成員將可繼續送交會議紀錄。`;
 askEnterpriseConfirm(title, msg, async () => {
+if (togglingArchive || ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
+togglingArchive = true;
 const ts = nowStr();
 try {
 const ref = db.collection('projects').doc(p.id);
-await withProject(db, p, tx => {
+await withProject(db, p, (tx, _ref, live) => {
+if (isArchived(live) === nextArchived) throw Error('ALREADY_IN_STATE');
 tx.update(ref, {
 status: nextArchived ? 'archived' : 'active',
 archivedAt: nextArchived ? ts : '',
@@ -15017,9 +15347,15 @@ operator: ent.user.name,
 note: nextArchived ? '專案設為結案封存（歷史紀錄保留唯讀）。' : '專案由結案封存狀態重新啟用。',
 });
 }, true);
+if (ent.user?.uid !== uid) return;
 await window.refreshEnterpriseProjects();
 showToast(nextArchived ? `專案「${p.name}」已結案封存` : `專案「${p.name}」已重新啟用`, 'success');
-} catch (e) { showToast('狀態變更失敗：' + (e.message || e), 'error'); }
+} catch (e) {
+if (e?.message === 'ALREADY_IN_STATE') showToast('專案狀態已是最新，請重新整理確認。', 'info');
+else showToast('狀態變更失敗：' + (e.message || e), 'error');
+} finally {
+togglingArchive = false;
+}
 });
 };
 const packKeys = detailSources.map(([key]) => key);
@@ -15069,6 +15405,9 @@ seen.add(row.id);
 return pack;
 }
 window.exportEnterpriseHandoverPack = async function () {
+if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+return showToast('此功能為企業版專屬。', 'warning');
+}
 const p = getProj(), db = getDb();
 if (!db || !p) return;
 try {
@@ -15190,6 +15529,9 @@ tx.delete(ref);
 });
 }
 window.deleteEnterpriseProject = function () {
+if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+return showToast('此功能為企業版專屬。', 'warning');
+}
 const db = getDb(), p = getProj();
 if (!db || !p) return;
 if (!isAdmin(p)) return showToast('僅專案管理員可永久刪除專案；負責人可使用「結案封存」保留紀錄。', 'error');
@@ -15444,7 +15786,7 @@ label(value,x+123,y+23,49,16,'#00685f',true);
 });
 const xs=[44,171,310,390,490,590,682,757];
 function printRow(cells,y,head=false) {
-cells.forEach((v,i)=>label(v,xs[i],y,xs[i+1]-8,12,head?'#fff':'#153049',head));
+cells.forEach((v,i)=>label(v,xs[i],y,Math.max(24,xs[i+1]-xs[i]-8),12,head?'#fff':'#153049',head));
 }
 fill('#10655f',36,236,721,27); printRow(monthHead,255,true);
 report.rows.forEach((r,i)=>{
@@ -15455,6 +15797,7 @@ label('僅列有紀錄日期。— 表示未確認或無日誌。施工及停工
 label('期末待改含前期未結案，當月以產出時為準。缺少結案日期者另計。簽到人次可能重複。',36,1061,721,12);
 label('產出時間  '+nowStr(),36,1091,410,12,'#516577');
 label('專案負責人 ____________________',523,1091,230,13);
+if (!window.jspdf?.jsPDF) throw Error('PDF 元件尚未就緒，請稍後再試');
 const pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
 pdf.addImage(sheet.toDataURL('image/jpeg',.94),'JPEG',0,0,210,297);
 return pdf.output('blob');
@@ -15549,6 +15892,10 @@ const inspList = (ent.inspections || []).filter((x) => f === 'all' || (f === 'op
 const presetBtns = INSPECTION_PRESETS.map((it, idx) => it.top ? `<button type="button" onclick="applyInspectionPreset(${idx})" class="px-2 py-1 rounded-lg text-[0.7rem] font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200">${escapeHtml(it.label)}</button>` : '').join('');
 const d0 = new Date(), z0 = (n) => String(n).padStart(2, '0');
 const defDue = `${d0.getFullYear()}-${z0(d0.getMonth() + 1)}-${z0(d0.getDate())}`;
+const idraft = ent.inspDraft && ent.inspDraft.projectId === p.id
+? ent.inspDraft
+: { projectId: p.id, desc: '', reg: '', contractor: p.contractors?.[0] || p.contractor || '', location: '', severity: 'normal', dueDate: defDue };
+const inspPhotoSrc = typeof imageSource === 'function' ? imageSource(ent.inspDraftPhoto) : (ent.inspDraftPhoto || '');
 const formCard = arch
 ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs">此專案已結案封存，無法再新增稽查缺失。</div>`
 : `<div class="bg-white rounded-xl border border-rose-200 p-4 space-y-2.5">
@@ -15557,24 +15904,24 @@ const formCard = arch
               <span class="text-[0.68rem] text-slate-500">拍照自動壓縮</span>
             </div>
             <div class="flex flex-wrap gap-1.5">${presetBtns}</div>
-            <textarea id="entInspDesc" rows="2" oninput="updateInspectionRegSuggestions()" placeholder="輸入缺失內容，或點上方常見缺失快速帶入..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg"></textarea>
-            <input id="entInspReg" oninput="updateInspectionRegSuggestions()" placeholder="違反職安法規條文（例：營造安全衛生設施標準 §19）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg">
+            <textarea id="entInspDesc" rows="2" oninput="saveInspectionDraftField('desc', this.value); updateInspectionRegSuggestions()" placeholder="輸入缺失內容，或點上方常見缺失快速帶入..." class="w-full p-2.5 text-xs border border-slate-300 rounded-lg">${escapeHtml(idraft.desc || '')}</textarea>
+            <input id="entInspReg" value="${escapeHtml(idraft.reg || '')}" oninput="saveInspectionDraftField('reg', this.value); updateInspectionRegSuggestions()" placeholder="違反職安法規條文（例：營造安全衛生設施標準 §19）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg">
             <div id="entInspRegSuggest" class="flex flex-wrap items-center gap-1.5 empty:hidden"></div>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              <input id="entInspContractor" value="${escapeHtml(p.contractors?.[0] || p.contractor || '')}" placeholder="責任承攬商" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
-              <input id="entInspLocation" placeholder="稽查位置／樓層" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
-              <select id="entInspSeverity" class="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white">
-                <option value="normal">一般（限期改善）</option>
-                <option value="critical">重大（立即停工）</option>
-                <option value="minor">輕微（勸導改善）</option>
+              <input id="entInspContractor" value="${escapeHtml(idraft.contractor ?? (p.contractors?.[0] || p.contractor || ''))}" oninput="saveInspectionDraftField('contractor', this.value)" placeholder="責任承攬商" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
+              <input id="entInspLocation" value="${escapeHtml(idraft.location || '')}" oninput="saveInspectionDraftField('location', this.value)" placeholder="稽查位置／樓層" class="h-9 px-3 text-xs border border-slate-300 rounded-lg">
+              <select id="entInspSeverity" onchange="saveInspectionDraftField('severity', this.value)" class="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white">
+                <option value="normal" ${idraft.severity === 'normal' ? 'selected' : ''}>一般（限期改善）</option>
+                <option value="critical" ${idraft.severity === 'critical' ? 'selected' : ''}>重大（立即停工）</option>
+                <option value="minor" ${idraft.severity === 'minor' ? 'selected' : ''}>輕微（勸導改善）</option>
               </select>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <label class="text-[0.72rem] text-slate-600 flex items-center gap-1.5">限期改善日：<input id="entInspDueDate" type="date" value="${defDue}" class="h-8 px-2 text-xs border border-slate-300 rounded-lg"></label>
+              <label class="text-[0.72rem] text-slate-600 flex items-center gap-1.5">限期改善日：<input id="entInspDueDate" type="date" value="${escapeHtml(idraft.dueDate || defDue)}" onchange="saveInspectionDraftField('dueDate', this.value)" class="h-8 px-2 text-xs border border-slate-300 rounded-lg"></label>
               <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍攝／上傳缺失照</span><input id="entInspPhotoInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onInspectionPhotoSelected(this)"></label>
               <button type="button" onclick="createInspectionRecord()" ${ent.busy ? 'disabled' : ''} class="ml-auto px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">建立缺失單並歸檔</button>
             </div>
-            <div id="entInspPhotoPreview">${ent.inspDraftPhoto ? `<img src="${ent.inspDraftPhoto}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain">` : ''}</div>
+            <div id="entInspPhotoPreview">${inspPhotoSrc ? `<img src="${inspPhotoSrc}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain"><button type="button" onclick="clearInspectionDraftPhoto()" class="mt-1 text-[0.7rem] text-rose-600 underline block">移除照片</button>` : ''}</div>
           </div>`;
 const sevBadge = (s) => s === 'critical' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-rose-600 text-white">重大・停工</span>' : s === 'minor' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-slate-100 text-slate-700">輕微</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-amber-100 text-amber-800">一般・限改</span>';
 const inspRows = inspList.length ? inspList.map((it) => {
@@ -15607,11 +15954,11 @@ const dateStr = ent.dailyLogDate || getTodayLocalIso();
 const summary = buildDailyLogSummary(dateStr);
 const draft = getDailyLogDraft(p.id, dateStr, summary.weather);
 const attBadge = summary.contractors.length
-? summary.contractors.map((c) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-teal-50 text-teal-800 border border-teal-200">${escapeHtml(c.name)} ${c.visits} 人次</span>`).join('')
+? summary.contractors.map((c) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-teal-50 text-teal-800 border border-teal-200">${escapeHtml(c.name)} ${Number(c.visits) || 0} 人次</span>`).join('')
 : '<span class="text-[0.72rem] text-slate-400">當日尚無 TBM 簽到紀錄</span>';
 const phHtml = (ent.dailyLogPhotos || []).map((ph, idx) => `<div class="border border-slate-200 rounded-lg p-1.5 bg-white space-y-1"><img src="${imageSource(ph.dataUrl)}" alt="" class="w-full h-24 object-cover rounded"><div class="flex gap-1"><input value="${escapeHtml(ph.caption || '')}" oninput="updateDailyLogPhotoCaption(${idx}, this.value)" placeholder="圖說（選填）" class="flex-1 min-w-0 h-7 px-2 text-[0.68rem] border border-slate-200 rounded"><button type="button" onclick="removeDailyLogPhoto(${idx})" class="px-2 h-7 text-[0.68rem] text-rose-600 bg-rose-50 rounded">刪</button></div></div>`).join('');
 const savedRows = (ent.dailyLogs || []).length
-? ent.dailyLogs.map((dl) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="text-xs font-bold text-slate-900">${escapeHtml(dl.date)} ｜ ${escapeHtml(dl.workState || '狀態未記錄')} ｜ 天氣：${escapeHtml(dl.weather || '-')} ｜ 簽到 ${dl.summary?.totalHeadcount || 0} 人次 ｜ 實際出工 ${attendanceText(dl.summary)}</div><div class="text-[0.72rem] text-slate-500 truncate">${escapeHtml(dl.workItems || '（未填寫施工項目）')}</div></div><button type="button" onclick="downloadDailyLogA4Pdf('${typeof eventArg === 'function' ? eventArg(dl.date) : escapeHtml(dl.date)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-teal-800 border border-teal-300"><i class="fa-solid fa-file-pdf mr-1"></i>A4 PDF</button></div>`).join('')
+? ent.dailyLogs.map((dl) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 flex-1"><div class="text-xs font-bold text-slate-900">${escapeHtml(dl.date)} ｜ ${escapeHtml(dl.workState || '狀態未記錄')} ｜ 天氣：${escapeHtml(dl.weather || '-')} ｜ 簽到 ${Number(dl.summary?.totalHeadcount) || 0} 人次 ｜ 實際出工 ${attendanceText(dl.summary)}</div><div class="text-[0.72rem] text-slate-500 truncate">${escapeHtml(dl.workItems || '（未填寫施工項目）')}</div></div><button type="button" onclick="downloadDailyLogA4Pdf('${typeof eventArg === 'function' ? eventArg(dl.date) : escapeHtml(dl.date)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-teal-800 border border-teal-300"><i class="fa-solid fa-file-pdf mr-1"></i>A4 PDF</button></div>`).join('')
 : '<div class="text-center py-5 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無已歸檔施工日誌（上方仍可直接產生當日 A4 PDF）。</div>';
 body = `<div class="p-4 space-y-3 bg-slate-50/50">
         <div class="bg-white rounded-xl border border-teal-200 p-4 space-y-2.5">
@@ -15741,12 +16088,35 @@ window.setInspectionFilter = function (f) {
 ent.inspectionFilter = f || 'all';
 renderEnterpriseWorkspace();
 };
+window.saveInspectionDraftField = function (field, val) {
+const p = getProj();
+if (!p) return;
+if (!ent.inspDraft || ent.inspDraft.projectId !== p.id) {
+const d0 = new Date(), z0 = (n) => String(n).padStart(2, '0');
+ent.inspDraft = {
+projectId: p.id,
+desc: byId('entInspDesc')?.value || '',
+reg: byId('entInspReg')?.value || '',
+contractor: byId('entInspContractor')?.value || p.contractors?.[0] || p.contractor || '',
+location: byId('entInspLocation')?.value || '',
+severity: byId('entInspSeverity')?.value || 'normal',
+dueDate: byId('entInspDueDate')?.value || `${d0.getFullYear()}-${z0(d0.getMonth() + 1)}-${z0(d0.getDate())}`,
+};
+}
+ent.inspDraft[field] = String(val ?? '');
+};
 window.applyInspectionPreset = function (idx, keepDesc = false) {
 const item = INSPECTION_PRESETS[idx];
 if (!item) return;
 const dEl = byId('entInspDesc'), rEl = byId('entInspReg');
-if (dEl && (!keepDesc || !dEl.value.trim())) dEl.value = item.desc;
-if (rEl) rEl.value = item.reg;
+if (dEl && (!keepDesc || !dEl.value.trim())) {
+dEl.value = item.desc;
+window.saveInspectionDraftField('desc', item.desc);
+}
+if (rEl) {
+rEl.value = item.reg;
+window.saveInspectionDraftField('reg', item.reg);
+}
 showToast(`已帶入法規：${item.reg}`, 'info');
 };
 window.updateInspectionRegSuggestions = function () {
@@ -15798,6 +16168,7 @@ if (inp) inp.value = '';
 };
 window.createInspectionRecord = async function () {
 if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
+if (ent.busy) return;
 const db = getDb(), p = getProj();
 if (!db || !p || !ent.user) return;
 if (isArchived(p)) { showToast('此專案已封存，無法新增稽查缺失。', 'warning'); return; }
@@ -15807,6 +16178,7 @@ const contractor = (byId('entInspContractor')?.value || '').trim() || p.contract
 const location = (byId('entInspLocation')?.value || '').trim();
 const severity = byId('entInspSeverity')?.value || 'normal';
 const dueDate = byId('entInspDueDate')?.value || '';
+ent.inspDraft = { projectId: p.id, desc, reg, contractor, location, severity, dueDate };
 if (!desc) { showToast('請填寫缺失內容或點選上方常見法條。', 'warning'); return; }
 ent.busy = true;
 renderEnterpriseWorkspace();
@@ -15831,6 +16203,7 @@ closedAt: '',
 await withProject(db, p, (tx, ref) => tx.set(ref.collection('inspections').doc(), data));
 if (p.id !== ent.selectedProjectId) return;
 ent.inspDraftPhoto = '';
+ent.inspDraft = null;
 await loadDetails();
 showToast('已建立工安稽查缺失單並歸檔！', 'success');
 } catch (e) {
@@ -15840,16 +16213,22 @@ ent.busy = false;
 renderEnterpriseWorkspace();
 }
 };
+const closingInspections = new Set();
 window.closeInspectionRecord = async function (inspId, fileInput) {
 if (!window.isEnterprisePlanActive()) return;
-const db = getDb(), p = getProj();
-if (!db || !p || !ent.user || isArchived(p)) return;
+const db = getDb(), p = getProj(), uid = ent.user?.uid;
+if (!db || !p || !uid || isArchived(p)) return;
+const lockKey = `${p.id}::${inspId}`;
+if (closingInspections.has(lockKey)) return;
+closingInspections.add(lockKey);
 try {
 let afterPhoto = '';
 const file = fileInput?.files?.[0];
 if (file) {
 afterPhoto = await compressInspectionPhoto(file);
 }
+if (fileInput) fileInput.value = '';
+if (ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
 const patch = {
 status: 'closed',
 closedBy: ent.user.name,
@@ -15857,12 +16236,23 @@ closedByEmail: ent.user.email,
 closedAt: nowStr(),
 };
 if (afterPhoto) patch.afterPhoto = afterPhoto;
-await withProject(db, p, (tx, ref) => tx.update(ref.collection('inspections').doc(inspId), patch));
+await withProject(db, p, async (tx, ref) => {
+const docRef = ref.collection('inspections').doc(inspId);
+const snap = await tx.get(docRef);
+if (!snap.exists) throw Error('找不到此筆稽查紀錄');
+if (snap.data()?.status === 'closed') throw Error('ALREADY_CLOSED');
+tx.update(docRef, patch);
+});
+if (ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
 await loadDetails();
 showToast(afterPhoto ? '已上傳改善後照片並複查結案！' : '已標記複查結案！', 'success');
 renderEnterpriseWorkspace();
 } catch (e) {
-showToast('結案失敗：' + (e.message || e), 'error');
+if (fileInput) fileInput.value = '';
+if (e?.message === 'ALREADY_CLOSED') showToast('此筆缺失已完成複查結案。', 'info');
+else showToast('結案失敗：' + (e.message || e), 'error');
+} finally {
+closingInspections.delete(lockKey);
 }
 };
 window.exportEnterpriseInspectionsCsv = function () {
@@ -15870,7 +16260,11 @@ if (!requireDetails('inspections')) return;
 if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
 const p = getProj();
 if (!p || !ent.inspections.length) { showToast('目前尚無稽查缺失可匯出。', 'info'); return; }
-const esc = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const esc = (v) => {
+let s = String(v ?? '');
+if (/^[\t\r ]*[=+\-@]/.test(s) || /^[\t\r]/.test(s)) s = "'" + s;
+return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
     const sevMap = { critical: '重大（立即停工）', normal: '一般（限期改善）', minor: '輕微（勸導）' };
     const header = ['建立時間', '嚴重度', '狀態', '責任承攬商', '位置', '缺失內容', '違反法規條文', '限期改善日', '稽查人員', '結案人員', '結案時間'];
     const lines = [header.map(esc).join(',')];
@@ -15893,11 +16287,15 @@ const esc = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${
     const d = new Date(), z = (n) => String(n).padStart(2, '0');
     const today = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
     const safeName = String(p.name || '專案').replace(/[\/:*?"<>|]/g, '').slice(0, 24);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${safeName}_工安稽查缺失清單_${today}.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    const filename = `${safeName}_工安稽查缺失清單_${today}.csv`;
+    if (typeof triggerBlobDownload === 'function') triggerBlobDownload(blob, filename);
+    else {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    }
     showToast(`已匯出 ${ent.inspections.length} 筆稽查缺失 CSV`, 'success');
   };
   const workStates = ['正常施工', '部分施工', '業主停工', '天候停工', '待料', '未排工'];
@@ -15908,7 +16306,7 @@ const esc = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${
       return row ? '<button type="button" class="text-xs underline font-bold text-teal-700" onclick="resolveDayVersion(true)">載入當日已存內容與照片</button>' : '';
     }
     const fields = row ? [
-      ['施工狀態', row.workState || '未記錄'], ['實際出工', attendanceText(row)], ['天氣', row.weather],
+      ['施工狀態', row.workState || '未記錄'], ['實際出工', attendanceText(row.summary)], ['天氣', row.weather],
       ['機具', row.equipment], ['施工項目', row.workItems], ['備註', row.notes], ['照片', (row.photos || []).length + ' 張']
     ] : [];
     return `<div role="alert" class="rounded-lg bg-amber-50 p-3 text-xs space-y-2">
@@ -16142,7 +16540,10 @@ ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion
       showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`, 'success');
     } catch (e) {
       if (e.message === 'DAY_CHANGED' && p.id === ent.selectedProjectId) {
-        if (!ent.dailyLogDrafts[key]) ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: summary.actualWorkers };
+        if (!ent.dailyLogDrafts[key]) {
+          ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: summary.actualWorkers ?? '' };
+          try { localStorage.setItem('tbm_dl_draft_' + key, JSON.stringify(ent.dailyLogDrafts[key])); } catch (_) {}
+        }
         await loadDetails(true);
         showToast('其他人已修改日誌，未覆寫。請先比對雲端版，草稿仍保留。', 'warning');
       } else showToast('儲存失敗，請確認連線及專案狀態。' + (e.message || e), 'error');
@@ -16151,6 +16552,44 @@ ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion
       renderEnterpriseWorkspace();
     }
   };
+
+  function addCanvasPaginatedToPdf(pdf, canvas, isFirstPage, jpegQuality = 0.92) {
+    const pageW = 210;
+    const pageH = 297;
+    if (!canvas || typeof canvas.toDataURL !== 'function' || canvas.width === 0 || canvas.height === 0) {
+      throw new Error('空白版面無法產生 PDF');
+    }
+    if (canvas.width == null || canvas.height == null) {
+      if (!isFirstPage) pdf.addPage();
+      pdf.addImage(canvas.toDataURL('image/jpeg', jpegQuality), 'JPEG', 0, 0, pageW, pageH);
+      return;
+    }
+    const pagePxH = Math.round((canvas.width * pageH) / pageW);
+    if (canvas.height <= pagePxH + 8) {
+      if (!isFirstPage) pdf.addPage();
+      const renderH = Math.min(pageH, (canvas.height * pageW) / canvas.width);
+      pdf.addImage(canvas.toDataURL('image/jpeg', jpegQuality), 'JPEG', 0, 0, pageW, renderH);
+      return;
+    }
+    let y = 0;
+    let firstSlice = isFirstPage;
+    while (y < canvas.height) {
+      const sliceH = Math.min(pagePxH, canvas.height - y);
+      const slice = document.createElement('canvas');
+      slice.width = canvas.width;
+      slice.height = sliceH;
+      const sctx = slice.getContext('2d');
+      sctx.fillStyle = '#ffffff';
+      sctx.fillRect(0, 0, slice.width, slice.height);
+      sctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+      if (!firstSlice) pdf.addPage();
+      firstSlice = false;
+      const renderH = (sliceH * pageW) / canvas.width;
+      pdf.addImage(slice.toDataURL('image/jpeg', jpegQuality), 'JPEG', 0, 0, pageW, renderH);
+      slice.width = slice.height = 0;
+      y += sliceH;
+    }
+  }
 
   window.downloadDailyLogA4Pdf = async function (savedDate) {
     if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
@@ -16221,12 +16660,12 @@ ${row ? '<button type="button" class="underline ml-2" onclick="resolveDayVersion
 <th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 7px; text-align:left;">主要承攬商</th>
 <td style="border:1px solid #0f172a; padding:5px 7px;">${escapeHtml(p.contractors?.[0] || p.contractor || '-')}</td>
 <th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 7px; text-align:left;">當日工安摘要</th>
-<td style="border:1px solid #0f172a; padding:5px 7px;">TBM ${summary.tbmCount} 場（已核備 ${summary.tbmApproved}）｜ 稽查缺失 ${summary.inspTotal} 件（待改善 ${summary.inspOpen}）</td>
+<td style="border:1px solid #0f172a; padding:5px 7px;">TBM ${Number(summary.tbmCount) || 0} 場（已核備 ${Number(summary.tbmApproved) || 0}）｜ 稽查缺失 ${Number(summary.inspTotal) || 0} 件（待改善 ${Number(summary.inspOpen) || 0}）</td>
 </tr>
 </table>
 <table style="width:100%; border-collapse:collapse; font-size:10px;">
 <colgroup><col style="width:24%;"><col style="width:14%;"><col style="width:62%;"></colgroup>
-<tr><th colspan="3" style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:4px 8px; text-align:left; font-size:10.5px;">一、當日出工與簽到人員統計（簽到 ${summary.totalHeadcount} 人次，實際出工 ${attendanceText(summary)}）</th></tr>
+<tr><th colspan="3" style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:4px 8px; text-align:left; font-size:10.5px;">一、當日出工與簽到人員統計（簽到 ${Number(summary.totalHeadcount) || 0} 人次，實際出工 ${attendanceText(summary)}）</th></tr>
 <tr>
 <th style="border:1px solid #0f172a; background:#f1f5f9; padding:3px 7px;">承攬廠商</th>
 <th style="border:1px solid #0f172a; background:#f1f5f9; padding:3px 7px;">簽到人次</th>
@@ -16240,7 +16679,7 @@ ${attRows}
 <tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:4px 8px; text-align:left; font-size:10px;">三、使用機具／主要材料與其他重要事項</th></tr>
 <tr><td style="border:1px solid #0f172a; padding:6px 10px; min-height:46px; white-space:pre-line; line-height:1.55;">${escapeHtml([equipment && `機具／材料：${equipment}`, notes && `重要事項：${notes}`].filter(Boolean).join('\n') || '無')}</td></tr>
 </table>
-${hasPhotos ? `<div style="font-size:10px; color:#334155; border:1px dashed #94a3b8; padding:8px 10px; background:#f8fafc;"><strong>四、現場施工照片紀錄：</strong>詳見附頁（第 2 頁，共 ${Math.min(photos.length, 4)} 張施工照片）。</div>` : `<div style="font-size:10px; color:#64748b; border:1px dashed #cbd5e1; padding:12px; text-align:center;">四、現場施工照片紀錄：（當日未附施工照片）</div>`}
+${hasPhotos ? `<div style="font-size:10px; color:#334155; border:1px dashed #94a3b8; padding:8px 10px; background:#f8fafc;"><strong>四、現場施工照片紀錄：</strong>詳見附頁（共 ${Math.min(photos.length, 4)} 張施工照片）。</div>` : `<div style="font-size:10px; color:#64748b; border:1px dashed #cbd5e1; padding:12px; text-align:center;">四、現場施工照片紀錄：（當日未附施工照片）</div>`}
 </div>
 <div>
 <table style="width:100%; border-collapse:collapse; font-size:10px;">
@@ -16291,8 +16730,8 @@ ${hasPhotos ? `<div class="dl-pdf-page" style="width:794px; min-height:1123px; p
       const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
       for (let i = 0; i < pages.length; i++) {
         const canvas = await html2canvas(pages[i], { scale: 2, backgroundColor: '#ffffff', useCORS: true });
-        if (i > 0) pdf.addPage();
-        pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, 210, 297);
+        addCanvasPaginatedToPdf(pdf, canvas, i === 0, 0.9);
+        canvas.width = canvas.height = 0;
       }
       const blob = pdf.output('blob');
       const safeP = String(p.name || '專案').replace(/[\/:*?"<>|]/g, '').slice(0, 20);
@@ -16313,7 +16752,58 @@ ${hasPhotos ? `<div class="dl-pdf-page" style="width:794px; min-height:1123px; p
     }
   };
 
-  window.downloadInspectionA4Pdf = async function (inspId) { if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; } const p = getProj(); const it = (ent.inspections || []).find((x) => x.id === inspId); if (!p || !it) { showToast('找不到該筆稽查缺失資料。', 'error'); return; } if (typeof html2canvas !== 'function' || !window.jspdf?.jsPDF) { showToast('PDF 元件尚未就緒，請稍後再試。', 'error'); return; } showToast('正在產生 A4 缺失改善通知單 PDF…', 'info'); const bp = window.brandProfile || {}; const company = escapeHtml(bp.name || '工安簽TBM'); const logoSrc = typeof imageSource === 'function' ? imageSource(bp.logoDataUrl) : (bp.logoDataUrl || ''); const logoHtml = logoSrc ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:110px; object-fit:contain; display:block; margin:0 auto;">` : `<div style="font-size:12px; font-weight:900; color:#0f172a;">${company}</div>`; const sevText = it.severity === 'critical' ? '重大（立即停工）' : it.severity === 'minor' ? '輕微（勸導改善）' : '一般（限期改善）'; const sevColor = it.severity === 'critical' ? '#be123c' : it.severity === 'minor' ? '#475569' : '#b45309'; const closed = it.status === 'closed'; const statusText = closed ? '已複查結案' : '待改善'; const statusColor = closed ? '#047857' : '#be123c'; const now = new Date(), z = (n) => String(n).padStart(2, '0'); const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`; const noticeNo = `INSP-${String(it.id || '').slice(0, 6).toUpperCase()}`; const stage = document.createElement('div'); stage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#fff; z-index:-1;'; stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:28px 32px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;"><div style="display:flex; flex-direction:column; gap:10px;"><table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;"><colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup><tr><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">${logoHtml}</td><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:8px;"><div style="font-size:19px; font-weight:900; letter-spacing:1.2px;">工安稽查缺失改善通知單</div><div style="font-size:10.5px; color:#475569; margin-top:3px;">${company} ｜ 承攬商安全衛生改善通知</div></td><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-INSP</td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>通知單號：</strong><span style="font-family:monospace;">${escapeHtml(noticeNo)}</span></td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>目前狀態：</strong><span style="font-weight:900; color:${statusColor};">${statusText}</span></td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11px;"><colgroup><col style="width:16%;"><col style="width:34%;"><col style="width:16%;"><col style="width:34%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">專案名稱</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(p.name || '')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查時間</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.createdAt || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">責任承攬商</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(it.contractor || '-')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查位置</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.location || '-')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">嚴重等級</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:900; color:${sevColor};">${sevText}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">限期改善日</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700; color:#be123c;">${escapeHtml(it.dueDate || '立即改善')}</td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11.5px;"><tr><th style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:6px 10px; text-align:left; font-size:11px;">一、現場稽查缺失內容</th></tr><tr><td style="border:1px solid #0f172a; padding:10px 12px; min-height:70px; line-height:1.7; white-space:pre-line;">${escapeHtml(it.description || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; color:#0f172a; padding:6px 10px; text-align:left; font-size:11px;">二、違反職業安全衛生法規依據</th></tr><tr><td style="border:1px solid #0f172a; padding:8px 12px; font-weight:700; color:#9f1239;">${escapeHtml(it.regulation || '（未指定條號，請依現場危害與相關法規辦理改善）')}</td></tr></table><table style="width:100%; border-collapse:collapse;"><colgroup><col style="width:50%;"><col style="width:50%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#fff1f2; color:#9f1239; padding:6px; font-size:11px;">改善前照片（稽查採證）</th><th style="border:1px solid #0f172a; background:#ecfdf5; color:#065f46; padding:6px; font-size:11px;">改善後照片（覆核佐證）</th></tr><tr><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.beforePhoto ? `<img src="${imageSource(it.beforePhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<span style="font-size:11px; color:#94a3b8;">（無現場照片）</span>'}</td><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.afterPhoto ? `<img src="${imageSource(it.afterPhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<div style="border:1.5px dashed #cbd5e1; padding:36px 14px; border-radius:8px; font-size:11px; color:#64748b;">待承攬商完成改善後<br>補附改善後佐證照片</div>'}</td></tr></table><div style="font-size:9.5px; color:#475569; line-height:1.55; padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>注意事項：</strong>請責任承攬商於限期改善日前確實完成改善，並將改善後照片回傳現場職安／工地主任覆核；如屬「重大（立即停工）」項目，未經複查合格前禁止復工。</div></div><div><table style="width:100%; border-collapse:collapse; font-size:10.5px;"><colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">稽查人員</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">承攬商／責任人簽認</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">工地主任／複查結案</th></tr><tr><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700;">${escapeHtml(it.createdBy || '')}</span><span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span></div></td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700; color:#047857;">${closed ? escapeHtml(it.closedBy || '') : ''}</span><span style="font-size:8.5px; color:#94a3b8;">${closed ? escapeHtml(it.closedAt || '') : '簽章／日期'}</span></div></td></tr></table><div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:4px; font-family:monospace;"><span>單號：${escapeHtml(noticeNo)} ｜ ${escapeHtml(p.name || '')}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div></div></div>`; document.body.appendChild(stage); try { const sheet = stage.firstElementChild; await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode().catch(() => {}))); const canvas = await html2canvas(sheet, { scale: 2, backgroundColor: '#ffffff', useCORS: true }); const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' }); pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297); const blob = pdf.output('blob'); const safeC = String(it.contractor || '承攬商').replace(/[\/:*?"<>|]/g, '').slice(0, 16); const filename = `${noticeNo}_${safeC}_缺失改善通知單.pdf`; if (typeof triggerBlobDownload === 'function') { triggerBlobDownload(blob, filename); } else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); } showToast('已產生 A4 缺失改善通知單 PDF！', 'success'); } catch (e) { showToast('PDF 產生失敗：' + (e.message || e), 'error'); } finally { stage.remove(); } }; window.exportEnterpriseRecordsCsv = function () {
+  window.downloadInspectionA4Pdf = async function (inspId) {
+    if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
+    const p = getProj();
+    const it = (ent.inspections || []).find((x) => x.id === inspId);
+    if (!p || !it) { showToast('找不到該筆稽查缺失資料。', 'error'); return; }
+    if (typeof html2canvas !== 'function' || !window.jspdf?.jsPDF) {
+      showToast('PDF 元件尚未就緒，請稍後再試。', 'error');
+      return;
+    }
+    showToast('正在產生 A4 缺失改善通知單 PDF…', 'info');
+    const bp = window.brandProfile || {};
+    const company = escapeHtml(bp.name || '工安簽TBM');
+    const logoSrc = typeof imageSource === 'function' ? imageSource(bp.logoDataUrl) : (bp.logoDataUrl || '');
+    const logoHtml = logoSrc ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:110px; object-fit:contain; display:block; margin:0 auto;">` : `<div style="font-size:12px; font-weight:900; color:#0f172a;">${company}</div>`;
+    const sevText = it.severity === 'critical' ? '重大（立即停工）' : it.severity === 'minor' ? '輕微（勸導改善）' : '一般（限期改善）';
+    const sevColor = it.severity === 'critical' ? '#be123c' : it.severity === 'minor' ? '#475569' : '#b45309';
+    const closed = it.status === 'closed';
+    const statusText = closed ? '已複查結案' : '待改善';
+    const statusColor = closed ? '#047857' : '#be123c';
+    const now = new Date(), z = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
+    const noticeNo = `INSP-${String(it.id || '').slice(0, 6).toUpperCase()}`;
+    const stage = document.createElement('div');
+    stage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#fff; z-index:-1;';
+    stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:28px 32px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;"><div style="display:flex; flex-direction:column; gap:10px;"><table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;"><colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup><tr><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">${logoHtml}</td><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:8px;"><div style="font-size:19px; font-weight:900; letter-spacing:1.2px;">工安稽查缺失改善通知單</div><div style="font-size:10.5px; color:#475569; margin-top:3px;">${company} ｜ 承攬商安全衛生改善通知</div></td><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-INSP</td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>通知單號：</strong><span style="font-family:monospace;">${escapeHtml(noticeNo)}</span></td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>目前狀態：</strong><span style="font-weight:900; color:${statusColor};">${statusText}</span></td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11px;"><colgroup><col style="width:16%;"><col style="width:34%;"><col style="width:16%;"><col style="width:34%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">專案名稱</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(p.name || '')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查時間</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.createdAt || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">責任承攬商</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(it.contractor || '-')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查位置</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.location || '-')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">嚴重等級</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:900; color:${sevColor};">${sevText}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">限期改善日</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700; color:#be123c;">${escapeHtml(it.dueDate || '立即改善')}</td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11.5px;"><tr><th style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:6px 10px; text-align:left; font-size:11px;">一、現場稽查缺失內容</th></tr><tr><td style="border:1px solid #0f172a; padding:10px 12px; min-height:70px; line-height:1.7; white-space:pre-line;">${escapeHtml(it.description || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; color:#0f172a; padding:6px 10px; text-align:left; font-size:11px;">二、違反職業安全衛生法規依據</th></tr><tr><td style="border:1px solid #0f172a; padding:8px 12px; font-weight:700; color:#9f1239;">${escapeHtml(it.regulation || '（未指定條號，請依現場危害與相關法規辦理改善）')}</td></tr></table><table style="width:100%; border-collapse:collapse;"><colgroup><col style="width:50%;"><col style="width:50%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#fff1f2; color:#9f1239; padding:6px; font-size:11px;">改善前照片（稽查採證）</th><th style="border:1px solid #0f172a; background:#ecfdf5; color:#065f46; padding:6px; font-size:11px;">改善後照片（覆核佐證）</th></tr><tr><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.beforePhoto ? `<img src="${imageSource(it.beforePhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<span style="font-size:11px; color:#94a3b8;">（無現場照片）</span>'}</td><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.afterPhoto ? `<img src="${imageSource(it.afterPhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<div style="border:1.5px dashed #cbd5e1; padding:36px 14px; border-radius:8px; font-size:11px; color:#64748b;">待承攬商完成改善後<br>補附改善後佐證照片</div>'}</td></tr></table><div style="font-size:9.5px; color:#475569; line-height:1.55; padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>注意事項：</strong>請責任承攬商於限期改善日前確實完成改善，並將改善後照片回傳現場職安／工地主任覆核；如屬「重大（立即停工）」項目，未經複查合格前禁止復工。</div></div><div><table style="width:100%; border-collapse:collapse; font-size:10.5px;"><colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">稽查人員</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">承攬商／責任人簽認</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">工地主任／複查結案</th></tr><tr><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700;">${escapeHtml(it.createdBy || '')}</span><span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span></div></td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700; color:#047857;">${closed ? escapeHtml(it.closedBy || '') : ''}</span><span style="font-size:8.5px; color:#94a3b8;">${closed ? escapeHtml(it.closedAt || '') : '簽章／日期'}</span></div></td></tr></table><div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:4px; font-family:monospace;"><span>單號：${escapeHtml(noticeNo)} ｜ ${escapeHtml(p.name || '')}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div></div></div>`;
+    document.body.appendChild(stage);
+    try {
+      const sheet = stage.firstElementChild;
+      await Promise.all([...sheet.querySelectorAll('img')].map((img) => img.decode().catch(() => {})));
+      const canvas = await html2canvas(sheet, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+      const pdf = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      addCanvasPaginatedToPdf(pdf, canvas, true, 0.92);
+      canvas.width = canvas.height = 0;
+      const blob = pdf.output('blob');
+      const safeC = String(it.contractor || '承攬商').replace(/[\/:*?"<>|]/g, '').slice(0, 16);
+      const filename = `${noticeNo}_${safeC}_缺失改善通知單.pdf`;
+      if (typeof triggerBlobDownload === 'function') triggerBlobDownload(blob, filename);
+      else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      }
+      showToast('已產生 A4 缺失改善通知單 PDF！', 'success');
+    } catch (e) {
+      showToast('PDF 產生失敗：' + (e.message || e), 'error');
+    } finally {
+      stage.remove();
+    }
+  };
+  window.exportEnterpriseRecordsCsv = function () {
     if (!requireDetails('records')) return;
     if (!window.isEnterprisePlanActive()) {
       showToast('此功能為企業版專屬。', 'warning');
@@ -16325,7 +16815,8 @@ ${hasPhotos ? `<div class="dl-pdf-page" style="width:794px; min-height:1123px; p
       return;
     }
     const esc = (v) => {
-      const s = String(v ?? '');
+      let s = String(v ?? '');
+      if (/^[\t\r ]*[=+\-@]/.test(s) || /^[\t\r]/.test(s)) s = "'" + s;
       return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
     const header = ['單號', '會議日期', '時間', '工程名稱', '作業地點', '承攬商', '主持人', '危害數', '對策數', '照片數', '實到人數', '簽名筆數', '人數待核對', '審核狀態', '送件人', '核備人'];
@@ -16359,11 +16850,15 @@ ${hasPhotos ? `<div class="dl-pdf-page" style="width:794px; min-height:1123px; p
     const d = new Date(), z = (n) => String(n).padStart(2, '0');
     const today = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
     const safeName = String(p.name || '專案').replace(/[\/:*?"<>|]/g, '').slice(0, 24);
+const filename = `${safeName}_工安稽核總表_${today}.csv`;
+if (typeof triggerBlobDownload === 'function') triggerBlobDownload(blob, filename);
+else {
 const a = document.createElement('a');
 a.href = URL.createObjectURL(blob);
-a.download = `${safeName}_工安稽核總表_${today}.csv`;
+a.download = filename;
 a.click();
 setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
 showToast(`已匯出 ${ent.records.length} 筆稽核總表 CSV（Excel 可直接開啟）`, 'success');
 };
 window.renderEnterpriseWorkspace = renderEnterpriseWorkspace;

@@ -13,6 +13,7 @@ function setFullscreenInkColor(color) {
 }
 
 function cropSignatureCanvasToDataUrl(canvas) {
+  if (!canvas || !canvas.width || !canvas.height) return null;
   const w = canvas.width,
     h = canvas.height;
   const imgData = canvas.getContext('2d').getImageData(0, 0, w, h).data;

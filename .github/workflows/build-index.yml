@@ -1,10 +1,21 @@
-name: Build index.html
+name: Build & Test
 
 on:
   push:
     branches: [main]
     paths:
       - 'src/**'
+      - 'tests/**'
+      - 'sw.js'
+      - 'build.cjs'
+      - 'package.json'
+      - 'package-lock.json'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'sw.js'
       - 'build.cjs'
       - 'package.json'
       - 'package-lock.json'
@@ -14,7 +25,7 @@ permissions:
   contents: write
 
 jobs:
-  build:
+  build-and-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -23,8 +34,10 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
       - name: Commit built index.html
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: |
           if ! git diff --quiet index.html; then
             git config user.name "github-actions[bot]"

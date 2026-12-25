@@ -118,7 +118,8 @@ async function publishBrief() {
     m.relayPublished=false;
     m.relayCleaned=false;
   }
-  m.relayExpiresAt = Date.now() + RELAY_TTL_MS;
+  m.relayIssuedAt = Date.now();
+  m.relayExpiresAt = m.relayIssuedAt + RELAY_TTL_MS;
   m.shareRoster = byId('allowGuestRosterPickToggle').checked;
   if (!(await persistAllStateImmediately(true))) return unavailable('無法保存本機收件資料，請確認裝置儲存空間後重試。');
   if (attempt !== relayAttempt || m !== window.currentMeeting) return;
@@ -143,6 +144,18 @@ async function publishBrief() {
   } catch {
     unavailable('無法產生 QR Code，請改用現場連簽。');
   }
+}
+
+function createFetchTimeoutSignal(ms) {
+  if (typeof AbortController === 'function' && typeof setTimeout === 'function') {
+    const ctrl = new AbortController();
+    const id = setTimeout(() => ctrl.abort(), ms);
+    return { signal: ctrl.signal, clear: () => clearTimeout(id) };
+  }
+  return {
+    signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined,
+    clear: () => {},
+  };
 }
 
 async function pushMeetingBriefToRemote(relayUrl) {
@@ -173,34 +186,44 @@ async function pushMeetingBriefToRemote(relayUrl) {
     hazards: ['[ENCRYPTED]'],
     measures: ['[ENCRYPTED]'],
   };
+  let t1 = null;
+  let t2 = null;
   try {
     const path=`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`;
-    const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:AbortSignal.timeout(9000)});
+    t1 = createFetchTimeoutSignal(9000);
+    const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t1.signal});
     const tag=read.headers?.get('ETag');
     if (!read.ok || !tag) return false;
     const existing=await read.json();
+    t1.clear();
+    t1 = null;
     if (window.currentMeeting!==m || m.relayRevision!==brief.revision || !m.relayKey) return false;
     if (existing && !existing.closed && existing.revision!==brief.revision) return false;
     if (existing?.closed && m.relayPublished) return false;
+    t2 = createFetchTimeoutSignal(9000);
     const res = await fetch(path, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json','If-Match':tag },
       body: JSON.stringify(bodyObj),
-      signal: AbortSignal.timeout(9000),
+      signal: t2.signal,
     });
     return res.ok;
   } catch (e) {
     return false;
+  } finally {
+    if (t1) t1.clear();
+    if (t2) t2.clear();
   }
 }
 
 async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
   const url = normalizeRemoteRelayUrl(relayUrl);
   if (detectRemoteRelayType(url) !== 'firebase' || !docNo) return null;
+  const t = createFetchTimeoutSignal(9000);
   try {
     const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(9000),
+      signal: t.signal,
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -216,6 +239,8 @@ async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
     return plain;
   } catch (e) {
     return null;
+  } finally {
+    t.clear();
   }
 }
 
@@ -299,11 +324,18 @@ async function pullGuestSigsFromRemote(silent = false, finalCheck = false, snaps
     if (!silent) showToast('本單尚未發佈，請開啟工班掃碼。', 'info');
     return null;
   }
+  const tCtrl = typeof AbortController === 'function' && typeof setTimeout === 'function' ? new AbortController() : null;
+  const tTimer = tCtrl ? setTimeout(() => tCtrl.abort(), 9000) : null;
+  const tSig = tCtrl
+    ? tCtrl.signal
+    : typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(9000)
+      : undefined;
   try {
     const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
       cache: 'no-store',
       ...(snapshot ? {headers:{'X-Firebase-ETag':'true'}} : {}),
-      signal: AbortSignal.timeout(9000),
+      signal: tSig,
     });
     if (!res.ok) throw Error();
     if (snapshot) {
@@ -311,10 +343,14 @@ async function pullGuestSigsFromRemote(silent = false, finalCheck = false, snaps
       if (!snapshot.tag) throw Error('缺少簽名版本');
     }
     const data = await res.json();
+    if (tTimer) clearTimeout(tTimer);
     if (window.currentMeeting !== m || m.docNo !== docNo || revision !== m.relayRevision) return null;
     let count = 0;
     let failedDecrypt = 0;
     for (const rawSig of Object.values(data || {})) {
+      if (rawSig && rawSig.docNo === docNo && rawSig.revision && revision && rawSig.revision !== revision) {
+        continue;
+      }
       if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct || !key) {
         failedDecrypt++;
         continue;
@@ -359,6 +395,8 @@ async function pullGuestSigsFromRemote(silent = false, finalCheck = false, snaps
     if (relayReady) setConnection('qrRelayStatus', '收件中斷，正在重試', 'error');
     if (!silent) showToast('無法接收簽名，請檢查網路。', 'error');
     return null;
+  } finally {
+    if (tTimer) clearTimeout(tTimer);
   }
 }
 
@@ -542,6 +580,10 @@ async function showOfflineCode(signature, canvas) {
   if (canvas === guestFsCanvas) confirmGuestFullscreenToPreview();
   hideOfflineCode();
   retryGuestRecord=signature;
+  retryGuestPreviewDataUrl =
+    typeof guestFsCanvas !== 'undefined' && canvas === guestFsCanvas && typeof cropSignatureCanvasToDataUrl === 'function'
+      ? cropSignatureCanvasToDataUrl(guestSigCanvas)
+      : signature.signatureDataUrl;
   let enc;
   try {
     if (guestPageParams?.key && isWebCryptoAvailable()) enc=await e2eeEncryptJson(signature,guestPageParams.key);
@@ -575,6 +617,9 @@ async function importOfflineGuestCode() {
       sig = await e2eeDecryptJson(parts[0], parts[1], key);
       if (!sig) return showToast('加密回傳碼解密失敗，請確認是否為本場次。', 'error');
     } else {
+      if (!meeting?.relayRevision) {
+        return showToast('本場次尚未發佈或已結束掃碼，無法匯入明文回傳碼。', 'error');
+      }
       const cleaned = raw.startsWith('TBM_SIG:') ? raw.slice(8) : raw;
       sig = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(cleaned), (ch) => ch.charCodeAt(0))));
     }
@@ -601,6 +646,17 @@ async function closeAndRevokeGuestSession() {
   const { docNo, relayKey, relayRevision } = m;
   const sameSession = () => window.currentMeeting === m && m.docNo === docNo &&
     m.relayKey === relayKey && m.relayRevision === relayRevision;
+  const mkTimeout = (ms) => {
+    if (typeof AbortController === 'function' && typeof setTimeout === 'function') {
+      const c = new AbortController();
+      const id = setTimeout(() => c.abort(), ms);
+      return { signal: c.signal, clear: () => clearTimeout(id) };
+    }
+    return {
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(ms) : undefined,
+      clear: () => {},
+    };
+  };
   openConfirmDialog(
     '結束收件並作廢此連結',
     '確定要立即停用本次掃碼連結並清除雲端暫存內容嗎？（系統會先確認最後一批簽名已接收，再作廢連結並清除雲端簽名暫存）',
@@ -613,15 +669,21 @@ async function closeAndRevokeGuestSession() {
       byId('guestQrCodeBox').textContent = '正在結束收件。若未成功，請再次按「結束收件」重試。';
       {
         const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
+        let t1 = null;
+        let t2 = null;
         try {
           const briefUrl=`${url}/tbm_briefs/${docKey}.json`;
-          const read=await fetch(briefUrl,{headers:{'X-Firebase-ETag':'true'},cache:'no-store',signal:AbortSignal.timeout(9000)});
+          t1 = mkTimeout(9000);
+          const read=await fetch(briefUrl,{headers:{'X-Firebase-ETag':'true'},cache:'no-store',signal:t1.signal});
           const tag=read.headers?.get('ETag');
           if (!read.ok || !tag) throw Error('無法核對告知版本');
           const brief=await read.json();
+          t1.clear();
+          t1 = null;
           if (!sameSession()) return;
           if (brief && brief.revision!==relayRevision && !brief.closed)
             return showToast('其他裝置已發布新版，已停止作廢舊連結。','error');
+          t2 = mkTimeout(9000);
           const res = await fetch(briefUrl, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json','If-Match':tag },
@@ -631,12 +693,15 @@ async function closeAndRevokeGuestSession() {
               closed: true,
               updatedAt: Date.now(),
             }),
-            signal: AbortSignal.timeout(9000),
+            signal: t2.signal,
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
         } catch (e) {
           showToast('無法連線至雲端停用連結，已保留目前金鑰，請於網路恢復後重試。', 'error');
           return;
+        } finally {
+          if (t1) t1.clear();
+          if (t2) t2.clear();
         }
         const snapshot={};
         let pulled = null;
@@ -651,16 +716,20 @@ async function closeAndRevokeGuestSession() {
           return;
         }
         if (!sameSession()) return;
+        let t3 = null;
         try {
           if (!snapshot.tag) throw Error('缺少簽名版本');
+          t3 = mkTimeout(9000);
           const delRes = await fetch(`${url}/tbm_sigs/${docKey}.json`, {
             method: 'DELETE',headers:{'If-Match':snapshot.tag},
-            signal: AbortSignal.timeout(9000),
+            signal: t3.signal,
           });
           if (!delRes.ok) throw new Error(`HTTP ${delRes.status}`);
         } catch (e) {
           showToast('連結已停用，可能仍有新簽名或清除失敗。已保留金鑰，請再按結束收件。', 'error');
           return;
+        } finally {
+          if (t3) t3.clear();
         }
       }
       if (!sameSession()) return;
@@ -689,6 +758,12 @@ function confirmClearAllLocalData() {
       if (typeof cloudAutoSyncDebounce !== 'undefined' && cloudAutoSyncDebounce) {
         clearTimeout(cloudAutoSyncDebounce);
       }
+      if (typeof rosterAutoSyncDebounce !== 'undefined' && rosterAutoSyncDebounce) {
+        clearTimeout(rosterAutoSyncDebounce);
+      }
+      try {
+        if (typeof saveQueue !== 'undefined' && saveQueue) await saveQueue;
+      } catch (e) {}
       let dbStatus = 'ok';
       try {
         if (window.indexedDB) {
@@ -713,15 +788,46 @@ function confirmClearAllLocalData() {
         return;
       }
       try {
-        if (typeof signOutGoogleAccount === 'function') signOutGoogleAccount();
+        if (window.googleAuthState) window.googleAuthState.accessToken = null;
+        if (window.firebase?.apps?.length && window.firebase.auth().currentUser) {
+          await window.firebase.auth().signOut();
+        }
+      } catch (e) {}
+      try {
+        if (window.indexedDB) {
+          await Promise.race([
+            new Promise((resolve) => {
+              const req = indexedDB.deleteDatabase('firebaseLocalStorageDb');
+              req.onsuccess = req.onerror = req.onblocked = () => resolve();
+            }),
+            new Promise((resolve) => setTimeout(resolve, 800)),
+          ]);
+        }
+      } catch (e) {}
+      try {
+        if (typeof signOutGoogleAccount === 'function') signOutGoogleAccount(true);
       } catch (e) {}
       try {
         const toRemove = [];
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && /^(tbm_|safesite_|TBM_)/i.test(k)) toRemove.push(k);
+          if (k && /^(tbm_|safesite_|TBM_|firebase:)/i.test(k)) toRemove.push(k);
         }
         toRemove.forEach((k) => localStorage.removeItem(k));
+      } catch (e) {}
+      try {
+        const sRemove = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+          const k = sessionStorage.key(i);
+          if (k && /^(tbm_|safesite_|TBM_|firebase:)/i.test(k)) sRemove.push(k);
+        }
+        sRemove.forEach((k) => sessionStorage.removeItem(k));
+      } catch (e) {}
+      try {
+        if (typeof caches !== 'undefined' && caches.keys) {
+          const keys = await caches.keys();
+          await Promise.all(keys.filter((k) => k.startsWith('safesite-tbm-')).map((k) => caches.delete(k)));
+        }
       } catch (e) {}
       showToast('已徹底清除本機所有個資與快取，即將重新整理…', 'success');
       setTimeout(() => window.location.reload(), 700);
@@ -900,6 +1006,9 @@ async function cleanupExpiredRemoteRelays() {
       if (entries.length) {
         if (!m.relayKey || !isWebCryptoAvailable()) continue;
         for (const rawSig of entries) {
+          if (rawSig && rawSig.docNo === m.docNo && rawSig.revision && revision && rawSig.revision !== revision) {
+            continue;
+          }
           if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct) {
             hasUnresolvedRemote = true;
             continue;
@@ -972,6 +1081,9 @@ async function cleanupExpiredRemoteRelays() {
           if (t?.docNo!==m.docNo || t.relayRevision!==revision || t.relayKey!==key) continue;
           t.relayPublished=false;
           t.relayCleaned=true;
+          t.relayRevision='';
+          t.relayBasis='';
+          t.relayExpiresAt=0;
           delete t.relayKey;
         }
         cleanedAny = true;

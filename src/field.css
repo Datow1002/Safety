@@ -45,6 +45,8 @@ button:disabled {
 }
 input:not([type]),
 input[type='text'],
+input[type='search'],
+input[type='email'],
 input[type='date'],
 input[type='time'],
 select,
@@ -371,17 +373,18 @@ input[type='checkbox'] {
   flex-shrink: 0;
   text-decoration: underline;
 }
-#meetingFields:disabled :is(input, textarea, select, button) {
+#meetingFields[data-locked='1'] :is(input, textarea, select, button):not([data-lock-exempt='1']) {
   color: #536577;
   -webkit-text-fill-color: currentColor;
   opacity: 1;
   cursor: default;
 }
-#meetingFields:disabled button:not([aria-pressed]) {
+#meetingFields[data-locked='1'] button:not([aria-pressed]):not([data-lock-exempt='1']) {
   display: none;
 }
-#meetingFields:disabled [aria-pressed='true'] {
-  color: white;
+#meetingFields[data-locked='1'] button[aria-pressed='true']:not([data-lock-exempt='1']) {
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
 }
 #hazardPresetsGrid button {
   min-height: 74px;
@@ -392,12 +395,14 @@ input[type='checkbox'] {
 }
 #hazardPresetsGrid button[aria-pressed='true'] {
   background: #113e52;
+  color: #ffffff;
+  border-color: #0d3040;
 }
-#hazardPresetsGrid button > div:first-child {
+#hazardPresetsGrid button .preset-icon-box {
   background: #eaf2f5;
   color: #225268;
 }
-#hazardPresetsGrid button[aria-pressed='true'] > div:first-child {
+#hazardPresetsGrid button[aria-pressed='true'] .preset-icon-box {
   background: var(--gold);
   color: var(--deep);
 }
@@ -812,13 +817,13 @@ input[type='checkbox'] {
   }
   #hazardPresetsGrid button {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     padding: 10px 8px;
     gap: 6px;
   }
-  #hazardPresetsGrid button > div:first-child {
-    width: 26px;
-    height: 28px;
+  #hazardPresetsGrid button .preset-icon-box {
+    width: 30px;
+    height: 30px;
     font-size: 14px;
   }
   #hazardPresetsGrid button .truncate {
@@ -1080,9 +1085,8 @@ input[type='checkbox'] {
   justify-content: center;
 }
 .report-photos img {
-  max-height: 132px;
-  max-width: 47%;
-  object-fit: contain;
+  width: 100%;
+  object-fit: cover;
 }
 .report-signatures td,
 .report-signatures th {
@@ -1177,7 +1181,7 @@ body > div > span + img[width='1'][height='1'] {
 #mainWorkspace #hazardPresetsGrid .text-slate-400 {
   color: #536a79;
 }
-#meetingFields:disabled #hazardPresetsGrid button:not([aria-pressed='true']) {
+#meetingFields[data-locked='1'] #hazardPresetsGrid button:not([aria-pressed='true']) {
   opacity: 0.75;
 }
 @media (max-width: 460px) {
@@ -1229,8 +1233,9 @@ body > div > span + img[width='1'][height='1'] {
   #mainWorkspace #hazardPresetsGrid .text-xs {
     font-size: 14px;
   }
-  #mainWorkspace #hazardPresetsGrid button > div:first-child {
-    width: 23px;
+  #mainWorkspace #hazardPresetsGrid button .preset-icon-box {
+    width: 28px;
+    height: 28px;
   }
   #guestSigningPage button {
     max-width: 100%;

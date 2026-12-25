@@ -44,6 +44,81 @@ const TRADE_VOICE_I18N = {
     id: 'Perawatan AC: pastikan energi sudah diisolasi, mesin berhenti sepenuhnya dan tidak ada tekanan berbahaya yang tersisa',
     en: 'For HVAC maintenance, verify energy isolation, complete standstill and control of residual pressure',
   },
+  'chiller-rigging': {
+    vi: 'Cẩu lắp máy làm lạnh chiller: kiểm tra tải trọng cẩu, buộc cáp chắc chắn, lập rào chắn khu vực cẩu và tuyệt đối không đứng dưới thiết bị',
+    id: 'Pengangkatan unit chiller: periksa kapasitas crane, pastikan sling terpasang kuat, pasang barikade area angkat dan jangan berdiri di bawah beban',
+    en: 'Chiller rigging: verify lifting capacity and slings, barricade the drop zone, and never stand beneath suspended equipment',
+  },
+  'duct-height': {
+    vi: 'Lắp đặt ống gió trên cao: đeo dây an toàn toàn thân móc đôi, đeo găng tay chống cắt khi cầm tôn sắc và cố định dụng cụ chống rơi',
+    id: 'Pemasangan ducting di ketinggian: pakai full body harness berkait ganda, gunakan sarung tangan anti-sayat untuk plat tajam, dan amankan alat agar tidak jatuh',
+    en: 'Overhead duct installation: wear a dual-lanyard full-body harness, cut-resistant gloves for sharp sheet metal, and tether tools against drops',
+  },
+  'pipe-welding': {
+    vi: 'Hàn ống và thử áp: dọn vật dễ cháy, đặt bình chữa cháy gần nơi hàn, giữ khoảng cách an toàn khi thử áp và kiểm tra đồng hồ áp suất',
+    id: 'Pengelasan pipa dan uji tekan: singkirkan bahan mudah terbakar, siapkan APAR, jaga jarak aman saat uji tekan dan pantau pengukur tekanan',
+    en: 'Pipe welding and pressure testing: clear flammables, keep a fire extinguisher nearby, stay clear during pressure tests, and monitor gauges closely',
+  },
+  cleanroom: {
+    vi: 'Thi công phòng sạch và sàn nâng: tuân thủ quy định không bụi, đặt cảnh báo tại vị trí mở sàn nâng và kiểm tra hệ thống điện trần trước khi thao tác',
+    id: 'Pekerjaan ruang bersih dan lantai akses: patuhi prosedur bebas debu, pasang tanda peringatan di bukaan lantai akses, dan cek kelistrikan plafon sebelum kerja',
+    en: 'Cleanroom and raised-floor work: follow contamination controls, barricade open floor tiles, and check ceiling utilities before starting',
+  },
+  'panel-loto': {
+    vi: 'Kiểm tra tủ điện và LOTO: cắt nguồn điện, khóa và treo thẻ LOTO, đo thử không còn điện áp và mang găng tay cách điện',
+    id: 'Inspeksi panel dan LOTO: matikan daya, pasang gembok dan tag LOTO, pastikan tegangan nol sebelum bekerja, serta pakai sarung tangan isolasi',
+    en: 'Electrical panel LOTO: de-energize circuits, apply lockout-tagout, verify zero voltage, and wear rated insulated gloves',
+  },
+  'mep-plumbing': {
+    vi: 'Lắp đặt đường ống cấp thoát nước: kiểm tra cắt mài an toàn, tránh vấp ngã ống trên sàn và giữ khu vực thi công khô ráo tránh trượt ngã',
+    id: 'Pemasangan pipa plumbing: gunakan alat potong dengan aman, rapikan pipa agar tidak tersandung, dan jaga lantai tetap kering dari risiko terpeleset',
+    en: 'Plumbing installation: use pipe cutters safely, keep pipes clear of walkways, and watch for wet or slippery floors',
+  },
+  'mep-wiring': {
+    vi: 'Kéo dây điện và đấu nối: xác nhận đã ngắt nguồn điện, dùng thang cách điện ổn định và kiểm tra cách điện dây dẫn trước khi cấp điện',
+    id: 'Penarikan kabel dan penyambungan: pastikan daya sudah diputus, gunakan tangga isolasi yang stabil, dan periksa isolasi kabel sebelum menyalakan listrik',
+    en: 'Electrical wiring and termination: confirm power is off, use insulated stable ladders, and verify insulation before energizing',
+  },
+  'mep-tray': {
+    vi: 'Lắp máng cáp trên cao: kiểm tra giàn giáo hoặc thang chắc chắn, đeo dây an toàn và găng tay chống cắt, không để bulông rơi xuống dưới',
+    id: 'Pemasangan cable tray di ketinggian: periksa perancah atau tangga agar kokoh, pakai harness dan sarung tangan anti-sayat, serta cegah baut jatuh ke bawah',
+    en: 'Cable tray installation: verify stable access platforms, wear fall protection and cut-resistant gloves, and prevent hardware from dropping',
+  },
+  'const-formwork': {
+    vi: 'Lắp dựng cốp pha và cây chống: kiểm tra chống đỡ vững chắc, cẩn thận đinh nhọn và cạnh gỗ sắc, tuyệt đối không trèo trên cốp pha chưa cố định',
+    id: 'Pemasangan bekisting dan perancah: pastikan penopang kokoh, waspadai paku dan tepi tajam, serta jangan memanjat bekisting yang belum terkunci',
+    en: 'Formwork and shoring: verify all supports are braced securely, watch for nails and sharp edges, and never climb unsecured formwork',
+  },
+  'const-rebar': {
+    vi: 'Gia công và lắp dựng cốt thép: đậy nắp bảo vệ đầu thép chờ, đeo găng tay dày khi buộc thép và phối hợp nhịp nhàng khi khiêng thanh thép dài',
+    id: 'Pekerjaan pembesian: pasang pelindung pada ujung besi mencuat, pakai sarung tangan tebal, dan koordinasikan saat mengangkat besi panjang',
+    en: 'Rebar work: cap exposed rebar ends, wear heavy-duty gloves, and coordinate lifts when carrying long steel bars',
+  },
+  'const-concrete': {
+    vi: 'Đổ bê tông và đầm dùi: tránh đứng gần đầu vòi bơm bê tông, mang ủng và kính bảo hộ chống bắn vữa, kiểm tra dây điện máy đầm chống rò điện',
+    id: 'Pengecoran beton: hindari berdiri dekat selang pompa beton, pakai sepatu bot dan kacamata pelindung, serta periksa kabel vibrator dari kebocoran listrik',
+    en: 'Concrete pouring: stay clear of the pump hose whip zone, wear boots and eye protection against splashes, and inspect vibrator cords for faults',
+  },
+  'elv-cabling': {
+    vi: 'Kéo cáp điện nhẹ và camera: làm việc trên trần nhớ dùng thang chữ A đúng quy cách, không đứng trên bậc trên cùng và chú ý dây điện có điện gần đó',
+    id: 'Penarikan kabel ELV dan CCTV: saat bekerja di plafon gunakan tangga A dengan benar, jangan berdiri di anak tangga teratas, dan waspadai kabel bertegangan di dekatnya',
+    en: 'Low-voltage and CCTV cabling: use A-frame ladders properly without standing on the top cap, and watch for nearby live electrical cables',
+  },
+  'elv-rack': {
+    vi: 'Lắp đặt tủ rack và thiết bị mạng: cẩn thận nâng thiết bị nặng đúng tư thế, giữ lối đi không vướng dây cáp và kiểm tra nguồn điện phòng máy',
+    id: 'Pemasangan rak server dan perangkat: angkat peralatan berat dengan posisi benar, jaga jalur bebas kabel, dan cek suplai listrik ruang server',
+    en: 'Server rack and equipment installation: use team lifts for heavy gear, keep walkways clear of cables, and verify power safety in server rooms',
+  },
+  'fire-sprinkler': {
+    vi: 'Lắp đặt đường ống chữa cháy sprinkler: cẩn thận khi ren ống và nâng ống nặng trên cao, đeo găng tay và kính bảo hộ, cố định giá treo chắc chắn',
+    id: 'Pemasangan pipa sprinkler kebakaran: hati-hati saat mengulir dan mengangkat pipa berat di ketinggian, pakai sarung tangan dan kacamata, serta kencangkan gantungan pipa',
+    en: 'Fire sprinkler piping: take care when threading and lifting heavy overhead pipes, wear gloves and eye protection, and secure hangers firmly',
+  },
+  'fire-alarm': {
+    vi: 'Lắp đặt và kiểm tra báo cháy: thông báo trước khi thử chuông báo cháy, thao tác cẩn thận trên thang và giữ khu vực tủ trung tâm gọn gàng',
+    id: 'Pemasangan dan pengujian alarm kebakaran: beri tahu sebelum uji alarm, bekerja dengan aman di atas tangga, dan jaga area panel tetap rapi',
+    en: 'Fire alarm installation and testing: notify the site before alarm tests, practice ladder safety, and keep the control panel area clear',
+  },
   height: {
     vi: 'Làm việc trên cao: nhớ đeo dây an toàn toàn thân, móc đủ hai móc vào dây cứu sinh và buộc chặt dụng cụ tránh rơi xuống dưới',
     id: 'Pekerjaan di ketinggian: wajib pakai full body harness, kaitkan dua pengait pada tali pengaman, dan amankan peralatan agar tidak jatuh',
@@ -125,8 +200,7 @@ function formatFriendlyVoiceLabel(v) {
   const lang = v.lang || '';
   const low = name.toLowerCase();
   if (/siri/i.test(name) && /tw|taiwan|台灣|臺灣/i.test(name + ' ' + lang)) {
-    const genderTag = /1|male|男|2/i.test(name) ? `（${name}）` : '';
-    return `★ Siri 台灣語音 ${name}${genderTag && !name.includes('（') ? '' : ''}`.trim();
+    return `★ Siri 台灣語音 (${name})`;
   }
   if (/li-mu|limu/i.test(low)) return `★ Siri／Apple 台灣男聲 (${name})`;
   if (/yu-shu|yushu/i.test(low)) return `★ Siri／Apple 台灣女聲 (${name})`;
@@ -255,10 +329,11 @@ function refreshVoiceScriptPreview() {
       `${m.notes ? '另外特別叮嚀：' + m.notes + '。' : ''}` +
       `安全第一，請依序完成簽名後再開始作業，謝謝各位！`;
   } else if (lang === 'vi-VN') {
-    const tradePoints = selectedIds
-      .map((id) => TRADE_VOICE_I18N[id]?.vi)
-      .filter(Boolean)
-      .join('. ');
+    const tradePoints =
+      selectedIds
+        .map((id) => TRADE_VOICE_I18N[id]?.vi)
+        .filter(Boolean)
+        .join('. ') || TRADE_VOICE_I18N.general.vi;
     script =
       `Chào buổi sáng anh em! Trước khi bắt đầu công việc hôm nay, chúng ta dành một phút họp an toàn nhé. ` +
       `${weatherTip ? weatherTip.vi + ' ' : ''}` +
@@ -266,10 +341,11 @@ function refreshVoiceScriptPreview() {
       `Trước khi vào công trường, nhớ kiểm tra đầy đủ mũ bảo hộ, giày bảo hộ và thiết bị bảo vệ cá nhân. ` +
       `Nếu thấy nguy hiểm hoặc không khỏe, hãy báo ngay cho tổ trưởng. An toàn là trên hết, anh em ký tên xong rồi mới bắt đầu làm việc nhé! Cảm ơn mọi người!`;
   } else if (lang === 'id-ID') {
-    const tradePoints = selectedIds
-      .map((id) => TRADE_VOICE_I18N[id]?.id)
-      .filter(Boolean)
-      .join('. ');
+    const tradePoints =
+      selectedIds
+        .map((id) => TRADE_VOICE_I18N[id]?.id)
+        .filter(Boolean)
+        .join('. ') || TRADE_VOICE_I18N.general.id;
     script =
       `Selamat pagi teman-teman! Sebelum mulai kerja hari ini, kita luangkan satu menit untuk briefing keselamatan kerja ya. ` +
       `${weatherTip ? weatherTip.id + ' ' : ''}` +
@@ -277,10 +353,11 @@ function refreshVoiceScriptPreview() {
       `Sebelum masuk area kerja, pastikan helm, sepatu safety, dan APD lainnya sudah dipakai dengan benar. ` +
       `Kalau ada kondisi bahaya atau badan kurang sehat, segera lapor ke mandor. Utamakan keselamatan, silakan tanda tangan dulu sebelum mulai bekerja ya. Terima kasih semuanya!`;
   } else {
-    const tradePoints = selectedIds
-      .map((id) => TRADE_VOICE_I18N[id]?.en)
-      .filter(Boolean)
-      .join('. ');
+    const tradePoints =
+      selectedIds
+        .map((id) => TRADE_VOICE_I18N[id]?.en)
+        .filter(Boolean)
+        .join('. ') || TRADE_VOICE_I18N.general.en;
     script =
       `Good morning everyone! Let's take one minute for today's toolbox safety talk before we get started. ` +
       `${weatherTip ? weatherTip.en + ' ' : ''}` +
