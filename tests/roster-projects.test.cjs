@@ -1262,3 +1262,88 @@ test('a delayed archive export cannot replace or download the next live meeting'
   assert.equal(download.projectName,'舊檔案');assert.equal(c.currentMeeting,next);
   assert.equal(m.signatures.length,1);assert.equal(m.photos[0],ink);
 });
+function personalRosterCtx(email='a@demo.test'){
+  const c=client();
+  c.PERSONAL_ROSTER_FILENAME='TBM_PERSONAL_ROSTER_V1.json';
+  c.rosterAutoSyncDebounce=null;
+  c.googleAuthState={accessToken:'tok',expiresAt:Date.now()+600000,user:{email},folderId:'fld1',folderUrl:'',dbFileId:'db1',rosterFileId:null};
+  c.window.googleAuthState=c.googleAuthState;
+  c.isPersonalDriveConnected=()=>!!(c.googleAuthState.accessToken && c.googleAuthState.user?.email);
+  c.ensurePersonalDriveFolder=async()=>c.googleAuthState.folderId;
+  c.saveGoogleAuthPersistence=noop;
+  c.updateRosterContractorSuggestions=noop;
+  c.renderRosterChips=noop;
+  c.renderFullscreenRosterStrip=noop;
+  c.renderRosterModalList=noop;
+  c.byId=()=>null;
+  c.buildMultipartRelatedBody=(meta,blob)=>({contentType:'multipart/related',body:blob,meta});
+  c.Blob=class FakeBlob{constructor(parts){this.parts=parts;} async text(){return this.parts.join('');}};
+  c.setLocalWorkspaceOwnerEmail(email);
+  c.moveRosterOwner(email);
+  vm.runInNewContext(
+    (()=>{const d=fs.readFileSync(path.join(__dirname,'../src/drive.js'),'utf8');return d.slice(d.indexOf('// ==================== Independent Personal Roster Cloud Sync ===================='));})(),
+    c
+  );
+  return c;
+}
+test('personal roster uploads TBM_PERSONAL_ROSTER_V1.json independently and pulls immediately on another device',async()=>{
+  let cloudFile=null, version=1;
+  const devA=personalRosterCtx('a@demo.test');
+  devA.workerRoster=[devA.writeRosterPerson({name:'張三',contractor:'甲廠商',role:'領班'})];
+  devA.driveApiFetch=async(url,opts)=>{
+    if(!opts && url.includes('files?q=')) return {ok:true,json:async()=>({files:cloudFile?[{id:'rf1'}]:[]})};
+    if(opts?.method==='POST'){
+      cloudFile=JSON.parse(await opts.body.text());
+      return {ok:true,json:async()=>({id:'rf1'})};
+    }
+    throw Error('unexpected '+url);
+  };
+  assert.equal(await devA.syncRosterToCloud(true),true);
+  assert.equal(devA.googleAuthState.rosterFileId,'rf1');
+  assert.equal(cloudFile.schema,'tbm_roster_v1');
+  assert.equal(cloudFile.workerRoster[0].name,'張三');
+
+  const devB=personalRosterCtx('a@demo.test');
+  devB.workerRoster=[];
+  devB.driveApiFetch=async(url)=>{
+    if(url.includes('files?q=')) return {ok:true,json:async()=>({files:[{id:'rf1'}]})};
+    if(url.includes('alt=media')) return {ok:true,headers:{get:()=>'"v'+version+'"'},json:async()=>structuredClone(cloudFile)};
+    throw Error('unexpected '+url);
+  };
+  assert.equal(await devB.pullRosterFromCloud(true,true),true);
+  assert.equal(devB.workerRoster.length,1);
+  assert.equal(devB.workerRoster[0].name,'張三');
+  assert.equal(devB.workerRoster[0].contractor,'甲廠商');
+});
+test('personal roster update merges remote additions and retries once on 412 conflict',async()=>{
+  let version=3, attempts=0;
+  let cloudFile={schema:'tbm_roster_v1',rosterOwner:'a@demo.test',workerRoster:[{name:'李四',contractor:'乙廠商',role:'施工人員',workerId:'w-remote',changedAt:10,restoredAt:10}],rosterRemoved:{}};
+  const devA=personalRosterCtx('a@demo.test');
+  devA.googleAuthState.rosterFileId='rf1';
+  devA.workerRoster=[devA.writeRosterPerson({name:'王五',contractor:'甲廠商',role:'領班'})];
+  devA.driveApiFetch=async(url,opts)=>{
+    if(!opts && url.endsWith('fields=version')) return {ok:true,json:async()=>({version:String(version)})};
+    if(!opts && url.includes('alt=media')) return {ok:true,headers:{get:()=>'"v'+version+'"'},json:async()=>structuredClone(cloudFile)};
+    if(opts?.method==='PATCH'){
+      attempts++;
+      if(attempts===1){ version=4; throw Error('雲端版本衝突，已停止覆寫。請先同步再重試。'); }
+      version=5;
+      cloudFile=JSON.parse(await opts.body.text());
+      return {ok:true,json:async()=>({id:'rf1',version:String(version)})};
+    }
+    throw Error('unexpected '+url);
+  };
+  assert.equal(await devA.syncRosterToCloud(true),true);
+  assert.equal(attempts,2);
+  assert.deepEqual(cloudFile.workerRoster.map(w=>w.name).sort(),['李四','王五']);
+});
+test('personal roster refuses cross-account pull or upload after owner switch',async()=>{
+  const devA=personalRosterCtx('a@demo.test');
+  devA.workerRoster=[];
+  devA.googleAuthState.rosterFileId='rf1';
+  devA.driveApiFetch=async()=>({ok:true,headers:{get:()=>'"v1"'},json:async()=>({schema:'tbm_roster_v1',rosterOwner:'other@demo.test',workerRoster:[{name:'他帳號人員',contractor:'丙',role:'施工人員',workerId:'w-x',changedAt:9,restoredAt:9}],rosterRemoved:{}})});
+  assert.equal(await devA.pullRosterFromCloud(true,true),false);
+  assert.equal(devA.workerRoster.length,0);
+  devA.setLocalWorkspaceOwnerEmail('b@demo.test');
+  assert.equal(await devA.syncRosterToCloud(true),false);
+});

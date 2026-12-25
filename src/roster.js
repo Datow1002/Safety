@@ -360,6 +360,7 @@ function autoRememberWorker(person) {
   if ((!person.contractor && rosterRemoved.has("legacy:"+person.name)) || rosterRemoved.has(key) || rosterRemoved.has(rosterKey({name:person.name}))) return;
   window.workerRoster.push(rosterEntry({...person,workerId:crypto.randomUUID?.() || generateMeetingKey(),changedAt:Date.now()}));
   saveRosterState();
+  if (typeof scheduleRosterCloudSync === 'function') scheduleRosterCloudSync();
 }
 
 function deleteWorkerFromRoster(idx) {
@@ -371,6 +372,7 @@ function deleteWorkerFromRoster(idx) {
   if (w.workerId) rosterRemoved.set("id:"+w.workerId,rosterRemoved.get(rosterKey(w)));
   window.workerRoster.splice(idx, 1);
   saveRosterState();
+  if (typeof scheduleRosterCloudSync === 'function') scheduleRosterCloudSync();
   renderFullscreenRosterStrip();
   renderRosterChips();
   renderRosterModalList();
@@ -437,6 +439,9 @@ function openRosterModal() {
   const m = document.getElementById('rosterModal');
   m.classList.remove('hidden');
   m.classList.add('flex');
+  if (typeof pullRosterFromCloud === 'function' && typeof isPersonalDriveConnected === 'function' && isPersonalDriveConnected()) {
+    pullRosterFromCloud(true, true).catch(() => {});
+  }
 }
 function closeRosterModal() {
   cancelEditRosterWorker();
@@ -461,6 +466,7 @@ function addWorkerToRosterFromModal() {
   if (window.editingRosterIdx >= 0 && window.workerRoster[window.editingRosterIdx]) {
     window.workerRoster[window.editingRosterIdx] = writeRosterPerson({name,contractor,role},window.workerRoster[window.editingRosterIdx]);
     saveRosterState();
+    if (typeof scheduleRosterCloudSync === 'function') scheduleRosterCloudSync();
     cancelEditRosterWorker();
     updateRosterContractorSuggestions();
     renderRosterChips();
@@ -470,6 +476,7 @@ function addWorkerToRosterFromModal() {
   } else {
     window.workerRoster.push(writeRosterPerson({name,contractor,role}));
     saveRosterState();
+    if (typeof scheduleRosterCloudSync === 'function') scheduleRosterCloudSync();
     document.getElementById('newRosterName').value = '';
     updateRosterContractorSuggestions();
     renderRosterChips();
