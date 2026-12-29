@@ -182,6 +182,7 @@ async function copyGuestLineNotice() {
     `工程名稱：${m.projectName || '現場作業（未命名）'}`,
     noticeContractor ? `承攬廠商：${noticeContractor}` : '',
     `作業時間：${m.date || ''} ${m.time || ''}｜地點：${m.location || '現場'}`,
+    ...(m.permitRefs?.length ? ['關聯作業許可：'+m.permitRefs.join('、')] : []),
     ...(m.article213NoticeNo ? [
       `法定危險作業通報編號：${m.article213NoticeNo}（設施規則第 21-3 條）`,
       '作業條件變更時，請通知管理者重新評估及通報。',

@@ -28,6 +28,11 @@ function syncFormFromCurrentMeeting() {
   document.getElementById('inputHost').value = m.host || '';
   document.getElementById('inputWorkSummary').value = m.workSummary || '';
   document.getElementById('inputNotes').value = m.notes || '';
+  const refs = byId('meetingPermitRefs');
+  if (refs) {
+    refs.hidden = !m.permitRefs?.length;
+    refs.textContent = m.permitRefs?.length ? '關聯作業許可：'+m.permitRefs.join('、') : '';
+  }
   const article213Fields = byId('article213MeetingFields');
   if (article213Fields) {
     article213Fields.classList.toggle('hidden', !m.article213PresetId);

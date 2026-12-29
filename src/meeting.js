@@ -64,6 +64,9 @@ function validMeeting(m) {
   ]) {
     if (m[key] != null && typeof m[key] !== 'string') return false;
   }
+  for (const field of ['permitRefs','permitChecks']) {
+    if (m[field] != null && (!Array.isArray(m[field]) || !m[field].every(value=>typeof value==='string'))) return false;
+  }
   if (m.article213Checks != null &&
       (!Array.isArray(m.article213Checks) || !m.article213Checks.every(item => typeof item === 'string'))) return false;
   for (const key of [
@@ -263,6 +266,7 @@ function computePdfArchiveRevision(m) {
     customPpe: m.customPpe || '',
     checks: m.checks || m.checklist || m.checkStates || null,
     preChecks: m.preChecks || [],
+    ...(m.permitRefs?.length ? {permitRefs:m.permitRefs,permitChecks:m.permitChecks || []} : {}),
     ...(m.article213PresetId ? {
       article213Checks: m.article213Checks || [],
       article213NoticeNo: m.article213NoticeNo || '',
@@ -295,7 +299,7 @@ function checkValue(m, item) {
   return '';
 }
 function meetingCheckItems(m) {
-  return [...DEFAULT_PRE_CHECKS, ...(m.article213Checks || [])];
+  return [...DEFAULT_PRE_CHECKS, ...(m.article213Checks || []), ...(m.permitChecks || [])];
 }
 function meetingAudit(m) {
   const missing = Object.keys(basicInfo).filter((k) => !m[k]?.trim());

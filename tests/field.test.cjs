@@ -871,3 +871,74 @@ test('opening the source page loads the styled app and keeps URL parameters', as
     await page.close();
   }
 });
+
+test('enterprise work permits require signatures, review and current approval before combined TBM', async t => {
+  const {host:p} = await fixture(t);
+  await p.evaluate(() => {
+    const project = {id:'site',name:'廠房',contractors:['甲工程'],pmEmail:'lead@example.test'};
+    const rows = new Map();
+    const root = {
+      get: async () => ({exists:true,data:()=>project}),
+      collection: () => ({
+        doc: id => ({id,get:async()=>({id,exists:rows.has(id),data:()=>rows.get(id)})}),
+        where: () => ({get:async()=>({docs:[]})}),
+      }),
+    };
+    const db = {
+      collection:()=>({doc:()=>root}),
+      runTransaction:async fn=>fn({get:ref=>ref.get(),set:(ref,data)=>rows.set(ref.id,data)}),
+    };
+    window.firebase = {apps:[{}],firestore:()=>db};
+    Object.assign(enterpriseState, {plan:'enterprise',user:{uid:'pm',email:project.pmEmail,name:'王工'},
+      projects:[project],selectedProjectId:project.id});
+    getLocalTimeString = ()=>'08:00';
+    switchTab(4);
+    setEnterpriseSubTab('permits');
+  });
+  const modal = p.locator('.permit-dialog');
+  const submit = modal.locator('[type=submit]');
+  for (const type of ['hotwork','lifting']) {
+    await p.locator(`.permit-types button[onclick*="${type}"]`).click();
+    await modal.locator('[name=start]').fill('07:30');
+    await modal.locator('[name=end]').fill('17:30');
+    for (const input of await modal.locator('input[type=text],textarea').all()) await input.fill('測試作業');
+    for (const input of await modal.locator('input[type=number]').all()) await input.fill('100');
+    for (const box of await modal.locator('input[type=checkbox]').all()) await box.check();
+    if (type === 'lifting') await modal.locator('[type=file]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+    await submit.click();
+    assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
+    await ink(p,'permit-applicant');
+    if (type==='hotwork') await ink(p,'permit-watch');
+    await submit.click();
+    await modal.waitFor({state:'hidden'});
+    await p.getByText('檢視與審核',{exact:true}).click();
+    await modal.locator('select').selectOption('approved');
+    await modal.locator('[name=comment]').fill('核對完成');
+    await ink(p,'permit-review');
+    await submit.click();
+    await modal.waitFor({state:'hidden'});
+  }
+  const download = p.waitForEvent('download');
+  await p.getByText('A4 PDF',{exact:true}).first().click();
+  assert.match((await download).suggestedFilename(),/^LT-.*\.pdf$/);
+  for (const box of await p.locator('[name=tbmPermit]').all()) await box.check();
+  p.once('dialog',d=>d.accept());
+  await p.getByText('帶入今日工具箱會議').click();
+  await p.waitForSelector('#meetingPermitRefs');
+  const meeting=await p.evaluate(()=>currentMeeting);
+  assert.equal(meeting.permitRefs.length,2);
+  assert.equal(meeting.permitChecks.length,6);
+  assert.equal(meeting.preChecks.length,0);
+  assert.deepEqual(meeting.selectedPresets.sort(),['hotwork','lifting']);
+  assert.equal(new Set(meeting.ppe).size,meeting.ppe.length);
+  await p.evaluate(()=>{switchTab(4);setEnterpriseSubTab('permits');});
+  await p.locator('.permit-row').filter({hasText:'動火作業'}).getByText('檢視紀錄').click();
+  await modal.locator('[name=note]').fill('監火巡視完成');
+  await modal.locator('[name=result]').fill('完工後復查完成');
+  await modal.locator('[name=close]').check();
+  await ink(p,'permit-close');
+  await submit.click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await p.locator('[name=tbmPermit]').count(),1);
+  assert.equal(await p.getByText('已結案',{exact:true}).filter({visible:true}).count(),1);
+});
