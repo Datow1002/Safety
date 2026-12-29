@@ -28,6 +28,12 @@ function syncFormFromCurrentMeeting() {
   document.getElementById('inputHost').value = m.host || '';
   document.getElementById('inputWorkSummary').value = m.workSummary || '';
   document.getElementById('inputNotes').value = m.notes || '';
+  const article213Fields = byId('article213MeetingFields');
+  if (article213Fields) {
+    article213Fields.classList.toggle('hidden', !m.article213PresetId);
+    byId('article213MeetingReminder').textContent = m.article213PresetId ? ARTICLE_21_3_REMINDER : '';
+    byId('inputArticle213NoticeNo').value = m.article213NoticeNo || '';
+  }
   requestAnimationFrame(autoResizeAllTextareas);
 
   const signerContractor = document.getElementById('signerContractorInput');
@@ -63,6 +69,9 @@ function onFormFieldInput() {
   m.host = document.getElementById('inputHost').value.trim();
   m.workSummary = document.getElementById('inputWorkSummary').value.trim();
   m.notes = document.getElementById('inputNotes').value.trim();
+  if (m.article213PresetId && window.isEnterprisePlanActive()) {
+    m.article213NoticeNo = normalizeArticle213NoticeNo(byId('inputArticle213NoticeNo').value);
+  }
 
   const signerContractor = document.getElementById('signerContractorInput');
   if (signerContractor && (!signerContractor.value || signerContractor.value === previousContractor))
@@ -259,6 +268,11 @@ function cloneMeetingAsToday(sourceDocNo = null) {
     docNo: `TBM-${dateStr.replace(/-/g, '')}-${pin}`,
     pin: pin,
     ...(src.enterpriseProjectId ? {enterpriseProjectId:src.enterpriseProjectId} : {}),
+    ...(src.article213PresetId ? {
+      article213PresetId: src.article213PresetId,
+      article213Checks: [...(src.article213Checks || [])],
+      article213NoticeNo: src.article213NoticeNo || '',
+    } : {}),
     projectName: src.projectName || '',
     location: src.location || '',
     date: dateStr,
@@ -294,7 +308,9 @@ function cloneMeetingAsToday(sourceDocNo = null) {
       if (typeof flashFieldAttention === 'function') flashFieldAttention(w);
     }
   });
-  showToast(`已沿用開今日新單（${formatDisplayDocNo(window.currentMeeting.docNo)}），請重新確認天氣與勤前檢點`, 'success');
+  showToast(src.article213PresetId
+    ? '已沿用開今日新單，請重新確認作業條件、通報編號與勤前檢點。'
+    : `已沿用開今日新單（${formatDisplayDocNo(window.currentMeeting.docNo)}），請重新確認天氣與勤前檢點`, 'success');
 }
 
 function updateKpiDashboardStrip() {

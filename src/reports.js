@@ -61,6 +61,11 @@ function computeMeetingIntegrityCode(m) {
     ct: m?.controls || [],
     pc: m?.preChecks || [],
     na: m?.notApplicable || [],
+    ...(m?.article213PresetId ? {
+      article213PresetId: m.article213PresetId,
+      article213Checks: m.article213Checks || [],
+      article213NoticeNo: m.article213NoticeNo || '',
+    } : {}),
     ws: m?.workSummary || '',
     wt: m?.weather || '',
     nt: m?.notes || '',
@@ -171,7 +176,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
       ? ppes.map((p) => `<span style="display:inline-block; margin-right:10px; white-space:nowrap;">■ ${escapeHtml(p)}</span>`).join('')
       : '<span style="color:#64748b;">無特別指定</span>';
 
-  const preCheckHtml = DEFAULT_PRE_CHECKS.map((c) => {
+  const preCheckHtml = meetingCheckItems(m).map((c) => {
     const state = checkValue(m, c);
     const mark = state === 'ok' ? '■' : state === 'na' ? '－' : '□';
     const suffix = state === 'na' ? '（不適用）' : '';
@@ -251,6 +256,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
           <th>作業摘要</th><td colspan="3" style="font-size:10px; white-space:pre-line;">${escapeHtml(m.workSummary || '-')}</td>
           <th>主持人</th><td style="text-align:center; font-weight:700;">${escapeHtml(m.host || '-')}</td>
         </tr>
+        ${m.article213NoticeNo ? `<tr><th colspan="2">第 21-3 條通報編號</th><td colspan="4" style="overflow-wrap:anywhere;">${escapeHtml(m.article213NoticeNo)}</td></tr>` : ''}
       </table>
 
       `}

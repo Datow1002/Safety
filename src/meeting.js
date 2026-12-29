@@ -59,9 +59,13 @@ function validMeeting(m) {
     'date',
     'notes',
     'workSummary',
+    'article213PresetId',
+    'article213NoticeNo',
   ]) {
     if (m[key] != null && typeof m[key] !== 'string') return false;
   }
+  if (m.article213Checks != null &&
+      (!Array.isArray(m.article213Checks) || !m.article213Checks.every(item => typeof item === 'string'))) return false;
   for (const key of [
     'selectedPresets',
     'hazards',
@@ -259,6 +263,10 @@ function computePdfArchiveRevision(m) {
     customPpe: m.customPpe || '',
     checks: m.checks || m.checklist || m.checkStates || null,
     preChecks: m.preChecks || [],
+    ...(m.article213PresetId ? {
+      article213Checks: m.article213Checks || [],
+      article213NoticeNo: m.article213NoticeNo || '',
+    } : {}),
     notApplicable: m.notApplicable || [],
     naChecks: m.naChecks || [],
     photos: photosSig,
@@ -286,9 +294,13 @@ function checkValue(m, item) {
   if (m.notApplicable?.includes(item)) return 'na';
   return '';
 }
+function meetingCheckItems(m) {
+  return [...DEFAULT_PRE_CHECKS, ...(m.article213Checks || [])];
+}
 function meetingAudit(m) {
   const missing = Object.keys(basicInfo).filter((k) => !m[k]?.trim());
-  const incomplete = DEFAULT_PRE_CHECKS.filter((c) => !checkValue(m, c));
+  const checks = meetingCheckItems(m);
+  const incomplete = checks.filter((c) => !checkValue(m, c));
   const hazardMissing = !m.hazards.some((h) => h.trim()),
     measureMissing = !m.measures.some((h) => h.trim());
   const sigsList = (m.signatures || []).filter(Boolean);
@@ -315,11 +327,11 @@ function meetingAudit(m) {
     {
       key: 'checks',
       title: '勤前檢點',
-      label: `檢點 ${DEFAULT_PRE_CHECKS.length - incomplete.length}/${DEFAULT_PRE_CHECKS.length}`,
+      label: `檢點 ${checks.length - incomplete.length}/${checks.length}`,
       ok: !incomplete.length,
       detail: incomplete.length
         ? `還有 ${incomplete.length} 項待確認`
-        : `已確認 ${DEFAULT_PRE_CHECKS.filter((c) => checkValue(m, c) === 'ok').length} 項，其餘不適用`,
+        : `已確認 ${checks.filter((c) => checkValue(m, c) === 'ok').length} 項，其餘不適用`,
       target: 'preChecksContainer',
     },
     {
@@ -505,7 +517,7 @@ function renderAuditChecklist() {
 
 function renderPreChecksList() {
   const m = window.currentMeeting;
-  byId('preChecksContainer').innerHTML = DEFAULT_PRE_CHECKS.map(
+  byId('preChecksContainer').innerHTML = meetingCheckItems(m).map(
     (item, index) =>
       `<label><span>${escapeHtml(item)}</span><select aria-label="${escapeHtml(item)}" data-state="${checkValue(m, item)}" onchange="changeCheck(${index},this)">
         ${[
@@ -523,7 +535,8 @@ function renderPreChecksList() {
 
 function changeCheck(index, select) {
   const m = window.currentMeeting,
-    item = DEFAULT_PRE_CHECKS[index];
+    item = meetingCheckItems(m)[index];
+  if (!item) return;
   if (typeof canUpdateMeetingFields === 'function' && !canUpdateMeetingFields(m)) {
     select.value = checkValue(m, item);
     select.dataset.state = select.value;

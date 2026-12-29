@@ -768,3 +768,75 @@ test('A4 9-signer pagination has no duplicate slot numbers, docNo is masked, sta
   });
   assert.deepEqual(coalescedOk, [true, true]);
 });
+
+test('enterprise Article 21-3 template opens a fresh meeting and preserves its notice in exports', async (t) => {
+  const { host } = await fixture(t);
+  await setup(host);
+  const previous = await host.evaluate(async () => {
+    const project = { id: 'p1', name: '屋頂修繕', code: 'P1', contractors: ['甲公司'], article213NoticeNo: 'R-001' };
+    const ref = {
+      collection: () => ref, doc: () => ref, where: () => ref,
+      get: async () => ({ exists: true, data: () => project, docs: [] }),
+    };
+    window.firebase = { apps: [{}], firestore: () => ref };
+    const ent = window.enterpriseState;
+    Object.assign(ent, {
+      user: { uid: 'u1', name: '負責人', email: 'pm@example.test' }, plan: 'pro',
+      projects: [project], selectedProjectId: project.id,
+    });
+    window.setEnterpriseSubTab('archive');
+    switchTab(4);
+    return window.currentMeeting.docNo;
+  });
+  const template = host.getByRole('button', { name: '易踏穿屋頂作業・開新單' });
+  assert.equal(await template.count(), 0);
+  await host.evaluate(() => {
+    window.enterpriseState.plan = 'enterprise';
+    window.setEnterpriseSubTab('archive');
+  });
+  host.once('dialog', dialog => dialog.accept());
+  await template.click();
+  await host.waitForFunction(docNo => window.currentMeeting.docNo !== docNo, previous);
+  assert.equal(await host.locator('#inputArticle213NoticeNo').inputValue(), 'R-001');
+  assert.equal(await host.locator('#inputWorkSummary').inputValue(), '易踏穿屋頂作業');
+  assert.equal(await host.locator('#preChecksContainer select').count(), 6);
+  assert.equal(await host.locator('#preChecksContainer select').last().inputValue(), '');
+  await host.locator('#inputArticle213NoticeNo').fill('R-002<&>');
+  await host.evaluate(() => {
+    relayReady = true;
+    buildGuestSigningUrl = () => 'https://tbm.invalid/Safety/?g=1';
+    copyTextSafe = async text => { window.copiedNotice = text; return true; };
+  });
+  const result = await host.evaluate(async () => {
+    const meeting = window.currentMeeting;
+    meeting.hazards.push('甲', '乙', '丙', '丁', '戊');
+    await copyGuestLineNotice();
+    const articleNotice = window.copiedNotice;
+    const report = buildA4PagesPlan(meeting).pagesHtml.join('');
+    const oldMeeting = { ...meeting };
+    delete oldMeeting.article213NoticeNo;
+    delete oldMeeting.article213PresetId;
+    delete oldMeeting.article213Checks;
+    window.enterpriseState.records = [
+      { id: 'article', docNo: meeting.docNo, payload: meeting, workSummary: '屋頂告知', status: 'pending' },
+      { id: 'old', docNo: 'old', payload: oldMeeting, workSummary: '一般案件', status: 'pending' },
+    ];
+    window.setEnterpriseArchiveFilter('article213');
+    window.currentMeeting = oldMeeting;
+    await copyGuestLineNotice();
+    return {
+      articleNotice,
+      ordinaryNotice: window.copiedNotice,
+      archive: document.getElementById('enterpriseProjectsMount').textContent,
+      report,
+    };
+  });
+  assert.match(result.articleNotice, /法定危險作業通報編號：R-002<&>/);
+  assert.match(result.articleNotice, /共 7 項危害及對應防災措施/);
+  assert.match(result.articleNotice, /作業條件變更.*重新評估及通報/);
+  assert.match(result.articleNotice, /12 小時/);
+  assert.doesNotMatch(result.ordinaryNotice, /法定危險作業通報編號/);
+  assert.match(result.report, /R-002&lt;&amp;&gt;/);
+  assert.match(result.archive, /屋頂告知/);
+  assert.doesNotMatch(result.archive, /一般案件/);
+});
