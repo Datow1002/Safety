@@ -840,3 +840,34 @@ test('enterprise Article 21-3 template opens a fresh meeting and preserves its n
   assert.match(result.archive, /屋頂告知/);
   assert.doesNotMatch(result.archive, /一般案件/);
 });
+
+test('opening the source page loads the styled app and keeps URL parameters', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route('**/*', route => {
+      const request = new URL(route.request().url());
+      if (request.origin !== 'https://tbm.invalid') return route.abort();
+      const file = request.pathname === '/Safety/src/page.html'
+        ? path.join(__dirname, '../src/page.html') : index;
+      return route.fulfill({ path: file, contentType: 'text/html' });
+    });
+    for (const width of [390, 1157]) {
+      await page.setViewportSize({ width, height: 840 });
+      await page.goto(url + 'src/page.html?test=1#section', { waitUntil: 'commit' });
+      await page.waitForURL(url + 'index.html?test=1#section');
+      await page.waitForSelector('#hazardPresetsGrid button');
+      assert.equal(await page.isVisible('#inputNotes'), true);
+      assert.equal(await page.isVisible('#signerNameInput'), false);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      const summary = await page.locator('#inputWorkSummary').boundingBox();
+      const location = await page.locator('#inputLocation').boundingBox();
+      assert.ok(Math.abs(summary.x + summary.width - location.x - location.width) < 2);
+      await page.click(width < 1024 ? '#mobNav-2' : '#tabBtn-2');
+      assert.equal(await page.isVisible('#inputNotes'), false);
+      assert.equal(await page.isVisible('#signerNameInput'), true);
+      await page.click(width < 1024 ? '#mobNav-1' : '#tabBtn-1');
+    }
+  } finally {
+    await page.close();
+  }
+});

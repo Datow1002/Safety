@@ -174,7 +174,7 @@ input[type='checkbox'] {
 .meeting-grid > div:nth-child(n + 3):nth-child(-n + 5) {
   grid-column: span 2;
 }
-.meeting-grid > div:last-child {
+.meeting-grid > .meeting-full-row {
   grid-column: 1/-1;
 }
 .meeting-grid label {

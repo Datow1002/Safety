@@ -295,6 +295,10 @@ function minifyJsPreserveGlobals(source) {
 
 async function build() {
   const template = read('src/page.html');
+  const sourceEntry = /<!-- SOURCE_ENTRY -->[\s\S]*?<!-- END_SOURCE_ENTRY -->/;
+  if (!sourceEntry.test(template) || !template.includes('<!-- APP -->')) {
+    throw new Error('Missing page template markers for styles or scripts');
+  }
   const scripts = [
     'presets',
     'app',
@@ -345,7 +349,7 @@ async function build() {
     COPYRIGHT_NOTICE +
     ' -->\n' +
     template
-      .replace('<!-- CSS -->', () => '<style>\n' + css + '\n</style>')
+      .replace(sourceEntry, () => '<style>\n' + css + '\n</style>')
       .replace(
         '<!-- APP -->',
         () =>
