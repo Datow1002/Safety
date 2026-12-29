@@ -872,7 +872,7 @@ test('opening the source page loads the styled app and keeps URL parameters', as
   }
 });
 
-test('enterprise work permits require signatures, review and current approval before combined TBM', async t => {
+async function permitFixture(t) {
   const {host:p} = await fixture(t);
   await p.evaluate(() => {
     const project = {id:'site',name:'廠房',contractors:['甲工程'],pmEmail:'lead@example.test'};
@@ -895,6 +895,11 @@ test('enterprise work permits require signatures, review and current approval be
     switchTab(4);
     setEnterpriseSubTab('permits');
   });
+  return p;
+}
+
+test('enterprise work permits require signatures, review and current approval before combined TBM', async t => {
+  const p = await permitFixture(t);
   const modal = p.locator('.permit-dialog');
   const submit = modal.locator('[type=submit]');
   for (const type of ['hotwork','lifting']) {
@@ -941,4 +946,67 @@ test('enterprise work permits require signatures, review and current approval be
   await modal.waitFor({state:'hidden'});
   assert.equal(await p.locator('[name=tbmPermit]').count(),1);
   assert.equal(await p.getByText('已結案',{exact:true}).filter({visible:true}).count(),1);
+});
+
+test('work plans preserve reviewed revisions, generate A4 sections and flow through permits to TBM', async t=>{
+  const p = await permitFixture(t);
+  await p.getByText('作業計畫書',{exact:true}).click();
+  const modal = p.locator('.permit-dialog');
+  const submit = modal.locator('[type=submit]');
+  const types = p.locator('.plan-types button');
+  assert.equal(await types.count(),7);
+  for (const card of await types.all()) {
+    await card.click();
+    assert.ok(await modal.locator('.plan-risk').count()>0);
+    await modal.getByText('關閉',{exact:true}).click();
+  }
+  await types.first().click();
+  await modal.locator('input[type=text],textarea').evaluateAll(fields=>{
+    for(const field of fields) field.value='作業測試';
+  });
+  for (const input of await modal.locator('input[type=number]').all()) await input.fill('100');
+  await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  await ink(p,'permit-planner');
+  await submit.click();
+  await modal.waitFor({state:'hidden'});
+  async function approve(){
+    await p.getByText('檢視與審核',{exact:true}).click();
+    await modal.locator('select').selectOption('approved');
+    await modal.locator('[name=comment]').fill('完成審核');
+    await ink(p,'permit-review');
+    await submit.click();
+    await modal.waitFor({state:'hidden'});
+  }
+  assert.equal(await p.getByText('產生作業許可',{exact:true}).count(),0);
+  await approve();
+  await p.getByText('建立新版',{exact:true}).click();
+  await modal.locator('[name=reason]').fill('變更吊運路線');
+  await ink(p,'permit-planner');
+  await submit.click();
+  await modal.waitFor({state:'hidden'});
+  await approve();
+  assert.equal(await p.getByText('產生作業許可',{exact:true}).count(),1);
+  assert.deepEqual(await p.evaluate(()=>enterpriseState.plans.map(row=>row.status)),['approved','superseded']);
+  const download = p.waitForEvent('download',{timeout:30000});
+  await p.getByText('A4 PDF',{exact:true}).first().click();
+  const file = await download;
+  assert.match(file.suggestedFilename(),/-R02.pdf$/);
+  const pdf = require('node:fs').readFileSync(await file.path(),'latin1');
+  assert.ok(pdf.match(/\/Type\s*\/Page\b/g).length>=8);
+  await p.getByText('產生作業許可',{exact:true}).click();
+  assert.equal(await modal.getAttribute('aria-label'),'吊掛作業許可單');
+  assert.equal(await modal.locator('[name=task]').inputValue(),'作業測試');
+  await modal.locator('[name=start]').fill('08:00');
+  await modal.locator('[name=end]').fill('17:00');
+  for (const box of await modal.locator('input[type=checkbox]').all()) await box.check();
+  await ink(p,'permit-applicant');
+  await submit.click();
+  await modal.waitFor({state:'hidden'});
+  await approve();
+  await p.locator('[name=tbmPermit]').check();
+  p.once('dialog',d=>d.accept());
+  await p.getByText('帶入今日工具箱會議').click();
+  await p.waitForSelector('#meetingPermitRefs');
+  assert.match(await p.innerText('#meetingPermitRefs'),/PL-.*-R02/);
+  assert.ok(await p.evaluate(()=>currentMeeting.hazards.includes('作業測試')));
 });

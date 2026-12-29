@@ -1,0 +1,245 @@
+// Plan details are captured at submission so the signed document survives template changes.
+const WORK_PLANS = {
+  lifting: ['吊掛作業計畫書', '吊點、重心與索具配置', '荷重表依據、作業半徑與限制', '吊運順序、試吊及落位方式'],
+  confined: ['局限空間作業計畫書', '空間構造、出入口及進出管制', '能源隔離、通風與測定頻率', '異常撤離與救援分工'],
+  height: ['高處作業及墜落災害防止計畫書', '作業面、開口與屋面承載', '防墜設施配置與檢查', '上下動線及墜落救援'],
+  hotwork: ['動火作業防火計畫書', '火源及可燃物分布', '火花飛散範圍及防火隔離', '監火分工與復查時程'],
+  'panel-loto': ['停送電及能源隔離計畫書', '能源清冊及隔離順序', '驗證方式與交接程序', '解除管制、復電及通知'],
+  excavation: ['開挖作業計畫書', '地質、地下水及鄰近設施', '分段開挖與支撐順序', '監測、異常及撤離條件'],
+  moving: ['大型設備搬運及定位計畫書', '搬運路線、淨空及樓板承載依據', '頂升、移運與防傾倒措施', '定位、固定及驗收程序'],
+};
+
+async function requireCurrentPlan(tx, ref, id, type) {
+  const plan = (await tx.get(ref.collection('plans').doc(id))).data();
+  if (!plan || plan.status !== 'approved' || plan.type !== type)
+    throw Error('關聯計畫已變更，請重新確認核准版本');
+}
+
+function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writable, compressInspectionPhoto,
+  renderEnterpriseWorkspace, field, dialog, action, signature, openPermit}) {
+  const esc = escapeHtml;
+  const statuses = {pending:'待審核', approved:'已核准', rejected:'已退回', superseded:'已改版'};
+  const riskLabels = ['作業步驟','危害因素','原始風險','防護措施','殘餘風險','負責人'];
+  const find = id => ent.plans.find(row=>row.id===id);
+  const name = row => row.title || WORK_PLANS[row.type][0];
+
+  function panel(project) {
+    const canEdit = writable(project);
+    const cards = Object.entries(WORK_PLANS).map(([type,[title]]) =>
+      `<button type="button" onclick="workPermits.plans.edit('${type}')"><i class="fa-solid ${PERMIT_TYPES[type].icon}"></i>${title}<span>＋</span></button>`).join('');
+    const records = ent.plans.filter(row=>Object.hasOwn(WORK_PLANS,row.type)).map(row=>{
+      const id = eventArg(row.id);
+      const review = row.status==='pending' && canEdit && isPmOrAdmin(project);
+      return `<div class="permit-row"><div class="plan-meta"><strong>${esc(name(row))} · ${esc(row.task)}</strong>
+        <small>${esc(row.id)} ｜ ${esc(row.contractor)} ｜ ${esc(row.location)}</small>
+        <small>${esc(row.period)} ｜ ${esc(statuses[row.status])}</small></div>
+        ${action(review?'檢視與審核':'檢視計畫',`workPermits.plans.view('${id}')`)}
+        ${action('A4 PDF',`workPermits.plans.pdf('${id}')`)}
+        ${canEdit && !row.successor && ['approved','rejected'].includes(row.status) ?
+          action('建立新版',`workPermits.plans.edit('${row.type}','${id}')`) : ''}
+        ${canEdit && row.status==='approved' ? action('產生作業許可',`workPermits.plans.issue('${id}')`,true):''}</div>`;
+    });
+    return `<div class="permit-panel">
+      ${canEdit ? `<h3>新增作業計畫書</h3><div class="permit-types plan-types">${cards}</div>` : ''}
+      <h3>計畫書與歷次版本</h3>
+      ${ent.detailErrors?.includes('plans') ? '<p role="alert">無法讀取計畫書，請確認專案權限。</p>' :
+        records.join('') || '<p>核准後可從計畫書產生每日作業許可，再帶入工具箱會議。</p>'}
+    </div>`;
+  }
+
+  async function save(project, user, id, data, previous, review = false) {
+    const current = () => ent.user?.uid===user.uid && getProj()?.id===project.id && writable(getProj());
+    if (!current()) throw Error('專案已切換，請重新開啟');
+    const changes = await withProject(getDb(), project, async (tx,ref,live)=>{
+      const plans = ref.collection('plans');
+      const doc = plans.doc(id);
+      const prior = (await tx.get(doc)).data();
+      if (!current() || live.name!==project.name || (!isPmOrAdmin(live) && !live.memberEmails?.includes(user.email)))
+        throw Error('專案或成員權限已變更');
+      const updates = [];
+      const updatedAt = Date.now();
+      if (review) {
+        if (!isPmOrAdmin(live) || prior?.status!=='pending' || prior.submittedAt!==previous.submittedAt)
+          throw Error('請確認審核權限及目前版本');
+        if (data.status==='approved' && prior.replaces) {
+          const old = (await tx.get(plans.doc(prior.replaces))).data();
+          if (old?.status!=='approved') throw Error('原核准版本已變更，請重新整理');
+          updates.push({...old,id:prior.replaces,status:'superseded',updatedAt});
+        }
+      } else {
+        if (prior) throw Error('此版本已送出，請重新整理');
+        if (previous) {
+          const parent = (await tx.get(plans.doc(previous.id))).data();
+          if (!parent || parent.successor || parent.status!==previous.status || !['approved','rejected'].includes(parent.status))
+            throw Error('計畫已有新版，請重新整理');
+          updates.push({...parent,id:previous.id,successor:id});
+        }
+      }
+      const next = {...prior,...data,id,updatedAt};
+      if (new TextEncoder().encode(JSON.stringify(next)).length > 930*1024) throw Error('文件過大，請縮小圖片後再送出');
+      updates.unshift(next);
+      for (const row of updates) tx.set(plans.doc(row.id),row);
+      return updates;
+    });
+    if (!current()) return;
+    ent.plans = [...changes,...ent.plans.filter(item=>!changes.some(row=>row.id===item.id))];
+    renderEnterpriseWorkspace();
+    showToast('已儲存計畫書','success');
+  }
+
+  function riskLine(values = []) {
+    return `<fieldset class="plan-risk"><div class="permit-grid">${riskLabels.map((label,i)=>
+      field('risk'+i,label,values[i] || '')).join('')}</div>
+      ${action('移除此步驟',"this.closest('fieldset').remove()")}</fieldset>`;
+  }
+
+  function edit(type, previousId) {
+    const project = getProj(), user = ent.user;
+    const previous = previousId && find(previousId);
+    if (!writable(project) || !Object.hasOwn(WORK_PLANS,type) || (previousId && !previous)) return;
+    const [title,...specific] = WORK_PLANS[type];
+    const root = previous?.root || 'PL-'+generateMeetingKey();
+    const revision = (previous?.revision || 0)+1;
+    const id = root+'-R'+String(revision).padStart(2,'0');
+    const preset = HAZARD_PRESETS.find(row=>row.id===(type==='moving'?'chiller-rigging':type));
+    const risks = previous?.risks || preset.hazards.map((hazard,i)=>['',hazard,'',preset.measures[i] || '','','']);
+    const labels = [...PERMIT_TYPES[type].fields,...specific];
+    const area = (key,label)=>`<label>${label}<textarea required name="${key}" rows="3" maxlength="650">${esc(previous?.[key])}</textarea></label>`;
+    const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
+      <div class="permit-grid">${field('task','作業名稱',previous?.task)}
+      ${field('location','作業地點',previous?.location)}
+      ${field('contractor','承攬廠商',previous?.contractor || project.contractors?.[0])}
+      ${field('period','預定施工期間',previous?.period)}
+      ${field('manager','現場負責人',previous?.manager || user.name)}
+      ${field('recipient','送審單位',previous?.recipient || project.client)}</div>
+      ${previous ? field('reason','改版原因及變更範圍') : ''}
+      <h3>施工方法與人員配置</h3>
+      <div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
+        /（kg|（m）/.test(label)?'number':'text')).join('')}</div>
+      ${area('procedure','施工順序、各階段負責人與查驗點')}
+      ${area('controls','現場防護措施與停工條件')}
+      <h3>風險評估</h3>
+      ${field('criteria','風險分級依據及可接受標準',previous?.criteria)}
+      <p>請依現場條件修訂範例危害與措施，逐項填寫採取措施前後的風險。</p>
+      <div class="risk-lines">${risks.map(riskLine).join('')}</div>
+      <button type="button" class="permit-action add-risk">＋ 新增作業步驟</button>
+      ${area('emergency','緊急應變、通報聯絡人及救援動線')}
+      <h3>配置圖與附件</h3>
+      ${previous ? '<p>新版沿用原圖與附件，重新選檔可替換。</p>':''}
+      <label>現場配置圖<input type="file" accept="image/*" name="diagram" ${previous?'':'required'}></label>
+      <label>補充附件（選填，最多兩張圖片）<input type="file" accept="image/*" name="attachments" multiple></label>
+      ${previous?.attachments?.length ? '<label><input type="checkbox" name="removeFiles"> 清除原附件</label>':''}
+      ${signature('planner','編製人簽名')}`, '送交主管審核', async (data,ink)=>{
+        const value = key=>data.get(key).trim();
+        const entries = data.getAll('risk0').map((_,index)=>riskLabels.map((label,i)=>data.getAll('risk'+i)[index].trim()));
+        if (!entries.length) throw Error('請至少評估一個步驟');
+        const details = labels.map((label,i)=>({label,value:value('detail'+i)}));
+        if (type==='lifting' && (+details[6].value<+details[1].value || +details[6].value>+details[5].value))
+          throw Error('請核對吊物重量、總吊重與該工況額定荷重');
+        const files = data.getAll('attachments').filter(file=>file.size);
+        if (files.length>2) throw Error('最多上傳兩張補充附件');
+        const fields = ['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'];
+        const row = {...Object.fromEntries(fields.map(key=>[key,value(key)])),type,title,root,revision,
+          project:project.name, client:project.client || '',status:'pending',details,risks:entries,
+          reason:previous?value('reason'):'初版',replaces:previous?.status==='approved'?previous.id:previous?.replaces || '',
+          planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:ink('planner'),
+          diagram:data.get('diagram').size ? await compressInspectionPhoto(data.get('diagram')) : previous?.diagram,
+          attachments:files.length ? await Promise.all(files.map(compressInspectionPhoto)) :
+            data.has('removeFiles')?[]:previous?.attachments || []};
+        if (!row.diagram) throw Error('請上傳配置圖');
+        await save(project,user,id,row,previous);
+      });
+    form.querySelector('.add-risk').onclick = ()=>form.querySelector('.risk-lines').insertAdjacentHTML('beforeend',riskLine());
+  }
+
+  function sections(row) {
+    const line = (key,value) => `<div><strong>${esc(key)}</strong><span>${esc(value)}</span></div>`;
+    const image = (label,url) => imageSource(url) ?
+      `<div class="plan-image"><strong>${esc(label)}</strong><img src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
+    const signatureLine = (label,url) => imageSource(url) ?
+      `<div><strong>${esc(label)}</strong><img style="max-height:72px" src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
+    return [
+      ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
+        line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
+        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason)]],
+      ['施工流程與配置', [...row.details.map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
+      ['風險評估表', [line('評估依據',row.criteria),...row.risks.map((risk,index)=>
+        `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
+          `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>')}</span></div>`)]],
+      ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
+      ['附件',row.attachments.length ? row.attachments.map((file,i)=>image('附件 '+(i+1),file)) : [line('附件','無補充附件')]],
+      ['簽核紀錄',[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt),signatureLine('編製人簽名',row.plannerInk),
+        line('專案審核',row.review || '待審核'),signatureLine('主管簽名',row.reviewInk),line('送審單位意見','　\n　\n　'),line('簽章與日期','　\n　\n　')]],
+    ];
+  }
+
+  function view(id) {
+    const row = find(id), project = getProj(), user = ent.user;
+    if (!row || !user || !window.isEnterprisePlanActive()) return;
+    const sheet = `<p>${esc(id)} · ${esc(statuses[row.status])}</p>`+sections(row).map(([title,lines])=>
+      `<h3>${title}</h3><article class="permit-sheet">${lines.join('')}</article>`).join('');
+    if (!writable(project) || !isPmOrAdmin(project) || row.status!=='pending') return dialog(name(row),sheet);
+    dialog(name(row),sheet+`<label>主管審核<select name="decision" required><option value="">請選擇</option>
+      <option value="approved">核准</option><option value="rejected">退回修訂</option></select></label>
+      ${field('comment','審核意見')}${signature('review','審核人簽名')}`, '確認簽核', async (data,ink)=>{
+        await save(project,user,id,{status:data.get('decision'),reviewInk:ink('review'),
+          review:user.name+' ｜ '+user.email+' ｜ '+new Date().toISOString()+'\n'+data.get('comment')},row,true);
+      });
+  }
+
+  async function pdf(id) {
+    const row = find(id);
+    if (!row || !ent.user || !window.isEnterprisePlanActive()) return;
+    const stage = document.createElement('div');
+    stage.className = 'plan-print';
+    document.body.appendChild(stage);
+    try {
+      const pages = [];
+      const toc = [];
+      const addPage = heading=>{
+        const page = document.createElement('section');
+        page.innerHTML = `<header>${esc(name(row))} ｜ ${esc(id)} ｜ ${esc(statuses[row.status])}</header>
+          <h2>${esc(heading)}</h2><article class="permit-sheet"></article><footer></footer>`;
+        stage.appendChild(page);
+        pages.push(page);
+        return page.querySelector('article');
+      };
+      const cover = addPage(name(row));
+      cover.parentElement.classList.add('plan-cover');
+      cover.innerHTML = [row.project,row.task,row.contractor,row.period,'送審單位　'+row.recipient].map(text=>`<p>${esc(text)}</p>`).join('');
+      const index = addPage('目錄');
+      await document.fonts.ready;
+      for (const [heading,lines] of sections(row)) {
+        toc.push([heading,pages.length+1]);
+        let sheet = addPage(heading);
+        for (const html of lines) {
+          sheet.insertAdjacentHTML('beforeend',html);
+          const block = sheet.lastElementChild;
+          await Promise.all([...block.querySelectorAll('img')].map(img=>img.decode()));
+          if (sheet.offsetHeight>904) {
+            sheet = addPage(heading+'（續）');
+            sheet.appendChild(block);
+            if (sheet.offsetHeight>904) throw Error('單項內容過長，請分段填寫');
+          }
+        }
+      }
+      index.innerHTML = toc.map(([heading,page])=>`<div><strong>${heading}</strong><span>第 ${page} 頁</span></div>`).join('');
+      const doc = new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+      for (const [i,page] of pages.entries()) {
+        page.querySelector('footer').textContent = row.id+'　｜　'+(i+1)+' / '+pages.length;
+        const canvas = await html2canvas(page,{scale:1.6,backgroundColor:'#fff',logging:false});
+        if (i) doc.addPage();
+        doc.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);
+        canvas.width = canvas.height = 0;
+      }
+      triggerBlobDownload(doc.output('blob'),row.id+'.pdf');
+    } catch(e) { showToast('計畫書匯出失敗：'+e.message,'error'); }
+    finally { stage.remove(); }
+  }
+
+  function issue(id) {
+    const row = find(id);
+    if (row?.status==='approved') openPermit(row.type,row);
+  }
+  return {panel,edit,view,pdf,issue};
+}
