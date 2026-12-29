@@ -174,7 +174,7 @@ input[type='checkbox'] {
 .meeting-grid > div:nth-child(n + 3):nth-child(-n + 5) {
   grid-column: span 2;
 }
-.meeting-grid > div:last-child {
+.meeting-grid > .meeting-full-row {
   grid-column: 1/-1;
 }
 .meeting-grid label {
@@ -1393,3 +1393,80 @@ body.kb-open #hostMobileBottomNav {
 #archiveScroll { overflow:auto; overscroll-behavior:contain; flex:1; min-height:0; }
 #archiveScale { display:flex; justify-content:center; align-items:flex-start; overflow:hidden; }
 @media print { #archiveViewer[open] { display:none !important; } }
+
+/* Project permits */
+.permit-panel {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 14px;
+  padding: 18px;
+  background: #f6f9fb;
+  font-size: .83rem;
+  color: #33465a;
+  overflow-wrap: anywhere;
+}
+.permit-panel h3 { font-size: 1rem; font-weight: 800; color: #10283c; }
+.permit-bar, .permit-row, .permit-row label, .permit-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.permit-bar, .permit-row { justify-content: space-between; flex-wrap: wrap; }
+.permit-row, .permit-types button, .permit-sign {
+  border-radius: 12px;
+  border: 1px solid #d6e1ea;
+  background: white;
+  padding: 14px;
+}
+.permit-row label { flex: 1 1 260px; }
+.permit-row small { display: block; color: #50677b; margin-top: 3px; }
+.permit-row b { color: #006b61; }
+.permit-types, .permit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,230px),1fr));
+  gap: 10px;
+}
+.permit-types button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 750;
+  color: #12344e;
+  text-align: left;
+}
+.permit-types button:hover { border-color: #008678; background: #edfdf9; }
+.permit-types i { font-size: 18px; color: #00786c; }
+.permit-types button:first-child i { color: #cf480f; }
+.permit-types button span { margin-left: auto; font-size: 18px; }
+.permit-action, .permit-panel select {
+  border-radius: 8px;
+  padding: 9px 12px;
+  background: white;
+  border: 1px solid #c4d3e0;
+  font-weight: 700;
+}
+.permit-action.primary { background: #006b61; color: white; border-color: #006b61; }
+.permit-dialog { width: min(740px,96vw); max-height: 92dvh; margin: auto; border-radius: 16px; }
+.permit-dialog::backdrop { background: #10283caa; }
+.permit-panel label { font-weight: 650; min-width: 0; }
+.permit-panel input:not([type=checkbox]), .permit-panel textarea, .permit-dialog select {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin-top: 5px;
+  border: 1px solid #bdcfde;
+  padding: 9px;
+  border-radius: 8px;
+  background: white;
+  font-size: 16px;
+  font-weight: 400;
+}
+.permit-panel input[type=checkbox] { width: 20px; height: 20px; flex-shrink: 0; accent-color: #00786c; }
+.permit-sign { position: relative; }
+.permit-sign button { padding: 4px 8px; margin-left: 12px; }
+.permit-sign canvas { margin-top: 8px; width: 100%; height: 125px; background: #f6f9fb; touch-action: none; }
+.permit-sign span { position: absolute; top: 57%; left: 35%; pointer-events: none; color: #63778b; }
+.permit-sheet { border: 1px solid #d2dee8; background: white; overflow-wrap: anywhere; }
+.permit-sheet > div { display: grid; grid-template-columns: 32% minmax(0,1fr); border-bottom: 1px solid #d2dee8; }
+.permit-sheet strong { background: #edf4f8; }
+.permit-sheet > div > * { padding: 6px 9px; white-space: pre-line; }

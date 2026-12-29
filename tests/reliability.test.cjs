@@ -271,9 +271,9 @@ async function archiveFixture(){
   await c.exportEnterpriseHandoverPack();
   return {c,p,db,docs,pack:await c.verifyPack(c.file)};
 }
-test('v2 backup includes four sources and photos, rejects corruption, restores a private copy',async()=>{
+test('v3 backup includes permits and photos, rejects corruption, restores a private copy',async()=>{
   const {c,pack,db,docs}=await archiveFixture();
-  assert.deepEqual({...pack.counts},{records:1,handoverLogs:1,inspections:1,dailyLogs:1,photos:4});
+  assert.deepEqual({...pack.counts},{records:1,handoverLogs:1,inspections:1,dailyLogs:1,permits:0,photos:4});
   const raw=await c.file.text();
   await assert.rejects(c.verifyPack({text:async()=>raw.replace('before','changed')}));
   await c.restoreCopy(db,{email:'owner',name:'PM'},pack);
@@ -282,6 +282,22 @@ test('v2 backup includes four sources and photos, rejects corruption, restores a
   assert.notEqual(docs.get('projects/copy').inviteCode,'OLD');
   assert.equal(docs.get('projects/a').name,'工地');
   c.file=null;c.fail=true;await c.exportEnterpriseHandoverPack();assert.equal(c.file,null);
+});
+test('permits survive backup and restore, while old v2 backups still open',async()=>{
+  const {c,db,docs,pack}=await archiveFixture();
+  const legacy=JSON.parse(JSON.stringify(pack));
+  legacy.version=2;
+  delete legacy.rows.permits;
+  delete legacy.counts.permits;
+  const checksum=await c.packDigest(legacy);
+  const verified=await c.verifyPack({text:async()=>JSON.stringify({...legacy,checksum})});
+  await c.restoreCopy(db,{email:'owner',name:'PM'},verified);
+  docs.set('projects/a/permits/LT-1',{type:'lifting',status:'approved',diagram:'drawing'});
+  await c.exportEnterpriseHandoverPack();
+  const updated=await c.verifyPack(c.file);
+  assert.equal(updated.counts.permits,1);
+  await c.restoreCopy(db,{email:'owner',name:'PM'},updated);
+  assert.deepEqual({...docs.get('projects/copy/permits/LT-1')},docs.get('projects/a/permits/LT-1'));
 });
 test('deletion verifies backup and all collections, stops on error, resumes after interruption',async()=>{
   const {c,p,db,docs,pack}=await archiveFixture();
@@ -306,7 +322,8 @@ test('enterprise workspace renders stop days, conflict choices, deletion and res
   const mount={}, c={addEventListener:noop,escapeHtml:v=>String(v??''),byId:id=>id==='enterpriseProjectsMount'?mount:null,
     localStorage:{getItem:()=>null}, imageSource:x=>x};
   c.window=c;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
   const p={id:'a',name:'工程',adminEmails:['pm'],members:[],contractors:[]};
   const e=c.enterpriseState;
@@ -414,7 +431,8 @@ test('enterprise dashboard highlights unresolved critical items and provides bot
   const mount={},box={}, c={addEventListener:noop,escapeHtml:v=>String(v??''),imageSource:x=>x,
     byId:id=>({enterpriseProjectsMount:mount,yesterdayShortcut:box})[id],localStorage:{getItem:()=>null}};
   c.window=c;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
   const e=c.enterpriseState;
   Object.assign(e,{user:{uid:'u',email:'pm'},projects:[{id:'p',name:'工地',adminEmails:['pm']}],selectedProjectId:'p',
@@ -455,7 +473,8 @@ function roleFixture(){
   const c={addEventListener:noop,byId:key=>key in fields?{value:fields[key]}:null,showToast:v=>messages.push(v),
     openConfirmDialog:(t,m,fn)=>{messages.push(t+' '+m);callback=fn},firebase:{apps:[{}],auth:()=>auth,firestore:()=>db}};
   c.window=c;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.refreshEnterpriseProjects=async()=>{};
   Object.assign(c.enterpriseState,{user:{uid:'u',email:old,name:'甲'},projects:[project],selectedProjectId:'p'});
   return {c,live,project,fields,db,auth,logs,messages,old,next,deleted:()=>deleted,

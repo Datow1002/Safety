@@ -683,7 +683,7 @@ test('delayed IndexedDB write matches the localStorage snapshot',async()=>{
 });
 function localPad(){
   const c=compiledApp(),fields={};
-  c.document.getElementById=id=>fields[id]??={value:'',classList:{add:noop,remove:noop}};
+  c.document.getElementById=id=>fields[id]??={value:'',classList:{add:noop,remove:noop,toggle:noop}};
   Object.assign(c,{meetingAudit:()=>({}),cropSignatureCanvasToDataUrl:()=>ink,flashFieldAttention:noop,
     clearInlineCanvas:()=>c.cleared=true,clearFullscreenCanvas:noop,openConfirmDialog:()=>c.dialog=true});
   c.currentMeeting.contractor='甲';

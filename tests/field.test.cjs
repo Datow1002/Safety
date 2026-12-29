@@ -768,3 +768,177 @@ test('A4 9-signer pagination has no duplicate slot numbers, docNo is masked, sta
   });
   assert.deepEqual(coalescedOk, [true, true]);
 });
+
+test('enterprise Article 21-3 template opens a fresh meeting and preserves its notice in exports', async (t) => {
+  const { host } = await fixture(t);
+  await setup(host);
+  const previous = await host.evaluate(async () => {
+    const project = { id: 'p1', name: '屋頂修繕', code: 'P1', contractors: ['甲公司'], article213NoticeNo: 'R-001' };
+    const ref = {
+      collection: () => ref, doc: () => ref, where: () => ref,
+      get: async () => ({ exists: true, data: () => project, docs: [] }),
+    };
+    window.firebase = { apps: [{}], firestore: () => ref };
+    const ent = window.enterpriseState;
+    Object.assign(ent, {
+      user: { uid: 'u1', name: '負責人', email: 'pm@example.test' }, plan: 'pro',
+      projects: [project], selectedProjectId: project.id,
+    });
+    window.setEnterpriseSubTab('archive');
+    switchTab(4);
+    return window.currentMeeting.docNo;
+  });
+  const template = host.getByRole('button', { name: '易踏穿屋頂作業・開新單' });
+  assert.equal(await template.count(), 0);
+  await host.evaluate(() => {
+    window.enterpriseState.plan = 'enterprise';
+    window.setEnterpriseSubTab('archive');
+  });
+  host.once('dialog', dialog => dialog.accept());
+  await template.click();
+  await host.waitForFunction(docNo => window.currentMeeting.docNo !== docNo, previous);
+  assert.equal(await host.locator('#inputArticle213NoticeNo').inputValue(), 'R-001');
+  assert.equal(await host.locator('#inputWorkSummary').inputValue(), '易踏穿屋頂作業');
+  assert.equal(await host.locator('#preChecksContainer select').count(), 6);
+  assert.equal(await host.locator('#preChecksContainer select').last().inputValue(), '');
+  await host.locator('#inputArticle213NoticeNo').fill('R-002<&>');
+  await host.evaluate(() => {
+    relayReady = true;
+    buildGuestSigningUrl = () => 'https://tbm.invalid/Safety/?g=1';
+    copyTextSafe = async text => { window.copiedNotice = text; return true; };
+  });
+  const result = await host.evaluate(async () => {
+    const meeting = window.currentMeeting;
+    meeting.hazards.push('甲', '乙', '丙', '丁', '戊');
+    await copyGuestLineNotice();
+    const articleNotice = window.copiedNotice;
+    const report = buildA4PagesPlan(meeting).pagesHtml.join('');
+    const oldMeeting = { ...meeting };
+    delete oldMeeting.article213NoticeNo;
+    delete oldMeeting.article213PresetId;
+    delete oldMeeting.article213Checks;
+    window.enterpriseState.records = [
+      { id: 'article', docNo: meeting.docNo, payload: meeting, workSummary: '屋頂告知', status: 'pending' },
+      { id: 'old', docNo: 'old', payload: oldMeeting, workSummary: '一般案件', status: 'pending' },
+    ];
+    window.setEnterpriseArchiveFilter('article213');
+    window.currentMeeting = oldMeeting;
+    await copyGuestLineNotice();
+    return {
+      articleNotice,
+      ordinaryNotice: window.copiedNotice,
+      archive: document.getElementById('enterpriseProjectsMount').textContent,
+      report,
+    };
+  });
+  assert.match(result.articleNotice, /法定危險作業通報編號：R-002<&>/);
+  assert.match(result.articleNotice, /共 7 項危害及對應防災措施/);
+  assert.match(result.articleNotice, /作業條件變更.*重新評估及通報/);
+  assert.match(result.articleNotice, /12 小時/);
+  assert.doesNotMatch(result.ordinaryNotice, /法定危險作業通報編號/);
+  assert.match(result.report, /R-002&lt;&amp;&gt;/);
+  assert.match(result.archive, /屋頂告知/);
+  assert.doesNotMatch(result.archive, /一般案件/);
+});
+
+test('opening the source page loads the styled app and keeps URL parameters', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.route('**/*', route => {
+      const request = new URL(route.request().url());
+      if (request.origin !== 'https://tbm.invalid') return route.abort();
+      const file = request.pathname === '/Safety/src/page.html'
+        ? path.join(__dirname, '../src/page.html') : index;
+      return route.fulfill({ path: file, contentType: 'text/html' });
+    });
+    for (const width of [390, 1157]) {
+      await page.setViewportSize({ width, height: 840 });
+      await page.goto(url + 'src/page.html?test=1#section', { waitUntil: 'commit' });
+      await page.waitForURL(url + 'index.html?test=1#section');
+      await page.waitForSelector('#hazardPresetsGrid button');
+      assert.equal(await page.isVisible('#inputNotes'), true);
+      assert.equal(await page.isVisible('#signerNameInput'), false);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      const summary = await page.locator('#inputWorkSummary').boundingBox();
+      const location = await page.locator('#inputLocation').boundingBox();
+      assert.ok(Math.abs(summary.x + summary.width - location.x - location.width) < 2);
+      await page.click(width < 1024 ? '#mobNav-2' : '#tabBtn-2');
+      assert.equal(await page.isVisible('#inputNotes'), false);
+      assert.equal(await page.isVisible('#signerNameInput'), true);
+      await page.click(width < 1024 ? '#mobNav-1' : '#tabBtn-1');
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('enterprise work permits require signatures, review and current approval before combined TBM', async t => {
+  const {host:p} = await fixture(t);
+  await p.evaluate(() => {
+    const project = {id:'site',name:'廠房',contractors:['甲工程'],pmEmail:'lead@example.test'};
+    const rows = new Map();
+    const root = {
+      get: async () => ({exists:true,data:()=>project}),
+      collection: () => ({
+        doc: id => ({id,get:async()=>({id,exists:rows.has(id),data:()=>rows.get(id)})}),
+        where: () => ({get:async()=>({docs:[]})}),
+      }),
+    };
+    const db = {
+      collection:()=>({doc:()=>root}),
+      runTransaction:async fn=>fn({get:ref=>ref.get(),set:(ref,data)=>rows.set(ref.id,data)}),
+    };
+    window.firebase = {apps:[{}],firestore:()=>db};
+    Object.assign(enterpriseState, {plan:'enterprise',user:{uid:'pm',email:project.pmEmail,name:'王工'},
+      projects:[project],selectedProjectId:project.id});
+    getLocalTimeString = ()=>'08:00';
+    switchTab(4);
+    setEnterpriseSubTab('permits');
+  });
+  const modal = p.locator('.permit-dialog');
+  const submit = modal.locator('[type=submit]');
+  for (const type of ['hotwork','lifting']) {
+    await p.locator(`.permit-types button[onclick*="${type}"]`).click();
+    await modal.locator('[name=start]').fill('07:30');
+    await modal.locator('[name=end]').fill('17:30');
+    for (const input of await modal.locator('input[type=text],textarea').all()) await input.fill('測試作業');
+    for (const input of await modal.locator('input[type=number]').all()) await input.fill('100');
+    for (const box of await modal.locator('input[type=checkbox]').all()) await box.check();
+    if (type === 'lifting') await modal.locator('[type=file]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+    await submit.click();
+    assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
+    await ink(p,'permit-applicant');
+    if (type==='hotwork') await ink(p,'permit-watch');
+    await submit.click();
+    await modal.waitFor({state:'hidden'});
+    await p.getByText('檢視與審核',{exact:true}).click();
+    await modal.locator('select').selectOption('approved');
+    await modal.locator('[name=comment]').fill('核對完成');
+    await ink(p,'permit-review');
+    await submit.click();
+    await modal.waitFor({state:'hidden'});
+  }
+  const download = p.waitForEvent('download');
+  await p.getByText('A4 PDF',{exact:true}).first().click();
+  assert.match((await download).suggestedFilename(),/^LT-.*\.pdf$/);
+  for (const box of await p.locator('[name=tbmPermit]').all()) await box.check();
+  p.once('dialog',d=>d.accept());
+  await p.getByText('帶入今日工具箱會議').click();
+  await p.waitForSelector('#meetingPermitRefs');
+  const meeting=await p.evaluate(()=>currentMeeting);
+  assert.equal(meeting.permitRefs.length,2);
+  assert.equal(meeting.permitChecks.length,6);
+  assert.equal(meeting.preChecks.length,0);
+  assert.deepEqual(meeting.selectedPresets.sort(),['hotwork','lifting']);
+  assert.equal(new Set(meeting.ppe).size,meeting.ppe.length);
+  await p.evaluate(()=>{switchTab(4);setEnterpriseSubTab('permits');});
+  await p.locator('.permit-row').filter({hasText:'動火作業'}).getByText('檢視紀錄').click();
+  await modal.locator('[name=note]').fill('監火巡視完成');
+  await modal.locator('[name=result]').fill('完工後復查完成');
+  await modal.locator('[name=close]').check();
+  await ink(p,'permit-close');
+  await submit.click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await p.locator('[name=tbmPermit]').count(),1);
+  assert.equal(await p.getByText('已結案',{exact:true}).filter({visible:true}).count(),1);
+});

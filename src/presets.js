@@ -1,5 +1,38 @@
 // Copyright (c) 2026 SafeSite TBM. All Rights Reserved.
 // Modular TBM-KY hazard preset library organized by engineering trade.
+const ENTERPRISE_PRESETS_21_3 = [
+  {
+    id: 'fragile-roof',
+    name: '易踏穿屋頂作業',
+    hazards: ['屋面材料承載不足，踩踏時可能破裂墜落。', '屋緣或開口防護不足，可能發生墜落。'],
+    measures: ['確認安全通道與承載構件，按現場評估設置踏板及防墜設施，禁止直接踩踏易踏穿屋面。', '確認開口及屋緣防護、錨定點與墜落救援安排。'],
+    ppe: ['安全帽（扣妥頤帶）', '防滑安全鞋', '全身背負式安全帶及適用的防墜裝備'],
+    checks: ['已核對安全通道、踏板固定、屋緣與開口防護。', '已核對母索／錨定點、安全網等適用防墜設施及救援安排。'],
+  },
+  {
+    id: 'suspended-platform',
+    name: '吊籠作業',
+    hazards: ['吊籠、懸吊裝置或安全裝置異常，可能導致墜落。', '吊籠擺動或超載可能造成碰撞、夾傷及物體飛落。'],
+    measures: ['開工前檢查吊籠及懸吊裝置、煞車與限位等安全裝置，依設備限制載重。', '依現場評估確認獨立防墜系統、地面警戒、停工條件及緊急下降和救援安排。'],
+    ppe: ['安全帽（扣妥頤帶）', '安全鞋', '全身背負式安全帶及適用的防墜裝備'],
+    checks: ['已查驗吊籠、懸吊裝置、安全裝置及允許載重。', '已核對獨立防墜系統、下方警戒與緊急救援安排。'],
+  },
+  {
+    id: 'confined-space',
+    name: '局限空間清理維修',
+    hazards: ['缺氧、有害氣體或可燃氣體累積，可能造成中毒、窒息或火災爆炸。', '設備意外啟動或物料流入，可能造成捲夾、淹埋或受困。'],
+    measures: ['確認能源與物料隔離，依進入許可和現場評估執行氣體測定、通風與監測。', '安排外部監視、聯繫及救援，氣體或設備狀況異常時撤離，禁止貿然進入施救。'],
+    ppe: ['安全帽', '安全鞋', '依現場評估選用的呼吸防護及救援裝備'],
+    checks: ['已核對進入許可、隔離措施、氣體測定及通風監測。', '已確認監視人員、通訊和救援人員及設備就緒。'],
+  },
+];
+
+function normalizeArticle213NoticeNo(value) {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
+}
+
+const ARTICLE_21_3_REMINDER = '請依實際作業確認是否屬設施規則第 21-3 條列管範圍。列管作業開工前，請使用職安署平台（T-OiRA）完成風險評估與通報；作業條件變更時，請通知管理者重新評估及通報。';
+
 const TRADE_CATEGORIES = [
   { id: 'general', label: '通用（基礎工安）', icon: 'fa-helmet-safety' },
   { id: 'hvac', label: '空調工程', icon: 'fa-fan' },
