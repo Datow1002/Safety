@@ -1470,3 +1470,27 @@ body.kb-open #hostMobileBottomNav {
 .permit-sheet > div { display: grid; grid-template-columns: 32% minmax(0,1fr); border-bottom: 1px solid #d2dee8; }
 .permit-sheet strong { background: #edf4f8; }
 .permit-sheet > div > * { padding: 6px 9px; white-space: pre-line; }
+
+.plan-types { grid-template-columns: repeat(auto-fit,minmax(min(100%,274px),1fr)); }
+.plan-meta { flex: 1 1 230px; }
+.plan-risk { padding: 12px; border: 1px solid #cadbe4; border-radius: 10px; margin-bottom: 10px; }
+.plan-risk button { margin-top: 8px; }
+.permit-sheet > .plan-image { display: block; }
+.plan-image strong { display: block; }
+.plan-image img { display: block; max-height: 580px; margin: auto; object-fit: contain; }
+.plan-print { position: fixed; left: -10000px; top: 0; width: 794px; }
+.plan-print section {
+  position: relative;
+  width: 794px;
+  height: 1122px;
+  background: white;
+  padding: 48px;
+  font: 15px/1.55 system-ui, sans-serif;
+  color: #10283c;
+  overflow-wrap: anywhere;
+}
+.plan-print header { font-size: 13px; border-bottom: 2px solid #006b61; padding-bottom: 10px; }
+.plan-print h2 { font-size: 25px; font-weight: 800; margin: 20px 0; }
+.plan-print footer { position: absolute; bottom: 32px; right: 48px; color: #50677b; }
+.plan-print .plan-cover h2 { margin-top: 210px; font-size: 36px; }
+.plan-cover article { font-size: 19px; padding: 24px; line-height: 2; border-left: 6px solid #006b61; }

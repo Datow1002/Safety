@@ -7,7 +7,7 @@ const PERMIT_TYPES = {
     after: '完工監火起訖時間、復查人及餘火檢查結果',
   },
   lifting: {
-    title: '吊掛作業計畫書', icon: 'fa-truck-ramp-box',
+    title: '吊掛作業許可單', icon: 'fa-truck-ramp-box',
     fields: ['吊物名稱及尺寸', '吊物重量（kg）', '起重機型式、規格及車號', '作業半徑（m）', '吊臂長度（m）', '該工況額定荷重（kg）', '含吊具總吊重（kg）', '吊索與吊具規格及檢查結果', '起重機操作人員', '吊掛人員', '指揮人員', '地面承載與支撐方式', '吊掛路徑、警戒範圍及指揮信號'],
     checks: ['已依實際工況查核荷重表、吊重及吊具', '已查驗機具、人員資格、支腿及地面承載', '已劃設警戒區並確認吊運路徑及指揮信號'],
   },
@@ -26,12 +26,21 @@ const PERMIT_TYPES = {
     fields: ['設備與迴路編號', '停送電負責人', '能源隔離點及上鎖掛牌紀錄', '驗電及殘餘能量確認', '復電程序與通知對象'],
     checks: ['已核對隔離點、個人鎖與掛牌', '已確認無電及殘餘能量處置'],
   },
+  moving: {
+    title: '大型設備搬運及定位許可單', icon: 'fa-truck-ramp-box',
+    fields: ['設備名稱、尺寸與重心', '設備重量（kg）', '搬運機具與額定能力', '指揮人員', '路線、通道與臨邊防護', '定位與固定方式'],
+    checks: ['已核對運輸路徑、承載能力及淨空', '已確認機具、重心、固定與防夾隔離區'],
+  },
   excavation: {
     title: '開挖作業許可單', icon: 'fa-helmet-safety',
     fields: ['範圍、深度與土質', '作業主管', '地下管線確認', '擋土支撐與排水', '人車動線及出入口'],
     checks: ['已確認地下設施及防護措施', '已檢查支撐、排水、出入口及周邊警戒'],
   },
 };
+
+function permitTitle(row) {
+  return row.title || (row.type === 'lifting' ? '吊掛作業計畫書' : PERMIT_TYPES[row.type].title);
+}
 
 function permitUsable(row, today = getLocalDateString()) {
   return row.status === 'approved' && row.date === today && row.end > getLocalTimeString();
@@ -41,15 +50,17 @@ function applyMeetingPermits(meeting, rows) {
   if (!rows.length || rows.some(row => !permitUsable(row) || !Object.hasOwn(PERMIT_TYPES, row.type)))
     throw Error('請重新載入並選取今日已核准且尚未到期的許可');
   const unique = items => [...new Set(items)];
-  const ids = unique(rows.map(row => row.type));
+  const ids = unique(rows.map(row => row.type==='moving' ? 'chiller-rigging' : row.type));
   const presets = ids.map(id => HAZARD_PRESETS.find(preset => preset.id === id));
   meeting.selectedPresets = ids;
-  meeting.permitRefs = rows.map(row => row.id);
+  meeting.permitRefs = rows.map(row => row.planId ? row.id+'（計畫 '+row.planId+'）' : row.id);
   meeting.permitChecks = unique(rows.flatMap(row => row.checks));
   for (const key of ['hazards', 'measures', 'ppe']) {
     meeting[key] = unique([...meeting[key], ...presets.flatMap(preset => preset[key])]);
   }
-  meeting.measures = unique([...meeting.measures, ...rows.map(row => row.controls)]);
+  const risks = rows.flatMap(row=>row.planRisks || []);
+  meeting.hazards = unique([...meeting.hazards,...risks.map(item=>item.hazard)]);
+  meeting.measures = unique([...meeting.measures, ...rows.map(row => row.controls), ...risks.map(item=>item.control)]);
   meeting.workSummary = unique(rows.map(row => row.task)).join('、');
   meeting.customSummary = true;
   meeting.location = unique(rows.map(row => row.location)).join('、');
@@ -83,9 +94,9 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         const expired = row.status === 'approved' && (row.date < getLocalDateString() || (row.date === getLocalDateString() && !permitUsable(row)));
         return `<div class="permit-row"><label>
           ${writable(p) && permitUsable(row) ? `<input type="checkbox" name="tbmPermit" value="${esc(row.id)}">` : ''}
-          <span><strong>${esc(PERMIT_TYPES[row.type].title)} · ${esc(row.task)}</strong>
+          <span><strong>${esc(permitTitle(row))} · ${esc(row.task)}</strong>
           <small>${esc(row.date)}　${esc(row.start)}–${esc(row.end)} ｜ ${esc(row.location)} ｜ ${esc(row.contractor)}</small>
-          <small>${esc(row.id)}</small></span></label>
+          <small>${esc(row.id)}${row.planId?' ｜ '+esc(row.planId):''}</small></span></label>
           <b>${expired ? '已到期' : esc(labels[row.status] || '待確認')}</b>
           ${action(row.status==='pending' && isPmOrAdmin(p) && writable(p) ? '檢視與審核' : '檢視紀錄',`workPermits.view('${id}')`)}
           ${action('A4 PDF',`workPermits.pdf('${id}')`)}
@@ -138,6 +149,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         form.querySelector('[role=alert]').textContent = e.message;
       } finally { form.inert = false; }
     };
+    return form;
   }
 
   async function write(p, user, id, prior, change) {
@@ -152,32 +164,37 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       if (prior?.status === 'pending' && !isPmOrAdmin(live)) throw Error('僅專案負責人或管理員可審核');
       if (prior?.status === 'approved' && !isPmOrAdmin(live) && row.author !== user.uid) throw Error('限申請人或主管辦理');
       const next = {...row, ...change, version:(row?.version || 0)+1, updatedAt:Date.now()};
+      if (next.planId && (!prior || change.status==='approved')) {
+        await requireCurrentPlan(tx,ref,next.planId,next.type);
+      }
       if (new TextEncoder().encode(JSON.stringify(next)).length > 940*1024) throw Error('檔案過大，請縮小配置圖或簽名');
       tx.set(doc, next);
       return {...next,id};
     });
     if (!current()) return;
     ent.permits = [saved,...(ent.permits || []).filter(row=>row.id!==id)];
+    ent.activeSubTab = 'permits';
     filter = 'all';
     renderEnterpriseWorkspace();
     showToast('已儲存作業文件','success');
   }
 
-  function open(type) {
+  function open(type, plan = null) {
     const p = getProj(), user = ent.user;
     if (!writable(p) || !Object.hasOwn(PERMIT_TYPES,type)) return;
     const spec = PERMIT_TYPES[type];
     const id = (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
-    const fields = spec.fields.map((label,i)=>field('item'+i,label,'',/（kg|（m）/.test(label)?'number':'text')).join('');
+    const fields = spec.fields.map((label,i)=>field('item'+i,label,plan?.details[i]?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
     dialog(spec.title, `
       <p>${esc(p.name)} ｜ ${esc(id)}</p>
-      <div class="permit-grid">${field('task','作業內容')}${field('location','作業地點')}
-      ${field('contractor','承攬廠商',p.contractors?.[0] || '')}${field('applicant','申請人',user.name)}
+      ${plan ? `<strong>依據核准計畫 ${esc(plan.id)}</strong><p>請確認當日作業符合核准範圍，條件有變更時請重新送審。</p>` : ''}
+      <div class="permit-grid">${field('task','作業內容',plan?.task)}${field('location','作業地點',plan?.location)}
+      ${field('contractor','承攬廠商',plan?.contractor || p.contractors?.[0] || '')}${field('applicant','申請人',user.name)}
       ${field('date','作業日期',getLocalDateString(),'date')}
       ${field('start','有效起始時間','','time')}${field('end','有效截止時間（同日）','','time')}</div>
       <h3>作業條件及人員</h3><div class="permit-grid">${fields}</div>
-      ${type==='lifting' ? '<label>吊掛配置圖（拍照或上傳）<input required type="file" accept="image/*" name="diagram"></label>' : ''}
-      <label>現場防護措施與停工條件<textarea required name="controls" maxlength="500" rows="3"></textarea></label>
+      ${type==='lifting' && !plan ? '<label>吊掛配置圖（拍照或上傳）<input required type="file" accept="image/*" name="diagram"></label>' : ''}
+      <label>現場防護措施與停工條件<textarea required name="controls" maxlength="650" rows="3">${esc(plan?.controls)}</textarea></label>
       <h3>作業前檢點</h3>
       ${spec.checks.map(check=>`<label class="permit-check"><input required type="checkbox">${esc(check)}</label>`).join('')}
       <div class="permit-grid">${signature('applicant','申請人簽名')}${type==='hotwork'?signature('watch','監火人簽名'):''}</div>`, '送交主管審核',
@@ -187,18 +204,19 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
           throw Error('請確認同日有效時間，截止時間須晚於現在與開始時間');
         if (type==='lifting' && (+v.item6 < +v.item1 || +v.item6 > +v.item5)) throw Error('請核對吊物重量、總吊重與該工況額定荷重');
         const details = spec.fields.map((label,i)=>({label,value:v['item'+i].trim()}));
-        const row = {type,status:'pending',project:p.name,author:user.uid,submittedBy:user.email,submittedAt:new Date().toISOString(),
+        const row = {type,title:spec.title,status:'pending',project:p.name,author:user.uid,submittedBy:user.email,submittedAt:new Date().toISOString(),
           task:v.task.trim(),location:v.location.trim(),contractor:v.contractor.trim(),applicant:v.applicant.trim(),
           date:v.date,start:v.start,end:v.end,controls:v.controls.trim(),details,checks:spec.checks,
           applicantInk:ink('applicant'),watchInk:type==='hotwork'?ink('watch'):'',
-          diagram:diagram ? await compressInspectionPhoto(diagram) : ''};
+          ...(plan ? {planId:plan.id,planRisks:plan.risks.map(risk=>({hazard:risk[1],control:risk[3]}))} : {}),
+          diagram:plan?.diagram || (diagram ? await compressInspectionPhoto(diagram) : '')};
         await write(p,user,id,null,row);
       });
   }
 
   function documentHtml(row) {
     const data = [
-      ['工程名稱',row.project],['單號',row.id],['狀態',labels[row.status]],['作業內容',row.task],
+      ['工程名稱',row.project],['單號',row.id],['核准計畫',row.planId],['狀態',labels[row.status]],['作業內容',row.task],
       ['作業時間',row.date+' '+row.start+' – '+row.end],['地點',row.location],['承攬廠商',row.contractor],
       ['申請人',row.applicant],['送件紀錄',row.submittedBy+' · '+row.submittedAt],
       ...row.details.map(item=>[item.label,item.value]),['現場防護與停工條件',row.controls],
@@ -217,9 +235,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     const row = ent.permits.find(item=>item.id===id);
     if (!row || !user || !window.isEnterprisePlanActive()) return;
     const spec = PERMIT_TYPES[row.type];
+    const title = permitTitle(row);
     const sheet = documentHtml(row);
     if (writable(p) && row.status==='pending' && isPmOrAdmin(p)) {
-      dialog(spec.title, sheet + `<label>審核結果<select required name="decision"><option value="">請選擇</option>
+      dialog(title, sheet + `<label>審核結果<select required name="decision"><option value="">請選擇</option>
         <option value="approved">核准</option><option value="rejected">退回</option></select></label>
         ${field('comment','審核意見')}${signature('review','主管簽名')}`, '確認審核', async (data,ink)=>{
           const status = data.get('decision');
@@ -228,7 +247,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
           await write(p,user,id,row,{status,reviewInk:ink('review'),review:user.email+' · '+new Date().toISOString()+' '+data.get('comment')});
         });
     } else if (writable(p) && row.status==='approved' && (user.uid===row.author || isPmOrAdmin(p))) {
-      dialog(spec.title, sheet + `<h3>作業追蹤</h3>
+      dialog(title, sheet + `<h3>作業追蹤</h3>
         <label>${spec.during || '作業中檢查及異常處置'}<textarea name="note" required maxlength="500"></textarea></label>
         <label>${spec.after || '完工復查結果'}（結案時填寫）<textarea name="result" maxlength="500"></textarea></label>
         ${signature('close','完工確認簽名')}<label class="permit-check"><input type="checkbox" name="close">完成復查並結案</label>`,
@@ -241,7 +260,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
           } else if (data.get('result')) throw Error('填寫復查結果後請勾選結案');
           await write(p,user,id,row,change);
         });
-    } else dialog(spec.title,sheet);
+    } else dialog(title,sheet);
   }
 
   async function pdf(id) {
@@ -249,7 +268,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     if (!row || !ent.user || !window.isEnterprisePlanActive()) return;
     const stage = document.createElement('div');
     stage.style.cssText='position:fixed;left:-10000px;top:0;background:white;color:#13283c;width:794px;padding:36px;font-size:14px';
-    stage.innerHTML=`<h2 style="font-size:22px;font-weight:bold;margin-bottom:12px">${esc(PERMIT_TYPES[row.type].title)}</h2>${documentHtml(row)}`;
+    stage.innerHTML=`<h2 style="font-size:22px;font-weight:bold;margin-bottom:12px">${esc(permitTitle(row))}</h2>${documentHtml(row)}`;
     document.body.appendChild(stage);
     try {
       await Promise.all([...stage.querySelectorAll('img')].map(img=>img.decode()));
@@ -263,7 +282,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         addCanvasPaginatedToPdf(doc,canvas,first);
         first = false;
         sheet.replaceChildren();
-        stage.querySelector('h2').textContent = PERMIT_TYPES[row.type].title+' · '+id+'（續）';
+        stage.querySelector('h2').textContent = permitTitle(row)+' · '+id+'（續）';
       }
       for (const line of lines) {
         sheet.appendChild(line);
@@ -284,5 +303,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     if (!ids.length) return showToast('請勾選今日已核准的許可','info');
     window.startWorkDay('project','',ids);
   }
-  return {panel,open,view,pdf,start,filter(value){filter=value;renderEnterpriseWorkspace();}};
+  const plans = createWorkPlans({ent,getProj,getDb,withProject,isPmOrAdmin,writable,compressInspectionPhoto,
+    renderEnterpriseWorkspace,field,dialog,action,signature,openPermit:open});
+  return {panel,open,view,pdf,start,plans,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }
