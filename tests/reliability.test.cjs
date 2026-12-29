@@ -306,7 +306,8 @@ test('enterprise workspace renders stop days, conflict choices, deletion and res
   const mount={}, c={addEventListener:noop,escapeHtml:v=>String(v??''),byId:id=>id==='enterpriseProjectsMount'?mount:null,
     localStorage:{getItem:()=>null}, imageSource:x=>x};
   c.window=c;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
   const p={id:'a',name:'工程',adminEmails:['pm'],members:[],contractors:[]};
   const e=c.enterpriseState;
@@ -414,7 +415,8 @@ test('enterprise dashboard highlights unresolved critical items and provides bot
   const mount={},box={}, c={addEventListener:noop,escapeHtml:v=>String(v??''),imageSource:x=>x,
     byId:id=>({enterpriseProjectsMount:mount,yesterdayShortcut:box})[id],localStorage:{getItem:()=>null}};
   c.window=c;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
   const e=c.enterpriseState;
   Object.assign(e,{user:{uid:'u',email:'pm'},projects:[{id:'p',name:'工地',adminEmails:['pm']}],selectedProjectId:'p',
@@ -455,7 +457,8 @@ function roleFixture(){
   const c={addEventListener:noop,byId:key=>key in fields?{value:fields[key]}:null,showToast:v=>messages.push(v),
     openConfirmDialog:(t,m,fn)=>{messages.push(t+' '+m);callback=fn},firebase:{apps:[{}],auth:()=>auth,firestore:()=>db}};
   c.window=c;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.refreshEnterpriseProjects=async()=>{};
   Object.assign(c.enterpriseState,{user:{uid:'u',email:old,name:'甲'},projects:[project],selectedProjectId:'p'});
   return {c,live,project,fields,db,auth,logs,messages,old,next,deleted:()=>deleted,
