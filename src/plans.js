@@ -174,8 +174,10 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
   }
 
   function riskLine(values = []) {
-    return `<fieldset class="plan-risk"><div class="permit-grid">${riskLabels.map((label,i)=>
-      (i===2||i===4) ? `<div data-manual-field>${field('risk'+i,label,values[i] || '')}</div>${workMatrixControl('risk'+i,label)}` : field('risk'+i,label,values[i] || '')).join('')}</div>
+    return `<fieldset class="plan-risk"><div class="permit-grid plan-risk-fields">${[0,1,2,4,3,5].map(i=>{
+      const label=riskLabels[i];
+      return (i===2||i===4) ? `<div data-manual-field>${field('risk'+i,label,values[i] || '')}</div>${workMatrixControl('risk'+i,label)}` : field('risk'+i,label,values[i] || '');
+    }).join('')}</div>
       ${action('移除此步驟',"this.closest('fieldset').remove()")}</fieldset>`;
   }
 
@@ -255,12 +257,12 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
   const quickLevels = ['低','中','高'];
   function quickRiskLine(values = [], status = '') {
     const select = (name,label,options,current) => `<label>${label}<select required name="${name}"><option value="">請選擇</option>${options.map(v=>`<option ${current===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
-    return `<fieldset class="plan-risk"><div class="permit-grid">
+    return `<fieldset class="plan-risk"><div class="permit-grid plan-risk-fields">
       ${field('risk0','作業步驟／工項',values[0])}
       ${field('risk1','危害因素',values[1])}
       ${`<div data-manual-field>${select('risk2','原始風險',quickLevels,values[2])}</div>${workMatrixControl('risk2','原始風險')}`}
-      ${field('risk3','防護措施（可修改）',values[3])}
       ${`<div data-manual-field>${select('risk4','預估殘餘風險',quickLevels,values[4])}</div>${workMatrixControl('risk4','預估殘餘風險')}`}
+      ${field('risk3','防護措施（可修改）',values[3])}
       ${field('risk5','防護責任人',values[5])}
       ${select('riskStatus','措施執行查核', ['尚未確認','已查核','未通過、待改善'],status)}
       </div>${action('移除此步驟',"this.closest('fieldset').remove()")}</fieldset>`;

@@ -1128,3 +1128,50 @@ test('work-plan guidance is display-only and risk matrix supports all nine score
   assert.equal(await modal.locator('[name=risk2L]').last().isEnabled(),true);
   assert.equal(await weight.inputValue(),'');
 });
+
+
+test('risk editors compare original and residual risk side by side, controls and owner below', async t=>{
+  const p=await permitFixture(t);
+  await p.setViewportSize({width:1280,height:900});
+  await p.getByText('作業計畫書',{exact:true}).click();
+  const modal=p.locator('.permit-dialog');
+  async function layout(manual=false, narrow=false) {
+    const boxes=await modal.locator('.plan-risk-fields').first().evaluate((el,manual)=>{
+      const before=manual?el.querySelector('[name=risk2]').closest('[data-manual-field]'):el.querySelector('[data-stage=risk2]');
+      const after=manual?el.querySelector('[name=risk4]').closest('[data-manual-field]'):el.querySelector('[data-stage=risk4]');
+      const nodes=[before,after,el.querySelector('[name=risk3]').closest('label'),el.querySelector('[name=risk5]').closest('label')];
+      return nodes.map(n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,bottom:r.bottom,width:r.width};});
+    },manual);
+    const [before,after,control,owner]=boxes;
+    if(narrow){
+      assert.ok(after.y>=before.bottom-2);
+      assert.ok(control.y>=after.bottom-2);
+      assert.ok(owner.y>=control.bottom-2);
+    }else {
+      assert.ok(Math.abs(before.y-after.y)<2);
+      assert.ok(after.x>before.x+before.width-2);
+      assert.ok(control.y>=Math.max(before.bottom,after.bottom)-2);
+      assert.ok(Math.abs(control.y-owner.y)<2);
+      assert.ok(owner.x>control.x+control.width-2);
+    }
+  }
+  await p.locator('.plan-types button[onclick*="lifting"]').click();
+  await layout();
+  await modal.locator('[name=riskMethod]').selectOption('manual');
+  await layout(true);
+  await modal.locator('[name=riskMethod]').selectOption('matrix');
+  await p.setViewportSize({width:390,height:844});
+  await layout(false,true);
+  await modal.getByText('關閉',{exact:true}).click();
+  await p.setViewportSize({width:1280,height:900});
+  await p.getByText('第 21-3 條｜自主風險評估快填').click();
+  await p.locator('summary').filter({hasText:/^墜落$/}).click();
+  await p.locator('[name=quickRiskPreset][value=fragile-roof]').check();
+  await p.getByText('開始自主風險評估',{exact:true}).click();
+  await layout();
+  await modal.locator('[name=riskMethod]').selectOption('manual');
+  await layout(true);
+  await modal.locator('[name=riskMethod]').selectOption('matrix');
+  await p.setViewportSize({width:390,height:844});
+  await layout(false,true);
+});

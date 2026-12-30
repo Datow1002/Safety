@@ -1520,3 +1520,7 @@ body.kb-open #hostMobileBottomNav {
 [data-risk-level="中"] { background:#fef3c7;color:#92400e; }
 [data-risk-level="高"] { background:#fee2e2;color:#991b1b; }
 [data-matrix-field][hidden],[data-manual-field][hidden] { display:none !important; }
+
+/* Pair initial and residual risk; mitigation and owner follow on the next row. */
+.plan-risk-fields { grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; }
+@media (max-width:600px) { .plan-risk-fields { grid-template-columns:minmax(0,1fr); } }
