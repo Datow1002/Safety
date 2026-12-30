@@ -109,7 +109,7 @@
         <div class="hidden lg:block bg-white border-b border-slate-200 text-slate-700">
             <div class="max-w-7xl mx-auto px-2 sm:px-6">
                 <nav id="hostDesktopTabGrid" class="grid grid-cols-4 gap-1 py-1.5" role="tablist">
-                    <button hidden type="button" id="tabBtn-5" onclick="switchTab(5)" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:bg-slate-100"><i class="fa-solid fa-briefcase" aria-hidden="true"></i><span class="truncate">專業工作台</span></button>
+                    <button hidden type="button" id="tabBtn-5" onclick="openProfessionalWorkbenchHome()" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition text-slate-600 hover:bg-slate-100"><i class="fa-solid fa-briefcase" aria-hidden="true"></i><span class="truncate">專業工作台</span></button>
                     <button type="button" id="tabBtn-1" onclick="switchTab(1)" class="tab-btn flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-bold transition bg-slate-900 text-white shadow-sm">
                         <span class="step-num w-5 h-5 rounded-md bg-amber-400 text-slate-950 text-[0.78rem] font-black flex items-center justify-center shrink-0">1</span>
                         <span class="truncate">危害告知</span>
@@ -791,7 +791,7 @@
     <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
     <nav id="hostMobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]" style="padding-bottom: var(--safe-bottom);">
         <div id="hostMobileTabGrid" class="grid grid-cols-4 items-center min-h-[4rem] py-1 px-1">
-            <button hidden type="button" onclick="switchTab(5)" id="mobNav-5" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium"><i class="fa-solid fa-briefcase text-base" aria-hidden="true"></i><span class="text-[0.72rem]">專業工作台</span></button>
+            <button hidden type="button" onclick="openProfessionalWorkbenchHome()" id="mobNav-5" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium"><i class="fa-solid fa-briefcase text-base" aria-hidden="true"></i><span class="text-[0.72rem]">專業工作台</span></button>
             <button type="button" onclick="switchTab(1)" id="mobNav-1" class="flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold">
                 <i class="fa-solid fa-clipboard-list text-base"></i>
                 <span class="text-[0.72rem]">危害告知</span>

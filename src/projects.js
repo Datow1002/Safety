@@ -13,7 +13,7 @@
   const ent = (window.enterpriseState = {
     sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
     user: null, projects: [],
-    selectedProjectId: '', activeSubTab: 'archive', archiveFilter: 'all',
+    selectedProjectId: '', activeSubTab: 'archive', workbenchView: 'home', workbenchProjectForm:false, archiveFilter: 'all',
     records: [], plans: [], permits: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
   });
   // --- Plan & Entitlements Skeleton (Scheme A) ---
@@ -641,7 +641,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     await pending;
     renderEnterpriseWorkspace();
   };
-  window.setEnterpriseSubTab = (t) => { ent.activeSubTab = t; renderEnterpriseWorkspace(); };
+  window.setEnterpriseSubTab = (t) => {
+    ent.workbenchProjectForm=t==='projectForm';
+    ent.activeSubTab = ent.workbenchProjectForm?'archive':t;
+    if(ent.user&&window.isEnterprisePlanActive()){ent.workbenchView='module';if(window.activeTab!==5)switchTab(5);}
+    renderEnterpriseWorkspace();
+  };
   window.setEnterpriseArchiveFilter = (f) => { ent.archiveFilter = f; renderEnterpriseWorkspace(); };
 
   window.applyEnterpriseProjectToMeeting = function () {
@@ -738,6 +743,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       await window.refreshEnterpriseProjects();
       if (user.uid!==ent.user?.uid) return;
       if (!ent.projects.some(x=>x.id===id)) return showToast('建案已送出，請重新整理確認。重試會核對原建案。','warning');
+      ent.workbenchProjectForm=false;renderEnterpriseWorkspace();
       pendingProjectCreates.delete(key);
       try {sessionStorage.removeItem(slot);} catch {}
       showToast(`已建立專案「${name}」！`,'success');
@@ -775,7 +781,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const { projectId, projectName } = inv.data();
       if (ent.projects.some((p) => p.id === projectId)) {
         stripJoinParamFromUrl();
-        await window.selectEnterpriseProject(projectId);
+        ent.workbenchProjectForm=false;await window.selectEnterpriseProject(projectId);renderEnterpriseWorkspace();
         return showToast(`您已是專案「${projectName || code}」的成員，已切換至此專案！`, 'info');
       }
       const projRef = db.collection('projects').doc(projectId);
@@ -798,6 +804,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       stripJoinParamFromUrl();
       ent.selectedProjectId = projectId;
       await window.refreshEnterpriseProjects();
+      ent.workbenchProjectForm=false;renderEnterpriseWorkspace();
       showToast(alreadyMember ? `您已是專案「${projectName || code}」的成員，已切換至此專案！` : `已加入專案「${projectName || code}」！`, alreadyMember ? 'info' : 'success');
     } catch (e) { showToast('加入失敗：' + (e.message || e), 'error'); }
   };
@@ -1741,14 +1748,25 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if(!p||isArchived(p)||p.deleting)return showToast('此專案不可建立新單','warning');
       return window.startWorkDay('project','',[],'',true);
     }
-    if(!['archive','plans','permits','inspections','dailylog','team','settings','create','join'].includes(target))return;
-    window.setEnterpriseSubTab(['create','join'].includes(target)?'archive':target);
+    if(!['archive','plans','permits','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
+    window.setEnterpriseSubTab(['create','join'].includes(target)?'projectForm':target);
     switchTab(5);
     requestAnimationFrame(()=>{
-      byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
-      if(target==='create')byId('entNewProjName')?.focus({preventScroll:true});
-      if(target==='join')byId('entJoinCodeInput')?.focus({preventScroll:true});
+      if(target==='create')byId('entNewProjName')?.focus();
+      if(target==='join')byId('entJoinCodeInput')?.focus();
     });
+  };
+  const WORKBENCH_GROUPS = [
+    ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可']]],
+    ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失']]],
+    ['records','文件檔案室',[['archive','檔案室']]],['settings','團隊與設定',[['team','工程小組'],['handover','負責人移交'],['settings','專案設定']]]
+  ];
+  window.openProfessionalWorkbenchHome = function () {
+    ent.workbenchView='home';ent.workbenchProjectForm=false;switchTab(5);
+  };
+  window.openProfessionalGroup = function (group) {
+    if(group==='home')return window.openProfessionalWorkbenchHome();
+    const entry=WORKBENCH_GROUPS.find(x=>x[0]===group);if(entry?.[2]?.length)window.openProfessionalShortcut(entry[2][0][0]);
   };
   window.renderProfessionalWorkbench = function () {
     const allowed=!!ent.user&&window.isEnterprisePlanActive();
@@ -1759,11 +1777,14 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if(workspace&&slot&&workspace.parentElement!==slot)slot.appendChild(workspace);
     const archiveSlot=byId('enterpriseArchiveSlot');
     if(archiveSlot)archiveSlot.hidden=allowed;
+    const moduleSlot=byId('enterpriseWorkbenchSlot');
+    if(moduleSlot)moduleSlot.hidden=!allowed||ent.workbenchView!=='module';
     for(const id of ['tabBtn-5','mobNav-5']){const el=byId(id);if(el)el.hidden=!allowed;}
     for(const id of ['hostDesktopTabGrid','hostMobileTabGrid'])byId(id)?.classList.toggle('has-professional-workbench',allowed);
     const mount=byId('professionalWorkbenchMount');
     if(!mount)return;
     if(!allowed){
+      ent.workbenchView='home';ent.workbenchProjectForm=false;
       mount.replaceChildren();
       if(window.activeTab===5)switchTab(1);
       return;
@@ -1771,8 +1792,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if(window.activeTab!==5){mount.replaceChildren();return;}
     const esc=escapeHtml,p=getProj();
     const button=(label,target,primary=false,disabled=false)=>'<button type="button" class="workbench-action'+(primary?' primary':'')+'" onclick="openProfessionalShortcut(\''+target+'\')" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
+    const account='<details class="workbench-account"><summary>帳號與同步</summary><p>'+esc(ent.user.name||'')+'（'+esc(ent.user.email||'')+'）　企業版</p><div class="workbench-account-actions"><button type="button" class="workbench-action" onclick="refreshEnterpriseProjects()" '+(ent.busy?'disabled':'')+'>重新整理</button><button type="button" class="workbench-action" onclick="signOutEnterpriseAccount()">登出</button><button type="button" class="workbench-action workbench-danger" onclick="deleteEnterpriseAccount()">刪除帳號</button></div></details>';
     if(!p){
-      mount.innerHTML='<section class="saas-card workbench-start"><h2>專業工作台</h2><p class="text-sm text-slate-600">'+(ent.busy?'正在載入企業專案…':'第一次使用？先建立工程專案或加入既有小組。')+'</p><div class="workbench-quick">'+button('建立第一個工程專案','create',true,ent.busy)+button('輸入邀請碼加入工程','join',false,ent.busy)+'</div><p class="text-xs">原本危害告知、現場簽名、報表歸檔與專案紀錄功能均保留。</p></section>';
+      mount.innerHTML='<section class="saas-card workbench-start"><h2>專業工作台</h2><p class="text-sm text-slate-600">'+(ent.busy?'正在載入企業專案…':'第一次使用？先建立工程專案或加入既有小組。')+'</p>'+(ent.workbenchView==='module'?'<button type="button" class="workbench-action" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button>':'<div class="workbench-quick">'+button('建立第一個工程專案','create',true,ent.busy)+button('輸入邀請碼加入工程','join',false,ent.busy)+'</div>')+account+'</section>';
       return;
     }
     const today=getLocalDateString(),m=window.currentMeeting,linked=m?.enterpriseProjectId===p.id&&m.date===today;
@@ -1783,19 +1805,34 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if(keys.some(k=>ent.partialDetails?.includes(k)))return '至少 '+count;
       return String(count);
     };
+    const metricCount=(key,count,unit)=>{const value=displayCount(key,count);return value==='待確認'?value:value+' '+unit;};
     const signed=linked?String(meetingAttendance(m).people)+' 人':'尚未開單';
     const records=ent.records.filter(x=>x.status==='pending').length,
       plans=ent.plans.filter(x=>x.status==='pending'&&x.kind!=='work-plan-pdf-chunk-v1').length,
       permits=ent.permits.filter(x=>x.status==='pending').length,
       findings=ent.inspections.filter(x=>x.status!=='closed').length;
-    const role=isAdmin(p)?'專案管理員':isPmOrAdmin(p)?'專案負責人':'工程小組成員';
+    const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
     const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
-    const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
-    mount.innerHTML='<section class="saas-card workbench-project"><div><p class="text-xs text-slate-500">目前工程專案</p><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><p class="text-xs text-slate-600">'+esc([p.client?'業主：'+p.client:'',role,restricted?'已封存／清除中':'進行中'].filter(Boolean).join(' ｜ '))+'</p></div><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label></section>'+
-      '<div class="workbench-title"><h2>今天要做什麼？</h2><span>'+esc(today)+'</span></div>'+
+    const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
+    const currentGroup=ent.workbenchView==='home'?WORKBENCH_GROUPS[0]:WORKBENCH_GROUPS.find(x=>x[2].some(y=>y[0]===ent.activeSubTab))||WORKBENCH_GROUPS[3];
+    const revealSelectedGroup=()=>requestAnimationFrame(()=>{
+      const nav=mount.querySelector('.workbench-subnav'),active=nav?.querySelector('[aria-current=page]');
+      if(!active)return;const r=nav.getBoundingClientRect(),a=active.getBoundingClientRect();
+      if(a.right>r.right)nav.scrollLeft+=a.right-r.right+5;
+      else if(a.left<r.left)nav.scrollLeft-=r.left-a.left+5;
+    });
+    const subnav='<nav class="workbench-subnav" aria-label="專案功能">'+WORKBENCH_GROUPS.map(x=>'<button type="button" aria-current="'+(x[0]===currentGroup[0]?'page':'false')+'" onclick="openProfessionalGroup(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</nav>';
+    const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><p class="workbench-muted">目前專案</p><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
+    if(ent.workbenchView==='module'){
+      if(ent.workbenchProjectForm){mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>建立或加入工程專案</h2><button type="button" class="workbench-link" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div></section>';revealSelectedGroup();return;}
+      mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>'+esc(currentGroup[1])+'</h2><button class="workbench-link" type="button" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div><div class="workbench-module-links">'+currentGroup[2].map(x=>'<button type="button" aria-current="'+(x[0]===ent.activeSubTab?'page':'false')+'" class="workbench-action" onclick="setEnterpriseSubTab(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div></section>';
+      revealSelectedGroup();return;
+    }
+    mount.innerHTML=head+
+      '<div class="workbench-title"><div><h2>今天要做什麼？</h2><p class="text-xs text-slate-600">最常用的工地作業集中在第一頁。</p></div><span>'+esc(today)+'</span></div>'+
       '<div class="workbench-metrics">'+metric('今日已簽到',signed,'僅本機目前單據','continue')+
-      metric('待主管覆核／審核',displayCount(['records','plans','permits'],records+plans+permits),'會議、計畫、許可','plans')+
-      metric('未改善缺失',displayCount('inspections',findings),'查看改善與查核','inspections')+
+      metric('待主管審核',metricCount(['records','plans','permits'],records+plans+permits,'件'),'會議、計畫、許可','plans')+
+      metric('未改善缺失',metricCount('inspections',findings,'件'),'查看改善與查核','inspections')+
       metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
       (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
       '<div class="workbench-columns"><section class="saas-card workbench-card"><h3>開始作業</h3><div class="workbench-quick">'+
@@ -1809,6 +1846,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
       '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div></section></div>'+
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
+    revealSelectedGroup();
   };
 
   function renderEnterpriseWorkspace() {
@@ -1836,8 +1874,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const openInsp = (ent.inspections || []).filter((x) => x.status !== 'closed').length;
     const opts = ent.projects.map((x) => `<option value="${escapeHtml(x.id)}" ${p && x.id === p.id ? 'selected' : ''}>${x.status === 'archived' ? '[已封存] ' : ''}${escapeHtml(x.code)} ｜ ${escapeHtml(x.name)}</option>`).join('');
     let body = '';
-    if (!p) {
-      body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">建立第一個工程專案（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" id="entCreateProject" onclick="createEnterpriseProjectPrompt()" ${ent.busy || ent.creatingProject ? 'disabled' : ''} class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs disabled:opacity-60">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
+    if (!p || ent.workbenchProjectForm) {
+      body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">${p?'建立新工程專案':'建立第一個工程專案'}（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" id="entCreateProject" onclick="createEnterpriseProjectPrompt()" ${ent.busy || ent.creatingProject ? 'disabled' : ''} class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs disabled:opacity-60">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
     } else if (ent.activeSubTab === 'permits' || ent.activeSubTab === 'plans') {
       window.workPermits ??= createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArchived,
         compressInspectionPhoto, renderEnterpriseWorkspace, addCanvasPaginatedToPdf});
@@ -2003,7 +2041,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (!p || ent.activeSubTab === 'settings') body += `<div class="p-4 text-xs space-y-2"><label class="font-bold">從 v2 / v3 / v4 / v5 備份還原為獨立副本<input type="file" accept=".json,application/json" class="block w-full mt-2" onchange="restoreEnterpriseCopy(this)"></label><p>僅限原管理員。備份含個資與已上傳照片，請妥善保存。還原時不沿用舊權限。</p></div>`;
     if (p && info) body = `<div class="p-3 text-xs bg-amber-50" role="status">${info}
       ${ent.loadingDetails ? '' : '<button type="button" class="font-bold underline" onclick="loadAllProjectDetails()">載入完整紀錄</button>'}</div>` + body;
-    mount.innerHTML = `<div class="saas-card overflow-hidden border border-teal-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-teal-400"></i><span>企業專案工程小組＆檔案室</span>${arch ? '<span class="text-[0.65rem] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">已封存</span>' : ''}</h2><p class="text-[0.72rem] text-slate-300">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}） <span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="refreshEnterpriseProjects()" ${ent.busy ? 'disabled' : ''} class="bg-white/10 hover:bg-white/20 disabled:opacity-60 px-2.5 py-1.5 rounded-lg text-xs">${ent.busy ? '<i class="fa-solid fa-spinner fa-spin mr-1"></i>載入中' : '重新整理'}</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div>${p ? `<div class="px-4 py-2 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2"><select onchange="selectEnterpriseProject(this.value)" class="h-9 px-2.5 text-xs font-bold bg-slate-50 border border-slate-300 rounded-lg max-w-full sm:max-w-xs">${opts}</select><div class="flex flex-wrap gap-1"><button type="button" onclick="setEnterpriseSubTab('archive')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'archive' ? 'bg-slate-900 text-white' : 'text-slate-600'}">檔案室${pend ? ` (${pend})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('plans')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'plans' ? 'bg-teal-700 text-white' : 'text-slate-600'}">作業計畫書</button><button type="button" onclick="setEnterpriseSubTab('permits')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'permits' ? 'bg-teal-700 text-white' : 'text-slate-600'}">作業許可</button><button type="button" onclick="setEnterpriseSubTab('inspections')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'inspections' ? 'bg-rose-600 text-white' : 'text-slate-600'}">稽查缺失${openInsp ? ` (${openInsp})` : ''}</button><button type="button" onclick="setEnterpriseSubTab('dailylog')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'dailylog' ? 'bg-teal-700 text-white' : 'text-slate-600'}">施工日誌</button><button type="button" onclick="setEnterpriseSubTab('team')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'team' ? 'bg-slate-900 text-white' : 'text-slate-600'}">工程小組</button><button type="button" onclick="setEnterpriseSubTab('handover')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'handover' ? 'bg-slate-900 text-white' : 'text-slate-600'}">負責人移交</button><button type="button" onclick="setEnterpriseSubTab('settings')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold ${ent.activeSubTab === 'settings' ? 'bg-slate-900 text-white' : 'text-slate-600'}">專案設定</button></div></div>` : ''}${body}</div>`;
+    mount.innerHTML = '<section class="saas-card workbench-module-body" data-workbench-module="'+escapeHtml(ent.activeSubTab)+'">'+body+'</section>';
     window.renderAccountPlanBadges();
   }
   const INSPECTION_PRESETS = [
