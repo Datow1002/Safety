@@ -1662,7 +1662,8 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   assert.equal(await p.evaluate(()=>window.activeTab),5);
   assert.equal(await p.locator('#tabPanel-4').isVisible(),false);
   assert.match(await mount.innerText(),/廠房/);
-  await mount.getByRole('button',{name:'＋ 建立作業計畫書',exact:true}).click();
+  assert.equal(await mount.getByRole('button',{name:'開始今日作業',exact:true}).count(),1);
+  await mount.getByRole('button',{name:'建立作業計畫書',exact:true}).click();
   assert.equal(await p.evaluate(()=>window.activeTab),5);
   assert.ok(await p.locator('#tabPanel-5 .plan-types button').count()>0);
   assert.equal(await p.locator('#tabPanel-4 #enterpriseProjectsMount').count(),0);

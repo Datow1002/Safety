@@ -1887,8 +1887,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
       (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
       '<div class="workbench-columns"><section class="saas-card workbench-card"><h3>開始作業</h3><div class="workbench-quick">'+
-      button(linked?'繼續今日危害告知':'＋ 開始今日作業',linked?'continue':'newDay',true,restricted)+
-      button('＋ 建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
+      button(linked?'繼續今日危害告知':'開始今日作業',linked?'continue':'newDay',true,restricted)+
+      button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
       button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
       button('查詢歷史紀錄','archive')+'</div>'+
       '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依實際工項及業主要求，先確認是否要建立作業計畫、風險評估及許可，再完成危害告知與現場簽名，最後歸檔。非所有作業均須相同步驟；有法定列管工項時須另依規定完成通報。</p></details></section>'+
