@@ -1779,3 +1779,30 @@ test('enterprise invite cannot join using a newly switched account or report unv
   assert.deepEqual(result.notVerified,{writes:1,success:false});
   assert.deepEqual(result.verified,{writes:1,success:true});
 });
+
+test('free plan reports keep the transparent raster watermark without tainting PDF canvases',async t=>{
+  const {host:p}=await fixture(t);
+  await setup(p);
+  const result=await p.evaluate(async()=>{
+    switchTab(3);
+    const watermark=document.querySelector('#a4ReportSheet [data-report-watermark]');
+    const css=watermark.style.backgroundImage;
+    const src=css.match(/data:image\/png;base64,[A-Za-z0-9+/=]+/)?.[0];
+    if(!src)throw Error('Missing PNG watermark');
+    const img=new Image();img.src=src;await img.decode();
+    const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+    const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    let transparent=0, ink=0;
+    for(let i=3;i<pixels.length;i+=4){if(pixels[i]===0)transparent++;else ink++;}
+    const blob=await generateSinglePagePdfBlob();
+    const originalPlan=enterpriseState.plan, originalUser=enterpriseState.user;
+    enterpriseState.plan='enterprise';enterpriseState.user={uid:'qa',email:'qa@example.test'};
+    const enterprise=buildFreePlanWatermarkHtml();
+    enterpriseState.plan=originalPlan;enterpriseState.user=originalUser;
+    return {transparent,ink,pdf:(await blob.text()).slice(0,5),enterprise};
+  });
+  assert.ok(result.transparent>0&&result.ink>0);
+  assert.equal(result.pdf,'%PDF-');
+  assert.equal(result.enterprise,'');
+});
