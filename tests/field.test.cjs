@@ -108,7 +108,18 @@ async function setup(p) {
 }
 async function ink(p, id) {
   const target = p.locator('#' + id);
-  await target.scrollIntoViewIfNeeded();
+  // Commit any focused form field before handwriting and wait for the scrollable dialog
+  // to expose the actual drawing surface; never draw at stale off-screen coordinates.
+  if(id.startsWith('permit-')) {
+    await target.evaluate(el=>{
+      if(document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+    });
+    await p.waitForFunction(id=>{
+      const el=document.getElementById(id),r=el?.getBoundingClientRect();
+      return r && document.elementFromPoint(r.x+r.width*.15,r.y+r.height*.38)===el;
+    },id);
+  } else await target.scrollIntoViewIfNeeded();
   await p.waitForTimeout(140);
   const r = await target.boundingBox();
   assert.ok(r.width > 100 && r.height > 70);
@@ -122,6 +133,7 @@ async function ink(p, id) {
   ])
     await p.mouse.move(r.x + r.width * x, r.y + r.height * y, { steps: 4 });
   await p.mouse.up();
+  if(id.startsWith('permit-')) assert.equal(await target.getAttribute('data-ink'),'true','pointer handwriting captured on the correct pad');
 }
 async function fsSign(p, name = '測試甲', more = false) {
   await p.fill('#fsSignerName', name);
