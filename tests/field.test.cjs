@@ -1451,3 +1451,60 @@ test('phone work-plan entry keeps large editable controls and scrolls within the
   assert.ok(snapshot.fontSizes.every(size=>size>=17));
   assert.ok(snapshot.maxOverflow<=2);
 });
+
+test('each plan offers a read-only example on the header without changing any actual fields', async t=>{
+  const p=await permitFixture(t);
+  await p.getByText('作業計畫書',{exact:true}).click();
+  const editor=p.locator('.work-plan-dialog');
+  const template=p.locator('.work-example-dialog');
+  const types=await p.locator('.plan-types button').all();
+  const coverage=await p.evaluate(()=>Object.entries(WORK_PLAN_EXAMPLES).map(([type,example])=>({
+    type,expected:PERMIT_TYPES[type].fields.length+WORK_PLANS[type].length-1,
+    actual:example.details.length
+  })));
+  assert.equal(types.length,7);
+  assert.equal(coverage.length,7);
+  assert.ok(coverage.every(row=>row.actual===row.expected));
+  const getFields=()=>editor.evaluate(form=>[...form.querySelectorAll('input,textarea,select')].map(el=>[el.name,el.value,el.checked,el.disabled]));
+  for(const [index,card] of types.entries()){
+    await card.click();
+    const button=editor.locator('.permit-bar').getByRole('button',{name:'填寫範本',exact:true});
+    assert.equal(await button.count(),1);
+    if(index===0){
+      await editor.locator('[name=task]').fill('實際工程原本資料');
+      await editor.locator('[name=detail1]').fill('999');
+    }
+    const before=await getFields();
+    await button.click();
+    await template.waitFor();
+    assert.match(await template.innerText(),/示範專用・不是正式計畫書/);
+    assert.match(await template.innerText(),/原始與殘餘風險填寫示例/);
+    assert.equal(await template.locator('input,select,textarea,[type=submit]').count(),0);
+    if(index===0){
+      assert.match(await template.innerText(),/2,100.*示例 kg/);
+      assert.match(await template.innerText(),/有效檢查及識別資料/);
+    }
+    await template.getByRole('button',{name:'返回填寫',exact:true}).first().click();
+    await template.waitFor({state:'hidden'});
+    assert.deepEqual(await getFields(),before);
+    assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+    await editor.getByRole('button',{name:'關閉',exact:true}).click();
+  }
+  await p.getByText('第 21-3 條｜自主風險評估快填').click();
+  await p.locator('summary').filter({hasText:/^墜落$/}).click();
+  await p.locator('[name=quickRiskPreset][value=fragile-roof]').check();
+  await p.locator('summary').filter({hasText:/^缺氧／中毒$/}).click();
+  await p.locator('[name=quickRiskPreset][value=confined-wastewater]').check();
+  await p.getByText('開始自主風險評估',{exact:true}).click();
+  const before=await getFields();
+  await editor.getByRole('button',{name:'填寫範本',exact:true}).click();
+  assert.match(await template.innerText(),/尚未確認/);
+  assert.match(await template.innerText(),/通報/);
+  const chosen=await p.evaluate(()=>[article213Preset('fragile-roof').name,article213Preset('confined-wastewater').name]);
+  const exampleText=await template.innerText();
+  assert.ok(chosen.every(name=>exampleText.includes(name)));
+  assert.equal(await template.locator('input,select,textarea,[type=submit]').count(),0);
+  await template.getByRole('button',{name:'返回填寫',exact:true}).last().click();
+  assert.deepEqual(await getFields(),before);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+});
