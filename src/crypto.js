@@ -102,36 +102,47 @@ async function publishBrief() {
   box.textContent = '正在準備加密簽名連結…';
   setConnection('qrRelayStatus', '正在加密並發佈會議…', 'waiting');
   const unavailable = (message) => {
+    if (attempt !== relayAttempt || m !== window.currentMeeting) return;
     box.textContent = message;
     setConnection('qrRelayStatus', '尚未連線，請用本機簽名', 'error');
   };
   if (!/^https?:$/.test(location.protocol)) return unavailable('請從正式網站開啟，才能使用跨裝置掃碼。');
-  if (!m.relayRevision || m.relayBasis !== briefingKey(m)) {
-    m.relayRevision = generateMeetingKey();
-    m.relayBasis = briefingKey(m);
-  }
   if (!isWebCryptoAvailable()) {
     return unavailable('此瀏覽器不支援 AES-256 端對端加密（需使用 HTTPS 安全連線），已拒絕明文發佈。');
+  }
+  if (m.relayKey && m.relayPublished !== false && m.relayRevision && m.relayBasis !== briefingKey(m))
+    return unavailable('本機告知內容或版本已變更。請先同步原主持裝置的雲端紀錄，或沿用開新單；不得覆蓋原場次。');
+  if (!m.relayKey) {
+    const issue = await preflightNewRelayKey(relayEndpoint(), m.docNo);
+    if (attempt !== relayAttempt || m !== window.currentMeeting) return;
+    if (issue) return unavailable(issue);
+  }
+  if (!m.relayKey || !m.relayRevision || m.relayBasis !== briefingKey(m)) {
+    m.relayRevision = generateMeetingKey();
+    m.relayBasis = briefingKey(m);
   }
   if (!m.relayKey) {
     m.relayKey=generateRelayKey();
     m.relayPublished=false;
     m.relayCleaned=false;
   }
-  m.relayIssuedAt = Date.now();
-  m.relayExpiresAt = m.relayIssuedAt + RELAY_TTL_MS;
+  if (!m.relayIssuedAt || !m.relayExpiresAt || m.relayPublished === false) {
+    m.relayIssuedAt = Date.now();
+    m.relayExpiresAt = m.relayIssuedAt + RELAY_TTL_MS;
+  }
   m.shareRoster = byId('allowGuestRosterPickToggle').checked;
-  if (!(await persistAllStateImmediately(true))) return unavailable('無法保存本機收件資料，請確認裝置儲存空間後重試。');
+  // Save the key locally before making it public; sync it to Drive only after verified publication.
+  if (!(await persistAllStateImmediately(false))) return unavailable('無法保存本機收件資料，請確認裝置儲存空間後重試。');
   if (attempt !== relayAttempt || m !== window.currentMeeting) return;
   const rosterSwitch = byId('allowGuestRosterPickToggle');
   rosterSwitch.disabled = true;
-  let ok=false;
-  try {ok=await pushMeetingBriefToRemote(relayEndpoint());}
+  let ok=false, failure='發佈未完成，請按同步重試。';
+  try {ok=await pushMeetingBriefToRemote(relayEndpoint(), message=>failure=message);}
   finally {rosterSwitch.disabled=false;}
   if (attempt !== relayAttempt || m !== window.currentMeeting) return;
-  if (!ok) return unavailable('發佈未完成，請核對是否有其他裝置收件，並檢查網路與資料庫權限。');
+  if (!ok) return unavailable(failure);
   m.relayPublished=true;
-  if (!await persistAllStateImmediately(false)) return unavailable('無法保存收件狀態，請檢查本機儲存空間。');
+  if (!await persistAllStateImmediately(true)) return unavailable('無法保存收件狀態，請檢查本機儲存空間。');
   if (attempt!==relayAttempt || m!==window.currentMeeting) return;
   const result = await pullGuestSigsFromRemote(true);
   if (attempt !== relayAttempt || m !== window.currentMeeting) return;
@@ -158,62 +169,107 @@ function createFetchTimeoutSignal(ms) {
   };
 }
 
-async function pushMeetingBriefToRemote(relayUrl) {
+function relayHttpDiagnostic(status, action) {
+  if (status===401 || status===403) return 'QR '+action+'權限遭 Realtime Database 拒絕（HTTP '+status+'）。請檢查 RTDB 規則，勿調整 Firestore。';
+  if (status===412) return '另一裝置剛更新同一場次（版本衝突）。請先同步原主持裝置紀錄，再重試；未覆蓋舊 QR。';
+  return 'QR '+action+'失敗（HTTP '+status+'）。請檢查網路後重試。';
+}
+function relayNetworkDiagnostic(error) {
+  return error?.name === 'AbortError' ? 'QR 連線逾時，請確認網路後按同步。' : 'QR 網路連線或加密失敗，請確認網路後按同步。';
+}
+async function preflightNewRelayKey(relayUrl, docNo) {
+  const url = normalizeRemoteRelayUrl(relayUrl);
+  if (detectRemoteRelayType(url) !== 'firebase') return '未設定可用的 QR Realtime Database。';
+  const suffix = encodeURIComponent(sanitizeRemoteDocKey(docNo));
+  const t = createFetchTimeoutSignal(9000);
+  try {
+    const read=await fetch(url+'/tbm_briefs/'+suffix+'.json',{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t.signal});
+    if (!read.ok) return relayHttpDiagnostic(read.status,'讀取');
+    if (!read.headers?.get('ETag')) return '無法取得 QR 版本，已停止發佈；請確認網路或 RTDB 回應。';
+    const existing=await read.json();
+    if (existing && !existing.closed)
+      return '此單已有其他裝置的 QR 場次，本機沒有原加密金鑰。請先同步原主持裝置的個人雲端紀錄；若是新作業，請沿用開新單。';
+    if (!existing || existing.closed) {
+      const sig=await fetch(url+'/tbm_sigs/'+suffix+'.json',{cache:'no-store',signal:t.signal});
+      if (!sig.ok) return relayHttpDiagnostic(sig.status,'簽名核對');
+      if (Object.keys(await sig.json() || {}).length)
+        return '舊場次尚有未清除的簽名。請由原主持裝置完成收件，或沿用開新單；未覆蓋紀錄。';
+    }
+    return '';
+  } catch(e) {return relayNetworkDiagnostic(e);}
+  finally {t.clear();}
+}
+async function relayBriefMatches(existing, docNo, revision, key) {
+  if (!existing || existing.docNo !== docNo || existing.revision !== revision ||
+      existing.e2ee !== 'aes-gcm-v1' || !existing.iv || !existing.ct || !key) return false;
+  const decoded=await e2eeDecryptJson(existing.iv,existing.ct,key);
+  return !!decoded && decoded.docNo===docNo && decoded.revision===revision;
+}
+async function pushMeetingBriefToRemote(relayUrl, onFailure=()=>{}) {
+  const deny=message=>{onFailure(message);return false;};
   const url = normalizeRemoteRelayUrl(relayUrl || getConfiguredRemoteRelayUrl());
-  if (detectRemoteRelayType(url) !== 'firebase') return false;
+  if (detectRemoteRelayType(url) !== 'firebase') return deny('未設定可用的 QR Realtime Database。');
   const m = window.currentMeeting || {};
   const brief = getCurrentMeetingBriefObject();
-  const expiresAt = m.relayExpiresAt || Date.now() + RELAY_TTL_MS;
-  brief.expiresAt = expiresAt;
-  if (!m.relayKey || !isWebCryptoAvailable()) return false;
-  let t1 = null;
-  let t2 = null;
+  const key=m.relayKey;
+  if (!key || !isWebCryptoAvailable()) return deny('缺少加密金鑰，已停止發佈。');
+  const same=()=>window.currentMeeting===m && m.relayRevision===brief.revision && m.relayKey===key;
+  let t1=null,t2=null;
   try {
-    const enc = await e2eeEncryptJson(brief, m.relayKey);
-    if (!enc) return false;
-    const bodyObj = {
-      docNo: brief.docNo,
-      revision: brief.revision,
-      updatedAt: Date.now(),
-      expiresAt,
-      e2ee: enc.e2ee,
-      iv: enc.iv,
-      ct: enc.ct,
-      projectName: '[ENCRYPTED]',
-      location: '[ENCRYPTED]',
-      workSummary: '[ENCRYPTED]',
-      date: '0000-00-00',
-      time: '00:00',
-      contractor: '[ENCRYPTED]',
-      host: '[ENCRYPTED]',
-      hazards: ['[ENCRYPTED]'],
-      measures: ['[ENCRYPTED]'],
-    };
-    const path=`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))}.json`;
-    t1 = createFetchTimeoutSignal(9000);
+    const path=url+'/tbm_briefs/'+encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))+'.json';
+    t1=createFetchTimeoutSignal(9000);
     const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t1.signal});
+    if (!read.ok) return deny(relayHttpDiagnostic(read.status,'讀取'));
     const tag=read.headers?.get('ETag');
-    if (!read.ok || !tag) return false;
+    if (!tag) return deny('無法取得 QR 版本，已停止發佈；請確認網路或 RTDB 回應。');
     const existing=await read.json();
-    t1.clear();
-    t1 = null;
-    if (window.currentMeeting!==m || m.relayRevision!==brief.revision || !m.relayKey) return false;
-    if (existing && !existing.closed && existing.revision!==brief.revision) return false;
-    if (existing?.closed && m.relayPublished) return false;
-    t2 = createFetchTimeoutSignal(9000);
-    const res = await fetch(path, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json','If-Match':tag },
-      body: JSON.stringify(bodyObj),
-      signal: t2.signal,
-    });
-    return res.ok;
-  } catch (e) {
-    return false;
-  } finally {
-    if (t1) t1.clear();
-    if (t2) t2.clear();
-  }
+    t1.clear();t1=null;
+    if (!same()) return false;
+    let expiresAt=m.relayExpiresAt || Date.now()+RELAY_TTL_MS;
+    if (existing && !existing.closed) {
+      if (existing.revision!==brief.revision)
+        return deny('此單已有其他裝置發佈的場次（版本不同）。請同步原主持裝置的雲端紀錄，或沿用開新單；未覆蓋原 QR。');
+      if (!await relayBriefMatches(existing,brief.docNo,brief.revision,key))
+        return deny('同一場次的加密金鑰不一致。請使用原主持裝置，或先同步其雲端紀錄；未覆蓋原 QR。');
+      const original=await e2eeDecryptJson(existing.iv,existing.ct,key);
+      const fields=['projectName','location','date','time','weather','host','workSummary','contractor','selectedPresets','hazards','measures','ppe','notes'];
+      if (!original || fields.some(field=>JSON.stringify(original[field] ?? null)!==JSON.stringify(brief[field] ?? null)))
+        return deny('同一場次的告知內容與雲端版本不一致。請同步原主持裝置或沿用開新單；未覆蓋原 QR。');
+      if (!same()) return false;
+      if (!Number.isFinite(Number(existing.expiresAt)) || Number(existing.expiresAt)<=Date.now())
+        return deny('舊 QR 場次已超過有效時間。請由原主持裝置先結束收件，或沿用開新單。');
+      expiresAt=Number(existing.expiresAt);
+    }
+    if (existing?.closed && m.relayPublished) return deny('舊 QR 已結束收件。請同步原裝置或沿用開新單。');
+    if (!existing && m.relayPublished) return deny('舊 QR 場次已清除。請同步原裝置或沿用開新單，避免舊連結重新生效。');
+    if (existing?.closed) {
+      t1=createFetchTimeoutSignal(9000);
+      const sig=await fetch(url+'/tbm_sigs/'+encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))+'.json',{cache:'no-store',signal:t1.signal});
+      if (!sig.ok) return deny(relayHttpDiagnostic(sig.status,'簽名核對'));
+      if (Object.keys(await sig.json() || {}).length)
+        return deny('舊場次尚有未確認簽名，請由原主持裝置完成收件；未覆蓋紀錄。');
+      t1.clear();t1=null;
+    }
+    if (!same()) return false;
+    brief.expiresAt=expiresAt;
+    const enc=await e2eeEncryptJson(brief,key);
+    if (!enc) return deny('告知內容加密失敗，已停止發佈。');
+    if (!same())return false;
+    const bodyObj={
+      docNo:brief.docNo,revision:brief.revision,updatedAt:Date.now(),expiresAt,e2ee:enc.e2ee,iv:enc.iv,ct:enc.ct,
+      projectName:'[ENCRYPTED]',location:'[ENCRYPTED]',workSummary:'[ENCRYPTED]',date:'0000-00-00',
+      time:'00:00',contractor:'[ENCRYPTED]',host:'[ENCRYPTED]',hazards:['[ENCRYPTED]'],measures:['[ENCRYPTED]']
+    };
+    t2=createFetchTimeoutSignal(9000);
+    const res=await fetch(path,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':tag},
+      body:JSON.stringify(bodyObj),signal:t2.signal});
+    if (!res.ok) return deny(relayHttpDiagnostic(res.status,'發佈'));
+    if (!same()) return false;
+    m.relayExpiresAt=expiresAt;
+    m.relayIssuedAt=expiresAt-RELAY_TTL_MS;
+    return true;
+  } catch(e) {return deny(relayNetworkDiagnostic(e));}
+  finally {if(t1)t1.clear();if(t2)t2.clear();}
 }
 
 async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
@@ -350,6 +406,7 @@ async function pullGuestSigsFromRemote(silent = false, finalCheck = false, snaps
     let failedDecrypt = 0;
     for (const rawSig of Object.values(data || {})) {
       if (rawSig && rawSig.docNo === docNo && rawSig.revision && revision && rawSig.revision !== revision) {
+        if (finalCheck) failedDecrypt++;
         continue;
       }
       if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct || !key) {
@@ -682,8 +739,9 @@ async function closeAndRevokeGuestSession() {
           t1.clear();
           t1 = null;
           if (!sameSession()) return;
-          if (brief && brief.revision!==relayRevision && !brief.closed)
-            return showToast('其他裝置已發布新版，已停止作廢舊連結。','error');
+          if (brief && !brief.closed && !await relayBriefMatches(brief,docNo,relayRevision,m.relayKey))
+            return showToast('其他裝置的場次版本或金鑰不符，已停止作廢舊連結。','error');
+          if (!sameSession()) return;
           t2 = mkTimeout(9000);
           const res = await fetch(briefUrl, {
             method: 'PUT',
@@ -994,7 +1052,9 @@ async function cleanupExpiredRemoteRelays() {
       const briefTag=briefRes.headers?.get('ETag');
       if (!briefRes.ok || !briefTag) continue;
       const brief=await briefRes.json();
-      if (brief && !brief.closed && (brief.revision!==revision || Number(brief.expiresAt)>now)) continue;
+      if (brief && !brief.closed && (brief.revision!==revision || Number(brief.expiresAt)>now ||
+          !await relayBriefMatches(brief,m.docNo,revision,key))) continue;
+      if (!same()) continue;
       const checkRes=await fetch(sigUrl,opts);
       const sigTag=checkRes.headers?.get('ETag');
       if (!checkRes.ok || !sigTag || !same()) continue;
@@ -1006,6 +1066,7 @@ async function cleanupExpiredRemoteRelays() {
         if (!m.relayKey || !isWebCryptoAvailable()) continue;
         for (const rawSig of entries) {
           if (rawSig && rawSig.docNo === m.docNo && rawSig.revision && revision && rawSig.revision !== revision) {
+            hasUnresolvedRemote = true;
             continue;
           }
           if (!rawSig || rawSig.e2ee !== 'aes-gcm-v1' || !rawSig.iv || !rawSig.ct) {

@@ -450,10 +450,14 @@ test('assembled QR publishing requires matching remote revision and conditional 
   let revision='other';const writes=[];
   Object.assign(c,{normalizeRemoteRelayUrl:x=>x,detectRemoteRelayType:()=>'firebase',isWebCryptoAvailable:()=>true,
     getCurrentMeetingBriefObject:()=>({docNo:'compiled',revision:'local'}),e2eeEncryptJson:async()=>({ct:'data',iv:'iv'}),
+    e2eeDecryptJson:async()=>({docNo:'compiled',revision:'local'}),
     fetch:async(url,opts)=>{if(opts.method==='PUT')writes.push(opts.headers['If-Match']);
-      return {ok:true,headers:{get:()=>'"remote"'},json:async()=>({revision})}}});
-  assert.equal(await c.pushMeetingBriefToRemote('mock'),false);assert.equal(writes.length,0);
+      return {ok:true,headers:{get:()=>'"remote"'},json:async()=>({docNo:'compiled',revision,e2ee:'aes-gcm-v1',iv:'iv',ct:'cipher',expiresAt:Date.now()+60000})}}});
+  let reason='';
+  assert.equal(await c.pushMeetingBriefToRemote('mock',m=>reason=m),false);assert.equal(writes.length,0);assert.match(reason,/版本不同/);
   revision='local';assert.equal(await c.pushMeetingBriefToRemote('mock'),true);assert.deepEqual(writes,['"remote"']);
+  c.e2eeDecryptJson=async()=>null;
+  assert.equal(await c.pushMeetingBriefToRemote('mock',m=>reason=m),false);assert.equal(writes.length,1);assert.match(reason,/金鑰不一致/);
 });
 test('built page preserves the second meeting and new signature after roster-only deletion',async()=>{
   const c=compiledApp();c.setLocalWorkspaceOwnerEmail('a@demo.test');c.moveRosterOwner('a@demo.test');

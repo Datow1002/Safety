@@ -34,13 +34,14 @@ function relay() {
     relayEndpoint:()=>'mock', detectRemoteRelayType:()=>'firebase', sanitizeRemoteDocKey:x=>x,
     allowGuestLinks:noop, byId:()=>({}), showToast:noop, setConnection:noop, closeGuestQrModal:noop,
     renderRosterChips:noop, renderSignedWorkersList:noop, renderQrModalSignedChips:noop,
-    fetch:async (url,opts)=>{events.push(opts.method || 'GET');return {ok:true,headers:{get:()=>'"v1"'},json:async()=>url.includes('tbm_briefs')?{revision:'r'}:[{e2ee:'aes-gcm-v1',iv:'i',ct:'c'}]}},
-    e2eeDecryptJson:async()=>({name:'QA'}),
+    fetch:async (url,opts)=>{events.push(opts.method || 'GET');return {ok:true,headers:{get:()=>'"v1"'},json:async()=>url.includes('tbm_briefs')?{docNo:'demo',revision:'r',e2ee:'aes-gcm-v1',iv:'i',ct:'brief'}:[{e2ee:'aes-gcm-v1',iv:'i',ct:'c'}]}},
+    e2eeDecryptJson:async(_iv,ct)=>ct==='brief'?{docNo:'demo',revision:'r'}:{name:'QA'},
     acceptIncomingGuestSignature:s=>meeting.signatures.length?'duplicate':(meeting.signatures.push(s),'added'),
     persistAllStateImmediately:async()=>{events.push('save:'+saved);return saved}
   };
   ctx.window = ctx;
-  vm.runInNewContext(section('crypto','const pendingRelaySaves','async function startGuestPage')+
+  vm.runInNewContext(section('crypto','async function relayBriefMatches','async function pushMeetingBriefToRemote')+
+    section('crypto','const pendingRelaySaves','async function startGuestPage')+
     section('crypto','async function closeAndRevokeGuestSession','function confirmClearAllLocalData'), ctx);
   return {events,meeting,ctx,save:()=>saved=true,close:async()=>{await ctx.closeAndRevokeGuestSession();await confirm()}};
 }
@@ -64,6 +65,16 @@ test('undecodable records and changed sessions cannot trigger cleanup',async()=>
     assert.equal(r.events.includes('DELETE'),false);
     assert.equal(r.meeting.relayKey,'secret');
   }
+});
+test('final QR cleanup refuses a different revision even if other signatures were saved',async()=>{
+  const r=relay();r.save();
+  const fetch=r.ctx.fetch;
+  r.ctx.fetch=async(url,opts)=>{
+    if(url.includes('tbm_sigs') && opts.method!=='DELETE')return {ok:true,headers:{get:()=>'"v1"'},json:async()=>[{docNo:'demo',revision:'foreign',e2ee:'aes-gcm-v1',iv:'i',ct:'c'}]};
+    return fetch(url,opts);
+  };
+  await r.close();
+  assert.ok(!r.events.includes('DELETE'));assert.equal(r.meeting.relayKey,'secret');
 });
 function projects() {
   const ent = {user:{uid:'tester'},selectedProjectId:'a',dailyLogDate:'2026-12-22',dailyLogPhotos:[],dailyLogDrafts:{}};
