@@ -10,6 +10,91 @@ const WORK_PLANS = {
   moving: ['大型設備搬運及定位計畫書', '搬運路線、淨空及樓板承載依據', '頂升、移運與防傾倒措施', '定位、固定及驗收程序'],
 };
 
+// Refer to OSHA Construction Risk Assessment Technical Guidelines (3rd ed.), tables 7, 9, 12.
+const WORK_RISK_MATRIX = {
+  id:'osha-construction-3x3-v1',
+  criteria:'參考職安署營造工程風險評估技術指引第三版表7、9、12（1–2低、3–4中、6–9高）；仍須依企業適用標準與現場措施確認。',
+  likelihood:['幾乎不可能','可能','幾可確定'],
+  severity:['可忽略的傷害','中等傷害','災難性後果'],
+};
+function workRiskRating(l,s) {
+  l=Number(l);s=Number(s);
+  if (![1,2,3].includes(l)||![1,2,3].includes(s)) return null;
+  const score=l*s;
+  return {likelihood:l,severity:s,score,level:score<=2?'低':score<=4?'中':'高'};
+}
+function workRiskLabel(r) {
+  return r ? `${r.level}（L${r.likelihood}×S${r.severity}＝${r.score}）` : '尚未評分';
+}
+function workRiskGuide() {
+  return `<details class="risk-matrix-guide"><summary>查看 3×3 風險參考表與判定方式</summary>
+    <p>L（可能性）：1 幾乎不可能、2 可能、3 幾可確定；依暴露頻率、作業人次、過往事故與現場防護判斷，不只依人數。</p>
+    <p>S（嚴重度）：1 可忽略的傷害（如現場簡易處置）、2 中等（如需住院療養）、3 災難性（如死亡或多人受傷）。依合理可預見後果評定。</p>
+    <table class="risk-matrix-table" aria-label="3乘3 風險矩陣"><thead><tr><th>L × S</th><th>1</th><th>2</th><th>3</th></tr></thead><tbody>
+    ${[1,2,3].map(l=>`<tr><th>${l}</th>${[1,2,3].map(s=>{const r=workRiskRating(l,s);return `<td data-risk-level="${r.level}">${r.score}・${r.level}</td>`;}).join('')}</tr>`).join('')}</tbody></table>
+    <p>低 1–2、中 3–4、高 6–9。指引建議中度以上應進一步處理；低度也不代表可直接開工。措施實施後重新評估，不會自動降低級距。</p>
+    <a href="https://www.osha.gov.tw/48110/48129/48177/48183/49944/post" target="_blank" rel="noopener noreferrer">職安署營造工程風險評估技術指引（第三版，表 7、9、12）</a>
+  </details>`;
+}
+function workRiskMethodSelector(method) {
+  return `<label>風險評估方式<select name="riskMethod"><option value="matrix" ${method==='matrix'?'selected':''}>3×3 參考矩陣（勾選計分）</option><option value="manual" ${method==='manual'?'selected':''}>公司自訂分級（手動填寫）</option></select></label>${workRiskGuide()}`;
+}
+function workMatrixControl(name,label) {
+  const select=(suffix,title,opts)=>`<label>${title}<select name="${name}${suffix}" required><option value="">請選擇</option>${opts.map((text,i)=>`<option value="${i+1}">${i+1}・${escapeHtml(text)}</option>`).join('')}</select></label>`;
+  return `<div class="risk-matrix-control" data-matrix-field data-stage="${name}"><strong>${escapeHtml(label)}</strong><div class="risk-matrix-inputs">${select('L','可能性 L',WORK_RISK_MATRIX.likelihood)}${select('S','嚴重度 S',WORK_RISK_MATRIX.severity)}</div><output data-risk-level="" aria-live="polite">尚未評分</output></div>`;
+}
+function workRiskParse(data,riskLabels,quick=false) {
+  const method=data.get('riskMethod');
+  if (!['matrix','manual'].includes(method)) throw Error('請選擇評估方式');
+  const scores=[];
+  const entries=data.getAll('risk0').map((_,i)=>{
+    const vals=riskLabels.map((label,j)=>String(data.getAll('risk'+j)[i]||'').trim());
+    if(method==='matrix') {
+      const rating=n=>workRiskRating(data.getAll('risk'+n+'L')[i],data.getAll('risk'+n+'S')[i]);
+      const before=rating(2),after=rating(4);
+      if(!before||!after) throw Error('請逐項選擇原始與殘餘風險的可能性及嚴重度');
+      vals[2]=workRiskLabel(before);vals[4]=workRiskLabel(after);
+      scores.push({before,after});
+    } else if(quick && (!['低','中','高'].includes(vals[2])||!['低','中','高'].includes(vals[4]))) throw Error('請逐項填寫風險級距');
+    if(vals.some(v=>!v)) throw Error('請完整填寫逐項評估');
+    return vals;
+  });
+  if (!entries.length) throw Error('請至少評估一個步驟');
+  return {entries,riskMethod:method,riskScores:scores,...(method==='matrix'?{riskMatrixVersion:WORK_RISK_MATRIX.id}:{})};
+}
+function workRiskRefresh(form) {
+  const method=form.elements.riskMethod?.value || 'manual';
+  for(const box of form.querySelectorAll('[data-matrix-field],[data-manual-field]')) {
+    const shown=box.hasAttribute('data-matrix-field') ? method==='matrix' : method==='manual';
+    box.hidden=!shown;
+    box.querySelectorAll('input,select').forEach(el=>el.disabled=!shown);
+  }
+  const criteria=form.elements.criteria;
+  if (criteria) {
+    if(method==='matrix') {
+      if(!criteria.readOnly) criteria.dataset.manualValue=criteria.value===WORK_RISK_MATRIX.criteria?'':criteria.value;
+      criteria.value=WORK_RISK_MATRIX.criteria;criteria.readOnly=true;
+    } else if(criteria.readOnly) {
+      criteria.readOnly=false;criteria.value=criteria.dataset.manualValue||'';
+    }
+  }
+  for(const group of form.querySelectorAll('[data-matrix-field]')) {
+    const rating=workRiskRating(group.querySelector('select[name$="L"]').value,group.querySelector('select[name$="S"]').value);
+    const display=group.querySelector('output');display.textContent=workRiskLabel(rating);
+    display.dataset.riskLevel=rating?.level || '';
+  }
+}
+function workRiskBind(form,lineBuilder) {
+  workRiskRefresh(form);
+  form.addEventListener('change',e=>{
+    if(e.target.name==='riskMethod'||e.target.closest('[data-matrix-field]')) workRiskRefresh(form);
+  });
+  form.querySelector('.add-risk').onclick=()=>{
+    form.querySelector('.risk-lines').insertAdjacentHTML('beforeend',lineBuilder());
+    workRiskRefresh(form);
+  };
+}
+
 async function requireCurrentPlan(tx, ref, id, type) {
   const plan = (await tx.get(ref.collection('plans').doc(id))).data();
   if (!plan || plan.status !== 'approved' || plan.type !== type)
@@ -90,7 +175,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
 
   function riskLine(values = []) {
     return `<fieldset class="plan-risk"><div class="permit-grid">${riskLabels.map((label,i)=>
-      field('risk'+i,label,values[i] || '')).join('')}</div>
+      (i===2||i===4) ? `<div data-manual-field>${field('risk'+i,label,values[i] || '')}</div>${workMatrixControl('risk'+i,label)}` : field('risk'+i,label,values[i] || '')).join('')}</div>
       ${action('移除此步驟',"this.closest('fieldset').remove()")}</fieldset>`;
   }
 
@@ -104,9 +189,10 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const revision = (previous?.revision || 0)+1;
     const id = root+'-R'+String(revision).padStart(2,'0');
     const preset = HAZARD_PRESETS.find(row=>row.id===(type==='moving'?'chiller-rigging':type));
-    const risks = previous?.risks || preset.hazards.map((hazard,i)=>['',hazard,'',preset.measures[i] || '','','']);
+    const method=previous ? (previous.riskMethod==='matrix'?'matrix':'manual'):'matrix';
+    const risks = previous ? previous.risks.map(r=>method==='matrix'?[r[0],r[1],'',r[3],'',r[5]]:r) : preset.hazards.map((hazard,i)=>['',hazard,'',preset.measures[i] || '','','']);
     const labels = [...PERMIT_TYPES[type].fields,...specific];
-    const area = (key,label)=>`<label>${label}<textarea required name="${key}" rows="3" maxlength="650">${esc(previous?.[key])}</textarea></label>`;
+    const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="650" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       <div class="permit-grid">${field('task','作業名稱',previous?.task)}
       ${field('location','作業地點',previous?.location)}
@@ -121,6 +207,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${area('procedure','施工順序、各階段負責人與查驗點')}
       ${area('controls','現場防護措施與停工條件')}
       <h3>風險評估</h3>
+      ${workRiskMethodSelector(method)}
       ${field('criteria','風險分級依據及可接受標準',previous?.criteria)}
       <p>請依現場條件修訂範例危害與措施，逐項填寫採取措施前後的風險。</p>
       <div class="risk-lines">${risks.map(riskLine).join('')}</div>
@@ -133,8 +220,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${previous?.attachments?.length ? '<label><input type="checkbox" name="removeFiles"> 清除原附件</label>':''}
       ${signature('planner','編製人簽名')}`, '送交主管審核', async (data,ink)=>{
         const value = key=>data.get(key).trim();
-        const entries = data.getAll('risk0').map((_,index)=>riskLabels.map((label,i)=>data.getAll('risk'+i)[index].trim()));
-        if (!entries.length) throw Error('請至少評估一個步驟');
+        const {entries,...ratings}=workRiskParse(data,riskLabels);
         const details = labels.map((label,i)=>({label,value:value('detail'+i)}));
         if (type==='lifting' && (+details[6].value<+details[1].value || +details[6].value>+details[5].value))
           throw Error('請核對吊物重量、總吊重與該工況額定荷重');
@@ -142,7 +228,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         if (files.length>2) throw Error('最多上傳兩張補充附件');
         const fields = ['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'];
         const row = {...Object.fromEntries(fields.map(key=>[key,value(key)])),type,title,root,revision,
-          project:project.name, client:project.client || '',status:'pending',details,risks:entries,
+          project:project.name, client:project.client || '',status:'pending',details,risks:entries,...ratings,
           reason:previous?value('reason'):'初版',replaces:previous?.status==='approved'?previous.id:previous?.replaces || '',
           planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:ink('planner'),
           diagram:data.get('diagram').size ? await compressInspectionPhoto(data.get('diagram')) : previous?.diagram,
@@ -151,7 +237,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         if (!row.diagram) throw Error('請上傳配置圖');
         await save(project,user,id,row,previous);
       });
-    form.querySelector('.add-risk').onclick = ()=>form.querySelector('.risk-lines').insertAdjacentHTML('beforeend',riskLine());
+    workRiskBind(form,riskLine);
   }
 
   function article213Picker() {
@@ -172,9 +258,9 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     return `<fieldset class="plan-risk"><div class="permit-grid">
       ${field('risk0','作業步驟／工項',values[0])}
       ${field('risk1','危害因素',values[1])}
-      ${select('risk2','原始風險',quickLevels,values[2])}
+      ${`<div data-manual-field>${select('risk2','原始風險',quickLevels,values[2])}</div>${workMatrixControl('risk2','原始風險')}`}
       ${field('risk3','防護措施（可修改）',values[3])}
-      ${select('risk4','預估殘餘風險',quickLevels,values[4])}
+      ${`<div data-manual-field>${select('risk4','預估殘餘風險',quickLevels,values[4])}</div>${workMatrixControl('risk4','預估殘餘風險')}`}
       ${field('risk5','防護責任人',values[5])}
       ${select('riskStatus','措施執行查核', ['尚未確認','已查核','未通過、待改善'],status)}
       </div>${action('移除此步驟',"this.closest('fieldset').remove()")}</fieldset>`;
@@ -191,9 +277,9 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     // Retain text when revising, but require a fresh rating and control check.
     const risks = previous ? previous.risks.map(r=>[r[0],r[1],'',r[3],'',r[5]]) :
       presets.flatMap(p=>p.hazards.map((hazard,i)=>[p.name,hazard,'',p.measures[i],'',user.name]));
-    const area = (key,label,value='')=>`<label>${label}<textarea required name="${key}" rows="2" maxlength="650">${esc(value)}</textarea></label>`;
+    const area = (key,label,value='')=>workGuidedLabel(label,`<textarea required name="${key}" rows="2" maxlength="650" ${workHintAttributes(label)}>${esc(value)}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
-      <p>評估人須依公司或現場適用的分級準則，綜合可能性與嚴重度選低／中／高；不是法定固定矩陣，選低不代表允許開工。</p>
+      <p>可採 3×3 參考矩陣選擇可能性與嚴重度，自動計算風險；也可依公司準則手動分級。任何分數均不表示允許開工。</p>
       <div class="permit-grid">${field('task','作業名稱',previous?.task || presets.map(p=>p.name).join('、'))}
       ${field('location','作業地點',previous?.location)}
       ${field('contractor','承攬／執行單位',previous?.contractor || project.contractors?.[0])}
@@ -203,6 +289,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       <h3>適用範圍（請核對現場實況）</h3>
       ${presets.map(p=>`<p><b>${esc(p.name)}</b>：${esc(p.scope)}</p>`).join('')}
       ${area('procedure','實際作業條件、範圍及共同作業分工',previous?.procedure)}
+      ${workRiskMethodSelector(previous ? (previous.riskMethod==='matrix'?'matrix':'manual'):'matrix')}
       ${field('criteria','風險分級依據／可接受標準（公司準則或評估指引）',previous?.criteria)}
       <h3>逐項快評</h3>
       <p>範例非完整清單，請增刪、修改並查核實際控制；未確認或未通過須在開工前完成改善，不能以本紀錄代替現場查驗。</p>
@@ -215,15 +302,14 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       <p>本紀錄需保存至少三年，通報須另外於官方指定平台完成；核備不是政府核准或作業許可。</p>
       ${signature('planner','評估人簽名')}`,'送交主管核備',async (data,ink)=>{
         const value=key=>String(data.get(key)||'').trim();
-        const entries=data.getAll('risk0').map((_,i)=>riskLabels.map((label,j)=>String(data.getAll('risk'+j)[i]||'').trim()));
+        const {entries,...ratings}=workRiskParse(data,riskLabels,true);
         const riskChecks=data.getAll('riskStatus');
-        if (!entries.length || entries.some(r=>r.some(v=>!v)||!quickLevels.includes(r[2])||!quickLevels.includes(r[4])) ||
-            entries.length!==riskChecks.length || riskChecks.some(v=>!['尚未確認','已查核','未通過、待改善'].includes(v))) throw Error('請完整填寫逐項評估');
+        if (entries.length!==riskChecks.length || riskChecks.some(v=>!['尚未確認','已查核','未通過、待改善'].includes(v))) throw Error('請完整填寫逐項評估');
         const files=data.getAll('attachments').filter(file=>file.size);
         if (files.length>2) throw Error('最多上傳兩張佐證附件');
         const row={...Object.fromEntries(['task','location','contractor','period','manager','criteria','procedure','controls','emergency'].map(k=>[k,value(k)])),
           type:'article213',title,root,revision,project:project.name,client:project.client||'',recipient:'企業內部核備',
-          status:'pending',details:presets.map(p=>({label:p.name,value:p.scope})),risks:entries,riskChecks,
+          status:'pending',details:presets.map(p=>({label:p.name,value:p.scope})),risks:entries,riskChecks,...ratings,
           article213PresetIds:presets.map(p=>p.id),reason:previous?value('reason'):'初版',
           replaces:previous?.status==='approved'?previous.id:previous?.replaces||'',
           planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:ink('planner'),
@@ -231,7 +317,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
           attachments:await Promise.all(files.map(compressInspectionPhoto))};
         await save(project,user,id,row,previous);
       });
-    form.querySelector('.add-risk').onclick=()=>form.querySelector('.risk-lines').insertAdjacentHTML('beforeend',quickRiskLine());
+    workRiskBind(form,quickRiskLine);
   }
   function sections(row) {
     const line = (key,value) => `<div><strong>${esc(key)}</strong><span>${esc(value)}</span></div>`;
@@ -244,7 +330,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
         line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason)]],
       ['施工流程與配置', [...row.details.map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
-      ['風險評估表', [line('評估依據',row.criteria),...row.risks.map((risk,index)=>
+      ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...row.risks.map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
       ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],

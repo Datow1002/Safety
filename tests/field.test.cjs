@@ -962,6 +962,7 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
     await modal.getByText('關閉',{exact:true}).click();
   }
   await types.first().click();
+  await modal.locator('[name=riskMethod]').selectOption('manual');
   await modal.locator('input[type=text],textarea').evaluateAll(fields=>{
     for(const field of fields) field.value='作業測試';
   });
@@ -1030,12 +1031,16 @@ test('21-3 grouped bank, quick self assessment, signed revision, PDF and combine
   const modal=p.locator('.permit-dialog');
   const submit=modal.locator('[type=submit]');
   assert.equal(await modal.locator('.plan-risk').count(),4);
-  assert.equal(await modal.locator('[name=risk2]').first().inputValue(),'');
-  assert.equal(await modal.locator('[name=risk4]').first().inputValue(),'');
+  assert.equal(await modal.locator('[name=riskMethod]').inputValue(),'matrix');
+  assert.equal(await modal.locator('[name=risk2L]').first().inputValue(),'');
+  assert.equal(await modal.locator('[name=risk4S]').first().inputValue(),'');
   assert.match(await modal.locator('[name=risk1]').first().inputValue(),/屋面/);
-  for(const key of ['location','period','procedure','criteria','controls','emergency']) await modal.locator('[name='+key+']').fill('示範測試資料');
-  for(const input of await modal.locator('[name=risk2]').all()) await input.selectOption('高');
-  for(const input of await modal.locator('[name=risk4]').all()) await input.selectOption('中');
+  for(const key of ['location','period','procedure','controls','emergency']) await modal.locator('[name='+key+']').fill('示範測試資料');
+  for(const input of await modal.locator('[name=risk2L],[name=risk2S]').all()) await input.selectOption('3');
+  for(const input of await modal.locator('[name=risk4L]').all()) await input.selectOption('1');
+  for(const input of await modal.locator('[name=risk4S]').all()) await input.selectOption('3');
+  assert.match(await modal.locator('[data-stage=risk2] output').first().innerText(),/高.*9/);
+  assert.match(await modal.locator('[data-stage=risk4] output').first().innerText(),/中.*3/);
   for(const input of await modal.locator('[name=riskStatus]').all()) await input.selectOption('尚未確認');
   await submit.click();
   assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
@@ -1053,6 +1058,9 @@ test('21-3 grouped bank, quick self assessment, signed revision, PDF and combine
   const row=await p.evaluate(()=>enterpriseState.plans[0]);
   assert.deepEqual(row.article213PresetIds,['fragile-roof','confined-wastewater']);
   assert.equal(row.riskChecks.length,4);
+  assert.equal(row.riskMatrixVersion,'osha-construction-3x3-v1');
+  assert.deepEqual(row.riskScores[0],{before:{likelihood:3,severity:3,score:9,level:'高'},after:{likelihood:1,severity:3,score:3,level:'中'}});
+  assert.match(row.risks[0][2],/高.*9/);
   assert.equal(row.status,'approved');
   const download=p.waitForEvent('download',{timeout:30000});
   await p.getByText('A4 PDF',{exact:true}).first().click();
@@ -1070,4 +1078,41 @@ test('21-3 grouped bank, quick self assessment, signed revision, PDF and combine
   await p.evaluate(()=>cloneMeetingAsToday());
   assert.equal(await p.evaluate(()=>currentMeeting.article213AssessmentRef||''),'');
   assert.equal(await p.locator('#inputArticle213NoticeNo').inputValue(),'');
+});
+
+
+test('work-plan guidance is display-only and risk matrix supports all nine scores, manual mode and added rows', async t=>{
+  const p=await permitFixture(t);
+  await p.getByText('作業計畫書',{exact:true}).click();
+  const modal=p.locator('.permit-dialog');
+  const matrix=await p.evaluate(()=>[1,2,3].flatMap(l=>[1,2,3].map(s=>workRiskRating(l,s))));
+  assert.deepEqual(matrix.map(r=>r.score),[1,2,3,2,4,6,3,6,9]);
+  assert.deepEqual(matrix.map(r=>r.level),['低','低','中','低','中','高','中','高','高']);
+  assert.equal(await p.evaluate(()=>workRiskRating('',3)),null);
+  await p.locator('.plan-types button[onclick*="lifting"]').click();
+  const weight=modal.locator('[name=detail1]');
+  assert.equal(await weight.inputValue(),'');
+  assert.match(await weight.getAttribute('placeholder'),/實際重量/);
+  assert.match(await modal.locator('[name=detail5]').getAttribute('placeholder'),/荷重表/);
+  assert.equal(await modal.locator('[name=criteria]').getAttribute('readonly'),'');
+  assert.equal(await modal.locator('[name=risk2L]').first().inputValue(),'');
+  assert.equal(await modal.locator('[name=risk2S]').first().inputValue(),'');
+  await modal.locator('[name=risk2L]').first().selectOption('2');
+  await modal.locator('[name=risk2S]').first().selectOption('3');
+  assert.match(await modal.locator('[data-stage=risk2] output').first().innerText(),/高.*6/);
+  await modal.locator('[name=riskMethod]').selectOption('manual');
+  assert.equal(await modal.locator('[name=risk2]').first().isEnabled(),true);
+  assert.equal(await modal.locator('[name=risk2L]').first().isEnabled(),false);
+  await modal.locator('[name=criteria]').fill('公司自訂準則');
+  await modal.locator('[name=riskMethod]').selectOption('matrix');
+  assert.match(await modal.locator('[name=criteria]').inputValue(),/表7、9、12/);
+  await modal.locator('[name=riskMethod]').selectOption('manual');
+  assert.equal(await modal.locator('[name=criteria]').inputValue(),'公司自訂準則');
+  await modal.locator('[name=riskMethod]').selectOption('matrix');
+  const before=await modal.locator('.plan-risk').count();
+  await modal.locator('.add-risk').click();
+  assert.equal(await modal.locator('.plan-risk').count(),before+1);
+  assert.equal(await modal.locator('[name=risk2L]').last().inputValue(),'');
+  assert.equal(await modal.locator('[name=risk2L]').last().isEnabled(),true);
+  assert.equal(await weight.inputValue(),'');
 });
