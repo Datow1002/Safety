@@ -1706,3 +1706,76 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   assert.equal(await p.evaluate(()=>window.activeTab),1);
   assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
+
+// Regression: project quick-apply must not overwrite a locked briefing or move
+// away from a signed meeting until its local save has actually succeeded.
+test('project quick-apply preserves signed and live QR meetings on failed saves and stale confirmations',async t=>{
+  const p=await permitFixture(t);
+  const result=await p.evaluate(async()=>{
+    const old=window.currentMeeting;
+    Object.assign(old,{projectName:'原始工程',isDefaultUnmodified:false,signatures:[{name:'測試簽名'}]});
+    const originalPersist=persistAllStateImmediately, originalConfirm=openConfirmDialog;
+    let confirmed, calls=0, saved=false;
+    openConfirmDialog=(_title,_message,cb)=>{confirmed=cb;};
+    persistAllStateImmediately=async()=>{calls++;return saved;};
+    try{
+      applyEnterpriseProjectToMeeting();
+      await confirmed();
+      const failedSigned={same:currentMeeting===old,calls,name:old.projectName,signatureCount:old.signatures.length};
+      window.currentMeeting=old;old.signatures=[];old.relayKey='qa-live';old.relayPublished=true;
+      confirmed=null;calls=0;
+      applyEnterpriseProjectToMeeting();
+      const qrPrompt=typeof confirmed==='function';
+      if(qrPrompt) await confirmed();
+      const failedQR={same:currentMeeting===old,name:old.projectName,key:old.relayKey,calls};
+      // A confirmation belongs to the selected account, project and meeting.
+      window.currentMeeting=old;old.signatures=[{name:'測試簽名'}];delete old.relayKey;
+      confirmed=null;calls=0;saved=true;
+      applyEnterpriseProjectToMeeting();
+      const replacement=createDefaultMeeting(true);window.currentMeeting=replacement;
+      await confirmed();
+      const stale={same:currentMeeting===replacement,calls};
+      // Successful save keeps the original record and creates a distinct new draft.
+      window.currentMeeting=old;confirmed=null;calls=0;
+      applyEnterpriseProjectToMeeting();await confirmed();
+      return {failedSigned,qrPrompt,failedQR,stale,success:{different:currentMeeting.docNo!==old.docNo,project:currentMeeting.projectName,signatures:currentMeeting.signatures.length,calls}};
+    }finally{persistAllStateImmediately=originalPersist;openConfirmDialog=originalConfirm;}
+  });
+  assert.deepEqual(result.failedSigned,{same:true,calls:1,name:'原始工程',signatureCount:1});
+  assert.equal(result.qrPrompt,true);
+  assert.deepEqual(result.failedQR,{same:true,name:'原始工程',key:'qa-live',calls:1});
+  assert.deepEqual(result.stale,{same:true,calls:0});
+  assert.deepEqual(result.success,{different:true,project:'廠房',signatures:0,calls:2});
+});
+
+test('enterprise invite cannot join using a newly switched account or report unverified membership',async t=>{
+  const p=await permitFixture(t);
+  const result=await p.evaluate(async()=>{
+    const originalUser=enterpriseState.user, originalRefresh=window.refreshEnterpriseProjects;
+    const projectName='測試邀請', projectId='target';
+    let writes=0, switchOnRead=true, messages=[];
+    const originalToast=showToast;
+    showToast=(msg,type)=>messages.push({msg,type});
+    firebase.firestore=Object.assign(()=>({collection:name=>({doc:()=>name==='inviteCodes'?{
+      get:async()=>{if(switchOnRead)enterpriseState.user={uid:'other',email:'other@example.test',name:'另一帳號'};
+        return {exists:true,data:()=>({projectId,projectName})};}
+    }:{get:async()=>({exists:false}),update:async()=>{writes++;}}})}),{FieldValue:{arrayUnion:v=>v}});
+    firebase.auth=()=>({currentUser:enterpriseState.user});
+    window.refreshEnterpriseProjects=async()=>{};
+    try{
+      await joinEnterpriseProjectByCode('TBM-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+      const switched={writes,success:messages.some(x=>x.type==='success')};
+      switchOnRead=false;enterpriseState.user=originalUser;messages=[];writes=0;
+      await joinEnterpriseProjectByCode('TBM-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+      const notVerified={writes,success:messages.some(x=>x.type==='success')};
+      messages=[];writes=0;
+      window.refreshEnterpriseProjects=async()=>{enterpriseState.projects.push({id:projectId,name:projectName});};
+      await joinEnterpriseProjectByCode('TBM-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+      const verified={writes,success:messages.some(x=>x.type==='success')};
+      return {switched,notVerified,verified};
+    }finally{showToast=originalToast;window.refreshEnterpriseProjects=originalRefresh;}
+  });
+  assert.deepEqual(result.switched,{writes:0,success:false});
+  assert.deepEqual(result.notVerified,{writes:1,success:false});
+  assert.deepEqual(result.verified,{writes:1,success:true});
+});
