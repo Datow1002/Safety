@@ -1684,6 +1684,49 @@ test('header account name collapses when cramped and restores when room returns'
   assert.equal(await p.locator('#googleUserInitial').isVisible(),true);
 });
 
+test('narrow large-font screens keep account details, record names and calendar controls readable',async t=>{
+  const p=await permitFixture(t);
+  const long='測試工程｜高科技廠房空調設備及公用系統安裝新建改善專案超長名稱';
+  await p.evaluate(long=>{
+    const e=enterpriseState;
+    Object.assign(e.projects[0],{name:long,code:'115012345678',client:'測試業主股份有限公司',pmName:'測試專案負責人'});
+    window.brandProfile.name='測試工程有限公司';applyBrandProfileToUi();
+    Object.assign(googleAuthState,{accessToken:'fixture',expiresAt:Date.now()+3600000,user:{name:'測試工程師（專案負責人）',email:'extremely-long-qa-test-account@example.invalid'}});updateGoogleAccountUi();
+    window.savedMeetings=[{...currentMeeting,projectName:long}];
+    e.records=[{id:'record',docNo:'TBM-20261231-TEST123',date:'2026-12-31',time:'08:00',status:'pending',projectName:long,workSummary:long,submittedBy:'測試工程師',contractor:'甲工程',people:1}];
+    e.dailyLogs=[{date:'2026-12-31',workState:'正常施工',workItems:long,summary:{totalHeadcount:1}}];
+  },long);
+  const readable=async selector=>{
+    const el=p.locator(selector).first();await el.waitFor();
+    const box=await el.evaluate(n=>({left:n.getBoundingClientRect().left,right:n.getBoundingClientRect().right,width:innerWidth,overflow:n.scrollWidth-n.clientWidth}));
+    assert.ok(box.left>=-1 && box.right<=box.width+1,`${selector} fits viewport: ${JSON.stringify(box)}`);
+    assert.ok(box.overflow<=2,`${selector} full text fits: ${JSON.stringify(box)}`);
+  };
+  for(const [width,mode] of [[390,'auto'],[320,'xxl'],[430,'auto']]){
+    await p.setViewportSize({width,height:844});await p.evaluate(mode=>applyUserFontScale(mode),mode);
+    await readable('#headerBrandTitle');await readable('#headerBrandSub');
+    await p.locator('#googleUserHeaderPill').click();await readable('#accountPopover');await readable('#popName');await readable('#popEmail');
+    await p.locator('#googleUserHeaderPill').click();
+    await p.evaluate(()=>switchTab(4));await readable('#kpiDocNoText');await readable('#savedRecordsList .record-card-title');
+    await p.evaluate(()=>setEnterpriseSubTab('archive'));await readable('#enterpriseProjectsMount .record-card-title');
+    await p.evaluate(()=>setEnterpriseSubTab('dailylog'));await readable('#enterpriseProjectsMount .record-card-title');await readable('label:has(#entDailyDate)');await readable('label:has(#entReportMonth)');
+    await p.evaluate(()=>setEnterpriseSubTab('inspections'));await readable('label:has(#entInspDueDate)');
+  }
+});
+
+test('guest header keeps document number and signing shortcut readable on narrow large-font phones',async t=>{
+  const {host:p,context}=await fixture(t);await setup(p);
+  await p.evaluate(()=>openGuestQrModal());await p.waitForSelector('#qrRelayStatusBanner[data-state="ok"]');
+  const guest=await context.newPage();await guest.goto(await p.evaluate(()=>buildGuestSigningUrl()));await guest.waitForSelector('#guestSignFormCard');
+  for(const [width,mode] of [[390,'auto'],[320,'xxl'],[430,'auto']]){
+    await guest.setViewportSize({width,height:844});await guest.evaluate(mode=>applyUserFontScale(mode),mode);
+    for(const selector of ['#guestBrandHeaderTitle','#guestHeaderDocNo','#guestSigningPage header a[href="#guestSignFormCard"]']){
+      const box=await guest.locator(selector).evaluate(n=>({left:n.getBoundingClientRect().left,right:n.getBoundingClientRect().right,width:innerWidth,overflow:n.scrollWidth-n.clientWidth}));
+      assert.ok(box.left>=-1&&box.right<=box.width+1&&box.overflow<=2,`${selector}: ${JSON.stringify(box)}`);
+    }
+  }
+});
+
 test('professional workbench is first for enterprise, preserves existing tabs and routes to original actions',async t=>{
   const p=await permitFixture(t);
   const mount=p.locator('#professionalWorkbenchMount');

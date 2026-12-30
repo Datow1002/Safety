@@ -1749,3 +1749,18 @@ body.kb-open #hostMobileBottomNav {
 .workbench-metric span{font-size:14px;font-weight:700;}.workbench-metric strong{font-size:24px;}.workbench-metric small{font-size:12px;}
 .workbench-metric.workbench-alert strong{color:#a8640a;}
 @media(max-width:760px){.workbench-project-title h2{font-size:18px;}.workbench-project-tools{flex:1 1 100%;width:100%;}.workbench-project-tools label{flex:1 1 auto;}.workbench-subnav button{font-size:13px;padding:9px 11px;}.workbench-title h2{font-size:19px;}.workbench-metrics{gap:8px;}.workbench-metric{min-height:74px;padding:10px;}.workbench-metric strong{font-size:22px;}}
+
+/* Keep account details, document identifiers and long record text readable. */
+#accountPopover {right:12px;top:var(--account-popover-top,4rem);max-width:calc(100vw - 24px);max-height:calc(100vh - var(--account-popover-top,4rem) - var(--safe-bottom) - 12px);max-height:calc(100dvh - var(--account-popover-top,4rem) - var(--safe-bottom) - 12px);overflow-y:auto;}
+#popName,#popEmail,#kpiDocNoText,.record-card-title {white-space:normal;overflow:visible;overflow-wrap:anywhere;text-overflow:clip;}
+.record-card-copy {flex:1 1 min(100%,180px);min-width:0;}
+.record-title-row,.record-card-actions {flex-wrap:wrap;max-width:100%;}
+.enterprise-date-field {display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;max-width:100%;}
+.enterprise-date-field input {min-width:0;max-width:100%;}
+@media(max-width:460px){
+  #hostMainHeader > div:first-child {height:auto;min-height:58px;padding-block:8px;}
+  #headerBrandTitle,#headerBrandSub,#guestBrandHeaderTitle,#guestHeaderDocNo {white-space:normal;overflow:visible;overflow-wrap:anywhere;text-overflow:clip;}
+  #guestSigningPage > header > div {height:auto;min-height:3.5rem;padding-block:8px;flex-wrap:wrap;}
+  #guestSigningPage > header > div > div:first-child {flex:1 1 180px;min-width:0;}
+  #guestSigningPage > header > div > div:last-child {flex:0 1 auto;max-width:100%;flex-wrap:wrap;}
+}
