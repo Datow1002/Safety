@@ -141,13 +141,13 @@ const WORK_FIELD_GUIDANCE = {
 function workFieldHint(label) {
   return WORK_FIELD_GUIDANCE[label] || '填寫本次實際資料並核對相關紀錄，不確定時請向負責人確認。';
 }
-function workGuidedLabel(label, control) {
+function workGuidedLabel(label, control, longField=false) {
   const hint=escapeHtml(workFieldHint(label));
-  return `<label class="work-guided-label">${escapeHtml(label)}${control}<small class="work-field-help" aria-hidden="true">填寫提示：${hint}</small></label>`;
+  return `<label class="work-guided-label${longField?' work-field-long':''}">${escapeHtml(label)}${control}<small class="work-field-help" aria-hidden="true">填寫提示：${hint}</small></label>`;
 }
-function workHintAttributes(label) {
+function workHintAttributes(label, displayHint=workFieldHint(label)) {
   const hint=escapeHtml(workFieldHint(label));
-  return `placeholder="${hint}" title="${hint}" aria-description="${hint}"`;
+  return `placeholder="${escapeHtml(displayHint)}" title="${hint}" aria-description="${hint}"`;
 }
 // Printable owner/supervisor review is intentionally blank and never changes the record status.
 function workPaperReviewHtml() {
@@ -259,27 +259,272 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     </div>`;
   }
 
+  const workPersonSpecs = {
+    '現場負責人':{parts:['phone']}, '申請人':{parts:['phone']},
+    '起重機操作人員':{parts:['credential','phone']}, '吊掛人員':{parts:['credential','phone'],multiple:true},
+    '指揮人員':{parts:['credential','phone']}, '動火人員':{parts:['credential','phone'],multiple:true},
+    '監火人員':{parts:['shift','phone']}, '作業人員':{parts:['credential','phone'],multiple:true},
+    '進入人員':{parts:['credential','phone'],multiple:true}, '監視人員':{parts:['phone']},
+    '停送電負責人':{parts:['credential','phone']}, '作業主管':{parts:['credential','phone']}
+  };
+  const personPartLabels={name:'姓名',credential:'作業資格／證明編號',phone:'聯絡電話',shift:'在場時段'};
+  const personKeys=spec=>['name',...spec.parts];
+  function parseWorkPeople(value,spec) {
+    const original=String(value||'');
+    const keys=personKeys(spec), blocks=original.split(/\n\s*\n/);
+    const parsed=blocks.map(block=>{
+      const lines=block.split(/\r?\n/), row={};
+      for(const line of lines) {
+        const key=keys.find(k=>line.startsWith(personPartLabels[k]+'：'));
+        if(!key || Object.hasOwn(row,key))return null;
+        row[key]=line.slice(personPartLabels[key].length+1);
+      }
+      return row.name?row:null;
+    });
+    if (parsed.length<=(spec.multiple?10:1) && parsed.every(Boolean))return {rows:parsed,legacy:false};
+    return {rows:[{name:original.replace(/[\r\n]+/g,' ')}],legacy:/[\r\n]|證號|電話|資格|聯絡/.test(original)};
+  }
+  function personRow(spec, value={}) {
+    return `<div class="work-person-row" data-person-row><div class="work-person-fields">${personKeys(spec).map(key=>
+      `<label>${personPartLabels[key]}${key==='name'?'':'（選填）'}<input data-person-part="${key}" type="${key==='phone'?'tel':'text'}" autocomplete="off" maxlength="${key==='credential'?100:80}" ${key==='name'?'required':''}
+        value="${esc(value[key]||'')}" placeholder="${key==='name'?'填實際姓名':key==='credential'?'適用的資格證明編號':key==='phone'?'可供作業聯絡的電話':'例：08:00–17:00'}"></label>`).join('')}</div>
+      ${spec.multiple?'<button class="permit-action work-person-remove" type="button" data-person-remove>移除此人員</button>':''}</div>`;
+  }
+  function personField(name,label,value,spec) {
+    const parsed=parseWorkPeople(value,spec);
+    return `<fieldset class="work-person-field work-field-long" data-person-field data-person-role="${esc(label)}"><legend>${esc(label)}</legend>
+      <input type="hidden" data-person-value name="${name}" value="${esc(value)}">
+      ${parsed.legacy?'<small class="work-person-hint">舊版文字已保留，請按需要拆分核對。</small>':''}
+      <div data-person-rows>${parsed.rows.map(row=>personRow(spec,row)).join('')}</div>
+      ${spec.multiple?'<button class="permit-action" type="button" data-person-add>＋ 新增人員</button>':''}
+      <small class="work-person-hint">${esc(workFieldHint(label))}${spec.parts.includes('credential')?'（請勿填身分證字號）':''}</small>
+      </fieldset>`;
+  }
+  function readPersonRows(group) {
+    return [...group.querySelectorAll('[data-person-row]')].map(row=>Object.fromEntries(
+      [...row.querySelectorAll('[data-person-part]')].map(input=>[input.dataset.personPart,input.value.trim()])));
+  }
+  function syncWorkPeople(form,strict=false) {
+    for(const group of form.querySelectorAll('[data-person-field]')) {
+      const rows=readPersonRows(group), hidden=group.querySelector('[data-person-value]');
+      if(strict && rows.some(row=>!row.name))throw Error(group.dataset.personRole+'：請填寫每位人員的姓名');
+      // Preserve unchanged legacy values verbatim. New entries are readable, labelled text in the same old schema.
+      const value=JSON.stringify(rows)===group.dataset.personInitial
+        ? group.dataset.personOriginal
+        : rows.length===1 && Object.keys(rows[0]).every(key=>key==='name'||!rows[0][key]) ? rows[0].name
+        : rows.map(row=>Object.entries(row).filter(([,v])=>v).map(([key,v])=>personPartLabels[key]+'：'+v).join('\n')).join('\n\n');
+      if(strict && value.length>650)throw Error(group.dataset.personRole+'：人員資訊超過650字，請精簡並附完整名冊');
+      hidden.value=value;
+    }
+  }
+  function bindWorkPeople(form) {
+    const enableRemove=group=>{
+      const rows=group.querySelectorAll('[data-person-row]');
+      for (const btn of group.querySelectorAll('[data-person-remove]'))btn.disabled=rows.length<=1;
+      const add=group.querySelector('[data-person-add]');if(add)add.disabled=rows.length>=10;
+    };
+    for(const g of form.querySelectorAll('[data-person-field]')) {
+      g.dataset.personInitial=JSON.stringify(readPersonRows(g));
+      g.dataset.personOriginal=g.querySelector('[data-person-value]').value;
+      enableRemove(g);
+    }
+    form.addEventListener('input',e=>{if(e.target.closest('[data-person-field]'))syncWorkPeople(form);});
+    form.addEventListener('click',e=>{
+      const button=e.target.closest('[data-person-add],[data-person-remove]');if(!button)return;
+      const group=button.closest('[data-person-field]'), spec=workPersonSpecs[group.dataset.personRole];
+      if(!spec?.multiple)return;
+      if(button.hasAttribute('data-person-add') && group.querySelectorAll('[data-person-row]').length<10){
+        const rows=group.querySelector('[data-person-rows]');
+        rows.insertAdjacentHTML('beforeend',personRow(spec));rows.lastElementChild.querySelector('[data-person-part=name]').focus();
+      } else if(button.hasAttribute('data-person-remove') && group.querySelectorAll('[data-person-row]').length>1)button.closest('[data-person-row]').remove();
+      enableRemove(group);syncWorkPeople(form);
+    });
+  }
+  const compactNumericHints={
+    '吊物重量（kg）':'依量測填實際重量（kg）','設備重量（kg）':'依量測填實際重量（kg）',
+    '作業半徑（m）':'依吊裝計畫填半徑（m）','吊臂長度（m）':'依配置填實際臂長（m）',
+    '該工況額定荷重（kg）':'依荷重表填額定荷重（kg）','含吊具總吊重（kg）':'填含吊具總吊重（kg）'
+  };
   function field(name, label, value = '', type = 'text') {
-    const positive = type === 'number' ? 'min="0.001" step="any"' : '';
-    return workGuidedLabel(label,`<input required name="${name}" type="${type}" ${positive} maxlength="180" value="${esc(value)}" ${workHintAttributes(label)}>`);
+    if (type==='text' && Object.hasOwn(workPersonSpecs,label))return personField(name,label,value,workPersonSpecs[label]);
+    // Multi-line values survive saving, plan revision and plan-to-permit import with line breaks intact.
+    const isLong = type==='text' && (['task','location','reason','criteria','risk0','risk1','risk3'].includes(name) ||
+      /^(detail|item)\d+$/.test(name));
+    if(isLong) return workGuidedLabel(label,`<textarea required class="work-doc-autogrow" rows="2" name="${name}" maxlength="650" ${workHintAttributes(label)}>${esc(value)}</textarea>`,true);
+    const positive = type === 'number' ? 'min="0.001" step="any" inputmode="decimal"' : '';
+    return workGuidedLabel(label,`<input required name="${name}" type="${type}" ${positive} maxlength="180" value="${esc(value)}" ${workHintAttributes(label,compactNumericHints[label]||workFieldHint(label))}>`);
   }
   function signature(key, label) {
     return `<div class="permit-sign"><strong>${label}</strong>
       ${action('清除',`clearPad(byId('permit-${key}'))`)}
       <canvas id="permit-${key}" aria-label="${label}"></canvas><span id="hint-${key}">請親筆簽名</span></div>`;
   }
-  function dialog(title, content, submitLabel, save) {
+  function bindWorkPlanCompleteness(form) {
+    if(!form.querySelector('[name=riskMethod]'))return ()=>{};
+    const panel=document.createElement('div');panel.className='work-plan-completeness';
+    panel.innerHTML='<div class="work-completeness-bar"><strong>送審前資料自檢</strong><span data-work-progress aria-live="polite"></span><button type="button" class="permit-action" data-work-next>前往下一個未填</button></div><small>僅核對填寫完整度，不等同作業資格、風險或業主核准。</small><p data-work-review-warning class="work-review-warning" hidden></p>';
+    form.querySelector('.work-guide-banner')?.after(panel);
+    const progress=panel.querySelector('[data-work-progress]'),next=panel.querySelector('[data-work-next]'),warning=panel.querySelector('[data-work-review-warning]');
+    const attachment=form.elements.attachments, fileList=form.querySelector('[data-work-file-list]');
+    let frame=0;let missing=[];
+    const update=()=>{
+      frame=0;
+      let fileWarning='', attachmentCount=0;
+      if(attachment) {
+        const removed=!!form.elements.removeFiles?.checked;
+        const oldCount=removed?0:Number(attachment.dataset.oldCount||0),
+          oldBytes=removed?0:Number(attachment.dataset.oldPdfBytes||0),
+          oldImages=removed?0:Number(attachment.dataset.oldImages||0);
+        const files=[...attachment.files], pdfs=files.filter(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name||''));
+        attachmentCount=oldCount+files.length;
+        if(oldCount+files.length>6)fileWarning='附件超過6份，請精簡或勾選移除原附件。';
+        else if(oldImages+files.length-pdfs.length>2)fileWarning='照片附件最多2張，其餘佐證可使用 PDF。';
+        else if(oldBytes+pdfs.reduce((total,f)=>total+f.size,0)>5*1024*1024)fileWarning='PDF 附件合計超過5 MB，請壓縮。';
+        attachment.setCustomValidity(fileWarning);
+        const description=(oldCount?'已保留原附件 '+oldCount+' 份。':'')+
+          (files.length?'已選：'+files.map(f=>f.name).join('、'):'');
+        if(fileList && fileList.textContent!==description)fileList.textContent=description;
+      }
+      const required=[...form.querySelectorAll('input[required],textarea[required],select[required]')]
+        .filter(el=>!el.disabled && el.getClientRects().length);
+      const signatures=[...form.querySelectorAll('canvas')];
+      missing=required.filter(el=>!el.validity.valid || (!['file','checkbox','radio'].includes(el.type)&&!el.value.trim()));
+      missing.push(...signatures.filter(el=>el.dataset.ink!=='true'));
+      const total=required.length+signatures.length;
+      const text=`必填項目 ${total-missing.length}/${total}`;
+      if(progress.textContent!==text)progress.textContent=text;
+      next.disabled=missing.length===0;
+      const warnings=[];
+      if(fileWarning)warnings.push(fileWarning);
+      const credentials=[...form.querySelectorAll('[data-person-part=credential]')];
+      if(credentials.some(el=>!el.value.trim()))warnings.push('有資格證明編號未填；適用時請補登或附有效資格文件。');
+      if(credentials.length && attachmentCount===0)warnings.push('尚未附機具或人員資格佐證；請依業主及實際作業要求檢附。');
+      const weights=['detail1','detail5','detail6'].map(name=>form.elements[name]);
+      if(weights.every(el=>el?.type==='number' && el.value && Number(el.value)>0)){
+        const [object,rated,combined]=weights.map(el=>Number(el.value));
+        if(combined<object || combined>rated)warnings.push('請先核對吊物重量、含吊具總吊重及該工況額定荷重。');
+      }
+      const residual=form.querySelectorAll('[data-stage=risk4] output[data-risk-level="中"],[data-stage=risk4] output[data-risk-level="高"]');
+      if(form.elements.riskMethod?.value==='matrix' && residual.length)warnings.push('仍有 '+residual.length+' 項中高殘餘風險，須依現場改善及複核。');
+      const message=warnings.join(' ');
+      if(warning.textContent!==message)warning.textContent=message;
+      warning.hidden=!message;
+    };
+    const schedule=()=>{if(!frame)frame=requestAnimationFrame(update);};
+    const observer=new MutationObserver(events=>{if(events.some(e=>!panel.contains(e.target)&&!(fileList&&fileList.contains(e.target))))schedule();});
+    observer.observe(form,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ink','disabled','hidden']});
+    form.addEventListener('input',schedule);form.addEventListener('change',schedule);
+    next.onclick=()=>{
+      update();const target=missing[0];if(!target)return;
+      target.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'});
+      if(target.tagName!=='CANVAS' && target.type!=='file')target.focus({preventScroll:true});
+    };
+    schedule();
+    return ()=>{
+      if(frame)cancelAnimationFrame(frame);observer.disconnect();
+      form.removeEventListener('input',schedule);form.removeEventListener('change',schedule);
+    };
+  }
+  // Support older mobile browsers without field-sizing:content, including Safari.
+  function bindWorkDocumentGrowth(form) {
+    let frame=0;
+    const fitted=new WeakMap();
+    const fit=el=>{
+      if(!el.getClientRects().length)return;
+      el.classList.add('work-doc-autogrow');
+      const style=getComputedStyle(el);
+      // Unchanged fields must not collapse/re-expand when another field blurs or the
+      // completeness panel updates. This keeps the scroll anchor and signature pad stable.
+      const key=JSON.stringify([el.clientWidth,el.value,el.placeholder,style.fontSize,style.lineHeight]);
+      if(fitted.get(el)===key)return;
+      el.style.height='auto';
+      const border=(parseFloat(style.borderTopWidth)||0)+(parseFloat(style.borderBottomWidth)||0);
+      el.style.height=Math.ceil(el.scrollHeight+border)+'px';
+      fitted.set(el,key);
+    };
+    const all=()=>{frame=0;for(const el of form.querySelectorAll('textarea'))fit(el);};
+    const schedule=()=>{if(!frame)frame=requestAnimationFrame(all);};
+    const input=e=>{if(e.target.matches('textarea'))fit(e.target);};
+    const observer=new MutationObserver(schedule);
+    observer.observe(form,{childList:true,subtree:true});
+    form.addEventListener('input',input);
+    form.addEventListener('change',schedule);
+    window.addEventListener('resize',schedule);
+    window.visualViewport?.addEventListener('resize',schedule);
+    all();
+    return ()=>{
+      if(frame)cancelAnimationFrame(frame);
+      observer.disconnect();
+      form.removeEventListener('input',input);
+      form.removeEventListener('change',schedule);
+      window.removeEventListener('resize',schedule);
+      window.visualViewport?.removeEventListener('resize',schedule);
+    };
+  }
+  // Keep the plan editor inside the visible mobile viewport while the keyboard is open.
+  // Do not change the global viewport meta or reset a user's intentional pinch zoom.
+  function bindWorkPlanViewport(modal,form) {
+    const mobile = matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 960px) and (max-height: 560px)');
+    const viewport=window.visualViewport;
+    const header=form.querySelector('.permit-bar');
+    let raf=0, reveal=false;
+    const update=()=>{
+      raf=0;
+      const shouldReveal=reveal;reveal=false;
+      if(!modal.open || !mobile.matches) {
+        for(const key of ['top','left','width','height'])modal.style.removeProperty('--work-plan-'+key);
+        return;
+      }
+      // At deliberate magnification, leave the existing size alone and let the browser pan.
+      if(viewport && Math.abs(viewport.scale-1)>0.05)return;
+      const rect={top:viewport?.offsetTop||0,left:viewport?.offsetLeft||0,width:viewport?.width||innerWidth,height:viewport?.height||innerHeight};
+      for (const key of Object.keys(rect)) modal.style.setProperty('--work-plan-'+key,Math.round(rect[key])+'px');
+      if(!shouldReveal)return;
+      const active=document.activeElement;
+      if(!form.contains(active) || !active.matches('input:not([type=checkbox]):not([type=file]), textarea, select'))return;
+      const item=active.getBoundingClientRect(), frame=modal.getBoundingClientRect();
+      const top=Math.max(frame.top,header?.getBoundingClientRect().bottom||frame.top)+8, bottom=frame.bottom-14;
+      // Scroll only the dialog, not the underlying TBM or the browser viewport.
+      if(item.bottom>bottom)modal.scrollTop+=item.bottom-bottom;
+      else if(item.top<top)modal.scrollTop+=item.top-top;
+    };
+    const schedule=(ensure=false)=>{reveal ||= ensure;if(!raf)raf=requestAnimationFrame(update);};
+    const resize=()=>schedule(true), scroll=()=>schedule(false);
+    for(const n of form.querySelectorAll('input[type=number]')) n.inputMode='decimal';
+    form.addEventListener('focusin',resize);
+    window.addEventListener('resize',resize);
+    viewport?.addEventListener('resize',resize);
+    viewport?.addEventListener('scroll',scroll);
+    mobile.addEventListener?.('change',resize);
+    schedule();
+    return ()=>{
+      if(raf)cancelAnimationFrame(raf);
+      form.removeEventListener('focusin',resize);
+      window.removeEventListener('resize',resize);
+      viewport?.removeEventListener('resize',resize);
+      viewport?.removeEventListener('scroll',scroll);
+      mobile.removeEventListener?.('change',resize);
+    };
+  }
+  function dialog(title, content, submitLabel, save, workPlan=false) {
     const modal = document.createElement('dialog');
-    modal.className = 'permit-dialog';
+    modal.className = workPlan ? 'permit-dialog work-plan-dialog' : 'permit-dialog';
     modal.setAttribute('aria-label', title);
     modal.innerHTML = `<form class="permit-panel"><div class="permit-bar"><h3>${esc(title)}</h3>
       ${action('關閉',"this.closest('dialog').close()")}</div>${save ? '<p class="work-guide-banner">灰字為填寫提示；點選欄位會顯示完整說明，不會自動帶入資料或判定合格。</p>' : ''}${content}
       <p role="alert" class="text-rose-700"></p>
       ${save ? `<button type="submit" class="permit-action primary">${submitLabel}</button>` : ''}</form>`;
     document.body.appendChild(modal);
-    modal.onclose = () => modal.remove();
-    modal.showModal();
     const form = modal.querySelector('form');
+    let releaseViewport=()=>{},releaseGrowth=()=>{},releaseChecklist=()=>{};
+    modal.onclose = () => {releaseViewport();releaseGrowth();releaseChecklist();modal.remove();};
+    if(workPlan && matchMedia('(max-width:760px), (pointer:coarse) and (max-width:960px) and (max-height:560px)').matches)
+      form.querySelector('.permit-bar button')?.setAttribute('autofocus','');
+    modal.showModal();
+    if(workPlan)releaseViewport=bindWorkPlanViewport(modal,form);
+    releaseGrowth=bindWorkDocumentGrowth(form);
+    bindWorkPeople(form);
+    if(workPlan)releaseChecklist=bindWorkPlanCompleteness(form);
     for (const canvas of form.querySelectorAll('canvas')) {
       bindPad(canvas, canvas.id.replace('permit-', 'hint-'), ()=>'#13283c', ink=>canvas.dataset.ink=String(ink), false);
     }
@@ -293,7 +538,9 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     form.onsubmit = async event => {
       event.preventDefault();
       if (!save || form.inert) return;
-      const values = new FormData(form);
+      let values;
+      try {syncWorkPeople(form,true);values=new FormData(form);}
+      catch(e){form.querySelector('[role=alert]').textContent=e.message;return;}
       form.inert = true;
       try {
         for (const [key,value] of values) if (key !== 'result' && typeof value === 'string' && !value.trim()) throw Error('請填妥所有欄位');
@@ -458,6 +705,6 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     window.startWorkDay('project','',ids);
   }
   const plans = createWorkPlans({ent,getProj,getDb,withProject,isPmOrAdmin,writable,compressInspectionPhoto,
-    renderEnterpriseWorkspace,field,dialog,action,signature,openPermit:open});
+    renderEnterpriseWorkspace,field,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature,openPermit:open});
   return {panel,open,fromPlan,view,pdf,start,plans,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }

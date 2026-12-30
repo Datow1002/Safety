@@ -117,7 +117,12 @@ async function ink(p, id) {
     });
     await p.waitForFunction(id=>{
       const el=document.getElementById(id),r=el?.getBoundingClientRect();
-      return r && document.elementFromPoint(r.x+r.width*.15,r.y+r.height*.38)===el;
+      if(!r)return false;
+      if(document.elementFromPoint(r.x+r.width*.15,r.y+r.height*.38)===el)return true;
+      // Re-center only if a pending keyboard/form reflow moved the pad away.
+      // Keep the real hit-test, rather than forcing a click through another element.
+      el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+      return false;
     },id);
   } else await target.scrollIntoViewIfNeeded();
   await p.waitForTimeout(140);
@@ -966,6 +971,7 @@ async function permitFixture(t) {
   await p.evaluate(() => {
     const project = {id:'site',name:'廠房',contractors:['甲工程'],pmEmail:'lead@example.test'};
     const rows = new Map();
+    window.qaPlanRows=rows;
     const root = {
       get: async () => ({exists:true,data:()=>project}),
       collection: () => ({
@@ -1090,10 +1096,48 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
     for(const field of fields) field.value='作業測試';
   });
   for (const input of await modal.locator('input[type=number]').all()) await input.fill('100');
+  const multiline='索具識別與查驗紀錄\n保留第二行實際檢點';
+  await modal.locator('[name=detail7]').fill(multiline);
+  await modal.locator('[name=risk0]').first().fill('實際施工順序測試。'.repeat(45));
+  await modal.locator('[name=risk1]').first().fill('實際危害及影響測試。'.repeat(45));
+  await modal.locator('[name=risk3]').first().fill('實際防護及查驗方式測試。'.repeat(45));
+  const operator=modal.locator('[data-person-role="起重機操作人員"]');
+  await operator.locator('[data-person-part=name]').fill('測試操作員');
+  await operator.locator('[data-person-part=credential]').fill('QA-123');
+  await operator.locator('[data-person-part=phone]').fill('0900-000-000');
+  const crew=modal.locator('[data-person-role="吊掛人員"]');
+  await crew.locator('[data-person-add]').click();
+  await crew.locator('[data-person-part=name]').last().fill('測試第二位');
+  assert.equal(await crew.locator('[data-person-row]').count(),2);
   await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  const pdfBytes=await p.evaluate(()=>Array.from(new Uint8Array(new jspdf.jsPDF().output('arraybuffer'))));
+  const originalPdf=Buffer.concat([Buffer.from(pdfBytes),Buffer.alloc(600*1024,0x20)]);
+  const attachment=modal.locator('[name=attachments]');
+  await attachment.setInputFiles({name:'QA-超過上限.pdf',mimeType:'application/pdf',buffer:Buffer.alloc(5*1024*1024+1)});
+  await p.waitForFunction(()=>document.querySelector('.work-plan-dialog [name=attachments]').validationMessage.includes('5 MB'));
+  await attachment.setInputFiles([{name:'QA-機具檢查證明.pdf',mimeType:'application/pdf',buffer:originalPdf},
+    {name:'QA-照片.png',mimeType:'image/png',buffer:require('node:fs').readFileSync(path.join(__dirname,'../icons/icon-192.png'))}]);
+  await p.waitForFunction(()=>!document.querySelector('.work-plan-dialog [name=attachments]').validationMessage);
+  assert.match(await modal.locator('[data-work-file-list]').innerText(),/QA-機具檢查證明.pdf/);
+  assert.match(await modal.locator('[data-work-progress]').innerText(),/必填項目/);
   await ink(p,'permit-planner');
   await submit.click();
   await modal.waitFor({state:'hidden'});
+  const uploaded=await p.evaluate(()=>({plan:enterpriseState.plans[0],parts:[...qaPlanRows.values()].filter(r=>r.kind==='work-plan-pdf-chunk-v1')}));
+  assert.match(uploaded.plan.details[8].value,/姓名：測試操作員\n作業資格／證明編號：QA-123\n聯絡電話：0900-000-000/);
+  assert.match(uploaded.plan.details[9].value,/姓名：測試第二位/);
+  assert.equal(uploaded.plan.attachments[0].name,'QA-機具檢查證明.pdf');
+  assert.match(uploaded.plan.attachments[1],/^data:image\/jpeg;base64,/);
+  assert.equal(uploaded.parts.length,2);
+  assert.ok(uploaded.parts.every(part=>!Object.hasOwn(part,'updatedAt')));
+  await p.getByText('檢視與審核',{exact:true}).click();
+  assert.match(await modal.innerText(),/QA-機具檢查證明.pdf/);
+  const rawDownload=p.waitForEvent('download');
+  await modal.getByRole('button',{name:'下載原始 PDF：QA-機具檢查證明.pdf'}).click();
+  const rawPdf=await rawDownload;
+  assert.equal(rawPdf.suggestedFilename(),'QA-機具檢查證明.pdf');
+  assert.deepEqual(require('node:fs').readFileSync(await rawPdf.path()),originalPdf);
+  await modal.getByText('關閉',{exact:true}).click();
   async function approve(){
     await p.getByText('檢視與審核',{exact:true}).click();
     assert.match(await modal.locator('.work-paper-review').innerText(),/業主／監造紙本簽核（留白）/);
@@ -1106,6 +1150,9 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   assert.equal(await p.getByText('產生作業許可',{exact:true}).count(),0);
   await approve();
   await p.getByText('建立新版',{exact:true}).click();
+  assert.equal(await modal.locator('[data-person-role="起重機操作人員"] [data-person-part=credential]').inputValue(),'QA-123');
+  assert.equal(await modal.locator('[data-person-role="起重機操作人員"] [data-person-part=phone]').inputValue(),'0900-000-000');
+  assert.equal(await modal.locator('[data-person-role="吊掛人員"] [data-person-row]').count(),2);
   await modal.locator('[name=reason]').fill('變更吊運路線');
   await ink(p,'permit-planner');
   await submit.click();
@@ -1113,6 +1160,7 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await approve();
   assert.equal(await p.getByText('產生作業許可',{exact:true}).count(),1);
   assert.deepEqual(await p.evaluate(()=>enterpriseState.plans.map(row=>row.status)),['approved','superseded']);
+  assert.equal(await p.evaluate(()=>enterpriseState.plans[0].attachments[0].fileId),uploaded.plan.attachments[0].fileId);
   const download = p.waitForEvent('download',{timeout:30000});
   await p.getByText('A4 PDF',{exact:true}).first().click();
   const file = await download;
@@ -1130,6 +1178,9 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await modal.waitFor();
   assert.equal(await modal.locator('[name=task]').inputValue(),'作業測試');
   assert.equal(await modal.locator('[name=location]').inputValue(),'作業測試');
+  assert.equal(await modal.locator('[name=item7]').inputValue(),multiline);
+  assert.equal(await modal.locator('[data-person-role="起重機操作人員"] [data-person-part=credential]').inputValue(),'QA-123');
+  assert.equal(await modal.locator('[data-person-role="起重機操作人員"] [data-person-part=phone]').inputValue(),'0900-000-000');
   assert.equal(await modal.locator('[name=item1]').inputValue(),'100');
   assert.equal(await modal.locator('[name=start]').inputValue(),'');
   assert.equal(await modal.locator('[name=end]').inputValue(),'');
@@ -1299,4 +1350,76 @@ test('risk editors compare original and residual risk side by side, controls and
   await modal.locator('[name=riskMethod]').selectOption('matrix');
   await p.setViewportSize({width:390,height:844});
   await layout(false,true);
+});
+
+test('phone work-plan entry keeps large editable controls and scrolls within the keyboard viewport',async t=>{
+  const p=await permitFixture(t);
+  await p.getByText('作業計畫書',{exact:true}).click();
+  await p.locator('.plan-types button[onclick*="lifting"]').click();
+  const modal=p.locator('.work-plan-dialog');
+  await modal.waitFor();
+  const check=()=>modal.evaluate(el=>({
+    width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height,
+    maxOverflow:el.scrollWidth-el.clientWidth,
+    viewport:document.querySelector('meta[name=viewport]').content,
+    zoom:visualViewport.scale,
+    fontSizes:[...el.querySelectorAll('input:not([type=checkbox]),select,textarea')].filter(n=>n.getClientRects().length).map(n=>parseFloat(getComputedStyle(n).fontSize)),
+    columns:getComputedStyle(el.querySelector('.permit-grid')).gridTemplateColumns.split(' ').length,
+    firstHint:getComputedStyle(el.querySelector('.work-field-help')).position,
+    header:getComputedStyle(el.querySelector('.permit-bar')).position,
+  }));
+  let snapshot=await check();
+  assert.ok(snapshot.fontSizes.every(size=>size>=17));
+  assert.equal(snapshot.columns,1);
+  assert.equal(snapshot.header,'sticky');
+  assert.equal(snapshot.firstHint,'static');
+  assert.ok(snapshot.maxOverflow<=2);
+  assert.doesNotMatch(snapshot.viewport,/user-scalable=no|maximum-scale=1(?:[ ,]|$)/i);
+  assert.equal(await modal.locator('[name=detail1]').getAttribute('inputmode'),'decimal');
+  const longField=modal.locator('[name=detail7]');
+  assert.equal(await longField.evaluate(el=>el.tagName),'TEXTAREA');
+  assert.equal(await longField.getAttribute('maxlength'),'650');
+  await longField.fill('短文字');
+  const smallHeight=(await longField.boundingBox()).height;
+  await longField.fill(Array.from({length:7},(_,i)=>'實際索具及查驗結果第'+(i+1)+'行').join('\n'));
+  assert.ok((await longField.boundingBox()).height>smallHeight+30);
+  assert.ok(await longField.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+  await longField.fill('縮短');
+  assert.ok(Math.abs((await longField.boundingBox()).height-smallHeight)<4);
+  await modal.locator('[name=procedure]').fill('手機輸入測試');
+  await p.setViewportSize({width:390,height:380});
+  await p.waitForFunction(()=>{
+    const el=document.querySelector('.work-plan-dialog'),a=document.activeElement;
+    const r=el.getBoundingClientRect(),f=a.getBoundingClientRect(),header=el.querySelector('.permit-bar').getBoundingClientRect();
+    return Math.abs(r.height-visualViewport.height)<3 && f.top>=header.bottom-2 && f.bottom<=r.bottom+1;
+  });
+  assert.equal(await modal.locator('[name=procedure]').inputValue(),'手機輸入測試');
+  snapshot=await check();
+  assert.equal(snapshot.zoom,1);
+  assert.ok(snapshot.maxOverflow<=2);
+  await p.setViewportSize({width:320,height:640});
+  await p.waitForFunction(()=>document.querySelector('.work-plan-dialog').getBoundingClientRect().width<=321);
+  assert.ok((await check()).maxOverflow<=2);
+  await p.setViewportSize({width:844,height:390});
+  await p.waitForFunction(()=>document.querySelector('.work-plan-dialog').getBoundingClientRect().width>800);
+  assert.equal((await check()).zoom,1);
+  await p.setViewportSize({width:1280,height:900});
+  await p.waitForFunction(()=>document.querySelector('.work-plan-dialog').getBoundingClientRect().width<800);
+  snapshot=await check();
+  assert.equal(snapshot.columns,2);
+  assert.equal(snapshot.header,'static');
+  assert.equal(snapshot.firstHint,'absolute');
+  const spans=await longField.evaluate(el=>getComputedStyle(el.closest('label')).gridColumn);
+  assert.equal(spans,'1 / -1');
+  assert.equal(await modal.locator('[name=procedure]').inputValue(),'手機輸入測試');
+  await modal.getByText('關閉',{exact:true}).click();
+  await p.setViewportSize(mobile);
+  await p.getByText('第 21-3 條｜自主風險評估快填').click();
+  await p.locator('summary').filter({hasText:/^墜落$/}).click();
+  await p.locator('[name=quickRiskPreset][value=fragile-roof]').check();
+  await p.getByText('開始自主風險評估',{exact:true}).click();
+  snapshot=await check();
+  assert.equal(snapshot.columns,1);
+  assert.ok(snapshot.fontSizes.every(size=>size>=17));
+  assert.ok(snapshot.maxOverflow<=2);
 });

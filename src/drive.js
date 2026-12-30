@@ -576,7 +576,7 @@ async function uploadEnterpriseBackupToDrive(blob, filename, owner, current) {
     method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'application/json',
       'X-Upload-Content-Length':String(blob.size)},
     body:JSON.stringify({name:filename,parents:[folderId],mimeType:'application/json',
-      appProperties:{reportType:'tbm-enterprise-backup-v4'}})
+      appProperties:{reportType:filename.endsWith('-v5.json')?'tbm-enterprise-backup-v5':'tbm-enterprise-backup-v4'}})
   });
   check();
   const location = new URL(session.headers.get('Location') || '');
