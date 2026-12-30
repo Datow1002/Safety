@@ -4137,6 +4137,13 @@ body.kb-open #hostMobileBottomNav{
   .work-example-row dt{padding-bottom:5px}
   .work-example-row dd{padding-top:6px;font-size:max(16px,1rem)}
 }
+.work-equipment-editor{display:grid;gap:10px;min-width:0}
+.work-equipment-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.work-equipment{min-width:0;padding:12px;border:1px solid #adced6;border-radius:12px;background:#fff}
+.work-equipment + .work-equipment{margin-top:12px}
+.work-equipment legend{font-weight:800;color:#006b61;padding:0 6px}
+.work-equipment [data-equipment-remove]{margin-top:12px;color:#9f1239}
+.work-equipment-editor [data-equipment-add]:disabled{opacity:.6;cursor:not-allowed}
 .a4-paper{
   justify-content:space-between;
   padding:24px 28px;
@@ -15610,6 +15617,7 @@ modal.innerHTML=`<div class="work-example-content">
     <header class="work-example-header"><h2>${esc(title)}｜填寫範本</h2><button type="button" class="permit-action" data-example-close autofocus>返回填寫</button></header>
     <p class="work-example-warning"><strong>示範專用・不是正式計畫書。</strong> 以下名稱、數值、編號與風險評分為虛構示例，只供參考欄位寫法；不得直接沿用，須依現場實況、適用規定與業主要求確認。關閉範本不會修改你的單據。</p>
     ${heading('基本資料',basic)}
+    ${hasWorkEquipment(type)?'<p class="work-example-note">多項設備進場：每項使用「＋ 新增設備」各自填實際重量、工況及人員。共同作業與交互影響另填施工順序、風險及配置圖；本範本僅展示單項格式。</p>':''}
     ${heading(quick?'適用工項及現場範圍示例':'施工方法與人員配置',details)}
     ${heading('程序、風險依據與停工條件',[
 ['施工順序／範圍及分工',quick?'先核對實際列管範圍與共同作業分工；逐項辨識、評估與規劃措施，危害或條件變更時重評。':example.procedure],
@@ -15928,6 +15936,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const method=previous ? (previous.riskMethod==='matrix'?'matrix':'manual'):'matrix';
     const risks = previous ? previous.risks.map(r=>method==='matrix'?[r[0],r[1],'',r[3],'',r[5]]:r) : preset.hazards.map((hazard,i)=>['',hazard,'',preset.measures[i] || '','','']);
     const labels = [...PERMIT_TYPES[type].fields,...specific];
+    const equipment=hasWorkEquipment(type)?workEquipmentEditor(type,labels,'detail',previous?.details,field):null;
     const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="650" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       <div class="permit-grid">${field('task','作業名稱',previous?.task)}
@@ -15938,8 +15947,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${field('recipient','送審單位',previous?.recipient || project.client)}</div>
       ${previous ? field('reason','改版原因及變更範圍') : ''}
       <h3>施工方法與人員配置</h3>
-      <div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
-        /（kg|（m）/.test(label)?'number':'text')).join('')}</div>
+      ${equipment?equipment.html:`<div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
+        /（kg|（m）/.test(label)?'number':'text')).join('')}</div>`}
       ${area('procedure','施工順序、各階段負責人與查驗點')}
       ${area('controls','現場防護措施與停工條件')}
       <h3>風險評估</h3>
@@ -15957,9 +15966,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${signature('planner','編製人簽名')}`, '送交主管審核', async (data,ink)=>{
         const value = key=>data.get(key).trim();
         const {entries,...ratings}=workRiskParse(data,riskLabels);
-        const details = labels.map((label,i)=>({label,value:value('detail'+i)}));
-        if (type==='lifting' && (+details[6].value<+details[1].value || +details[6].value>+details[5].value))
-          throw Error('請核對吊物重量、總吊重與該工況額定荷重');
+        const details = equipment?equipment.read(data,form):labels.map((label,i)=>({label,value:value('detail'+i)}));
         const files = data.getAll('attachments').filter(file=>file.size);
         const prepared=await prepareWorkPlanAttachments(files,previous?.attachments,data.has('removeFiles'),user,id,compressInspectionPhoto);
         const fields = ['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'];
@@ -15972,6 +15979,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         if (!row.diagram) throw Error('請上傳配置圖');
         await save(project,user,id,row,previous,false,prepared.chunks);
       });
+    equipment?.bind(form);
     workRiskBind(form,riskLine);
     bindWorkPlanExample(form,type);
   }
@@ -16067,7 +16075,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
         line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason)]],
-      ['施工流程與配置', [...row.details.map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
+      ['施工流程與配置', [...workEquipmentDisplayDetails(row.details,row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...row.risks.map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
@@ -16379,6 +16387,73 @@ fields: ['範圍、深度與土質', '作業主管', '地下管線確認', '擋�
 checks: ['已確認地下設施及防護措施', '已檢查支撐、排水、出入口及周邊警戒'],
 },
 };
+const WORK_EQUIPMENT_MAX=12;
+const hasWorkEquipment=type=>type==='lifting'||type==='moving';
+function workEquipmentGroups(details,labels){
+const rows=Array.isArray(details)?details:[];
+const group=n=>labels.map(label=>rows.find(item=>item.label===(n===1?label:'設備 '+n+'｜'+label))?.value||'');
+const numbers=[...new Set(rows.map(item=>Number(/^設備 (\d+)｜/.exec(item.label)?.[1]||1)))].sort((a,b)=>a-b);
+if(numbers.some((n,i)=>n!==i+1)||numbers.length>WORK_EQUIPMENT_MAX)throw Error('設備明細編號不完整，請核對原紀錄。');
+return Array.from({length:Math.max(1,numbers.length)},(_,i)=>group(i+1));
+}
+function workEquipmentDisplayDetails(details,type){
+if(!hasWorkEquipment(type)||!details.some(item=>/^設備 2｜/.test(item.label)))return details;
+return details.map(item=>/^設備 \d+｜/.test(item.label)?item:{...item,label:'設備 1｜'+item.label});
+}
+function workEquipmentEditor(type,labels,prefix,details,field,locked=false){
+const groups=workEquipmentGroups(details,labels);
+const noun=type==='lifting'?'吊物':'搬運設備';
+let next=groups.length;
+const block=(key,values=[])=>`<fieldset class="work-equipment" data-work-equipment-item data-equipment-key="${key}">
+    <legend data-equipment-heading>設備 ${key+1}｜${noun}</legend>
+    <div class="permit-grid">${labels.map((label,i)=>field(prefix+(key*labels.length+i),label,values[i],/（kg|（m）/.test(label)?'number':'text')).join('')}</div>
+    ${!locked?'<button type="button" class="permit-action" data-equipment-remove>移除此設備</button>':''}</fieldset>`;
+const add='<button type="button" class="permit-action primary" data-equipment-add>＋ 新增設備</button>';
+return {
+html:`<section class="work-equipment-editor" data-work-equipment-type="${type}" data-equipment-prefix="${prefix}" data-equipment-field-count="${labels.length}">
+      <div class="work-equipment-toolbar"><strong data-equipment-count>共 ${groups.length} 項設備</strong>${locked?'':add}</div>
+      <p class="text-xs">每項設備分開填寫名稱、重量、機具及工況。${locked?'本單沿用核准計畫的設備清單；增減設備請先修訂計畫。':'最多 '+WORK_EQUIPMENT_MAX+' 項，可自行新增或移除設備。'} 多項同時作業請另於施工順序及風險評估中確認交互影響；不得將不同工況能力相加視為安全。</p>
+      <div data-work-equipment-list>${groups.map((values,i)=>block(i,values)).join('')}</div>${locked?'':add}</section>`,
+bind(form){
+const editor=form.querySelector('[data-work-equipment-type]'),list=editor.querySelector('[data-work-equipment-list]');
+const refresh=()=>{
+const items=[...list.children];
+items.forEach((item,i)=>item.querySelector('[data-equipment-heading]').textContent='設備 '+(i+1)+'｜'+noun);
+editor.querySelector('[data-equipment-count]').textContent='共 '+items.length+' 項設備';
+editor.querySelectorAll('[data-equipment-add]').forEach(btn=>btn.disabled=items.length>=WORK_EQUIPMENT_MAX);
+editor.querySelectorAll('[data-equipment-remove]').forEach(btn=>btn.disabled=items.length<=1);
+};
+editor.addEventListener('click',e=>{
+const addButton=e.target.closest('[data-equipment-add]'),remove=e.target.closest('[data-equipment-remove]');
+if(locked)return;
+if(addButton&&list.children.length<WORK_EQUIPMENT_MAX){
+list.insertAdjacentHTML('beforeend',block(next++));
+form.dispatchEvent(new Event('work-equipment-added'));
+refresh();
+list.lastElementChild.querySelector('textarea,input:not([type=hidden])')?.focus();
+}else if(remove){
+const item=remove.closest('[data-work-equipment-item]');
+if(list.children.length<=1)return;
+if([...item.querySelectorAll('input,textarea')].some(el=>el.value.trim())&&!confirm('移除此設備及其已填內容？'))return;
+item.remove();refresh();
+}
+});
+refresh();
+},
+read(data,form){
+const items=[...form.querySelectorAll('[data-work-equipment-item]')];
+if(!items.length||items.length>WORK_EQUIPMENT_MAX)throw Error('請確認設備項目數量');
+return items.flatMap((item,index)=>{
+const key=Number(item.dataset.equipmentKey);
+const values=labels.map((label,i)=>String(data.get(prefix+(key*labels.length+i))??'').trim());
+if(values.some(v=>!v))throw Error('設備 '+(index+1)+'：請完整填寫設備資料');
+if(type==='lifting' && (!(Number(values[6])>=Number(values[1]))||!(Number(values[6])<=Number(values[5]))))
+throw Error('設備 '+(index+1)+'：請核對吊物重量、總吊重與該工況額定荷重');
+return labels.map((label,i)=>({label:index?'設備 '+(index+1)+'｜'+label:label,value:values[i]}));
+});
+}
+};
+}
 const WORK_FIELD_GUIDANCE = {
 "作業內容": "例：空調箱吊運與機房定位；填本次實際作業。",
 "作業名稱": "例：AHU-01 搬運定位；填本次工作範圍。",
@@ -16656,11 +16731,15 @@ const rows=group.querySelectorAll('[data-person-row]');
 for (const btn of group.querySelectorAll('[data-person-remove]'))btn.disabled=rows.length<=1;
 const add=group.querySelector('[data-person-add]');if(add)add.disabled=rows.length>=10;
 };
+const initialize=()=>{
 for(const g of form.querySelectorAll('[data-person-field]')) {
+if(Object.hasOwn(g.dataset,'personInitial'))continue;
 g.dataset.personInitial=JSON.stringify(readPersonRows(g));
 g.dataset.personOriginal=g.querySelector('[data-person-value]').value;
 enableRemove(g);
 }
+};
+initialize();form.addEventListener('work-equipment-added',initialize);
 form.addEventListener('input',e=>{if(e.target.closest('[data-person-field]'))syncWorkPeople(form);});
 form.addEventListener('click',e=>{
 const button=e.target.closest('[data-person-add],[data-person-remove]');if(!button)return;
@@ -16731,10 +16810,14 @@ if(fileWarning)warnings.push(fileWarning);
 const credentials=[...form.querySelectorAll('[data-person-part=credential]')];
 if(credentials.some(el=>!el.value.trim()))warnings.push('有資格證明編號未填；適用時請補登或附有效資格文件。');
 if(credentials.length && attachmentCount===0)warnings.push('尚未附機具或人員資格佐證；請依業主及實際作業要求檢附。');
-const weights=['detail1','detail5','detail6'].map(name=>form.elements[name]);
+const editor=form.querySelector('[data-work-equipment-type="lifting"]');
+if(editor)for(const [index,item] of [...editor.querySelectorAll('[data-work-equipment-item]')].entries()){
+const key=Number(item.dataset.equipmentKey),size=Number(editor.dataset.equipmentFieldCount),prefix=editor.dataset.equipmentPrefix;
+const weights=[1,5,6].map(offset=>form.elements[prefix+(key*size+offset)]);
 if(weights.every(el=>el?.type==='number' && el.value && Number(el.value)>0)){
 const [object,rated,combined]=weights.map(el=>Number(el.value));
-if(combined<object || combined>rated)warnings.push('請先核對吊物重量、含吊具總吊重及該工況額定荷重。');
+if(combined<object || combined>rated)warnings.push('設備 '+(index+1)+'：請先核對吊物重量、含吊具總吊重及該工況額定荷重。');
+}
 }
 const residual=form.querySelectorAll('[data-stage=risk4] output[data-risk-level="中"],[data-stage=risk4] output[data-risk-level="高"]');
 if(form.elements.riskMethod?.value==='matrix' && residual.length)warnings.push('仍有 '+residual.length+' 項中高殘餘風險，須依現場改善及複核。');
@@ -16909,14 +16992,15 @@ if (!writable(p) || !Object.hasOwn(PERMIT_TYPES,type)) return;
 const spec = PERMIT_TYPES[type];
 const id = (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
 const fields = spec.fields.map((label,i)=>field('item'+i,label,plan?.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
-dialog(spec.title, `
+const equipment=hasWorkEquipment(type)?workEquipmentEditor(type,spec.fields,'item',plan?.details,field,!!plan):null;
+const form=dialog(spec.title, `
       <p>${esc(p.name)} ｜ ${esc(id)}</p>
       ${plan ? `<strong>依據核准計畫 ${esc(plan.id)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
       <div class="permit-grid">${field('task','作業內容',plan?.task)}${field('location','作業地點',plan?.location)}
       ${field('contractor','承攬廠商',plan?.contractor || p.contractors?.[0] || '')}${field('applicant','申請人',user.name)}
       ${field('date','作業日期',getLocalDateString(),'date')}
       ${field('start','有效起始時間','','time')}${field('end','有效截止時間（同日）','','time')}</div>
-      <h3>作業條件及人員</h3><div class="permit-grid">${fields}</div>
+      <h3>作業條件及人員</h3>${equipment?equipment.html:`<div class="permit-grid">${fields}</div>`}
       ${type==='lifting' && !plan ? '<label>吊掛配置圖（拍照或上傳）<input required type="file" accept="image/*" name="diagram"></label>' : ''}
       ${workGuidedLabel('現場防護措施與停工條件',`<textarea required name="controls" maxlength="650" rows="3" ${workHintAttributes('現場防護措施與停工條件')}>${esc(plan?.controls)}</textarea>`)}
       <h3>作業前檢點</h3>
@@ -16926,8 +17010,7 @@ async (data, ink) => {
 const {diagram,...v} = Object.fromEntries(data);
 if (v.start >= v.end || v.date < getLocalDateString() || (v.date === getLocalDateString() && v.end <= getLocalTimeString()))
 throw Error('請確認同日有效時間，截止時間須晚於現在與開始時間');
-if (type==='lifting' && (+v.item6 < +v.item1 || +v.item6 > +v.item5)) throw Error('請核對吊物重量、總吊重與該工況額定荷重');
-const details = spec.fields.map((label,i)=>({label,value:v['item'+i].trim()}));
+const details = equipment?equipment.read(data,form):spec.fields.map((label,i)=>({label,value:v['item'+i].trim()}));
 const row = {type,title:spec.title,status:'pending',project:p.name,author:user.uid,submittedBy:user.email,submittedAt:new Date().toISOString(),
 task:v.task.trim(),location:v.location.trim(),contractor:v.contractor.trim(),applicant:v.applicant.trim(),
 date:v.date,start:v.start,end:v.end,controls:v.controls.trim(),details,checks:spec.checks,
@@ -16935,14 +17018,15 @@ applicantInk:ink('applicant'),watchInk:type==='hotwork'?ink('watch'):'',
 ...(plan ? {planId:plan.id,planRisks:plan.risks.map(risk=>({hazard:risk[1],control:risk[3]}))} : {}),
 diagram:plan?.diagram || (diagram ? await compressInspectionPhoto(diagram) : '')};
 await write(p,user,id,null,row);
-});
+},!!equipment);
+equipment?.bind(form);
 }
 function documentHtml(row) {
 const data = [
 ['工程名稱',row.project],['單號',row.id],['核准計畫',row.planId],['狀態',labels[row.status]],['作業內容',row.task],
 ['作業時間',row.date+' '+row.start+' – '+row.end],['地點',row.location],['承攬廠商',row.contractor],
 ['申請人',row.applicant],['送件紀錄',row.submittedBy+' · '+row.submittedAt],
-...row.details.map(item=>[item.label,item.value]),['現場防護與停工條件',row.controls],
+...workEquipmentDisplayDetails(row.details,row.type).map(item=>[item.label,item.value]),['現場防護與停工條件',row.controls],
 ['作業前檢點',row.checks.map(item=>'✓ '+item).join('、')],
 ['審核紀錄',row.review],...(row.during || '').split('\n').map(line=>['作業中紀錄',line]),['完工復查',row.after],
 ];

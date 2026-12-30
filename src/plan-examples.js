@@ -202,6 +202,7 @@ function createWorkPlanExampleDialog(type,presets=[]){
     <header class="work-example-header"><h2>${esc(title)}｜填寫範本</h2><button type="button" class="permit-action" data-example-close autofocus>返回填寫</button></header>
     <p class="work-example-warning"><strong>示範專用・不是正式計畫書。</strong> 以下名稱、數值、編號與風險評分為虛構示例，只供參考欄位寫法；不得直接沿用，須依現場實況、適用規定與業主要求確認。關閉範本不會修改你的單據。</p>
     ${heading('基本資料',basic)}
+    ${hasWorkEquipment(type)?'<p class="work-example-note">多項設備進場：每項使用「＋ 新增設備」各自填實際重量、工況及人員。共同作業與交互影響另填施工順序、風險及配置圖；本範本僅展示單項格式。</p>':''}
     ${heading(quick?'適用工項及現場範圍示例':'施工方法與人員配置',details)}
     ${heading('程序、風險依據與停工條件',[
       ['施工順序／範圍及分工',quick?'先核對實際列管範圍與共同作業分工；逐項辨識、評估與規劃措施，危害或條件變更時重評。':example.procedure],

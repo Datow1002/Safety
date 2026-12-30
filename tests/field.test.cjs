@@ -144,6 +144,7 @@ async function fsSign(p, name = '測試甲', more = false) {
   await p.fill('#fsSignerName', name);
   await ink(p, 'fullscreenSigCanvas');
   await p.click(`[onclick="submitFullscreenSignature(${more})"]`);
+  await p.waitForFunction(()=>!window.localSigningBusy);
 }
 
 test('draft, new meeting, custom details, audit checks and restoration', async (t) => {
@@ -192,6 +193,9 @@ test('fullscreen, rotation, repeated signing, inline ink and locked content', as
   await p.waitForTimeout(350);
   assert.ok(await p.evaluate(() => !!cropSignatureCanvasToDataUrl(fsSigCanvas)));
   await p.click('[onclick="submitFullscreenSignature(true)"]');
+  // Signature state is appended before IndexedDB persistence completes.
+  // Wait for the real asynchronous completion before asserting cleared UI.
+  await p.waitForFunction(()=>!window.localSigningBusy);
   assert.equal(await p.evaluate(() => currentMeeting.signatures.length), 1);
   assert.equal(await p.inputValue('#fsSignerName'), '');
   assert.equal(await p.evaluate(() => fsHasInk), false);
@@ -206,6 +210,7 @@ test('fullscreen, rotation, repeated signing, inline ink and locked content', as
   await p.uncheck('#tapToFullscreenToggle');
   await ink(p, 'inlineSigCanvas');
   await p.click('[onclick="submitInlineSignature()"]');
+  await p.waitForFunction(()=>!window.localSigningBusy);
   assert.equal(await p.evaluate(() => currentMeeting.signatures.length), 3);
   await p.reload();
   await p.waitForFunction(() => window.currentMeeting);
@@ -1507,4 +1512,99 @@ test('each plan offers a read-only example on the header without changing any ac
   await template.getByRole('button',{name:'返回填寫',exact:true}).last().click();
   assert.deepEqual(await getFields(),before);
   assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+});
+
+test('multiple lifting and moving equipment stay independent, validate each item and follow approved plans to permits',async t=>{
+  const p=await permitFixture(t);
+  await p.getByText('作業計畫書',{exact:true}).click();
+  const modal=p.locator('.permit-dialog'),items=modal.locator('[data-work-equipment-item]');
+  for(const type of ['lifting','moving']){
+    await p.locator('.plan-types button[onclick*="'+type+'"]').click();
+    assert.equal(await items.count(),1);
+    await items.first().locator('textarea').first().fill('QA-AHU-01');
+    await modal.locator('[data-equipment-add]').first().click();
+    assert.equal(await items.count(),2);
+    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'');
+    await items.nth(1).locator('textarea').first().fill('QA-AHU-02');
+    await modal.locator('[data-equipment-add]').last().click();
+    await items.nth(2).locator('textarea').first().fill('QA-AHU-03');
+    p.once('dialog',d=>d.dismiss());
+    await items.nth(1).locator('[data-equipment-remove]').click();
+    assert.equal(await items.count(),3);
+    p.once('dialog',d=>d.accept());
+    await items.nth(1).locator('[data-equipment-remove]').click();
+    assert.equal(await items.count(),2);
+    assert.match(await items.nth(1).locator('legend').first().innerText(),/設備 2/);
+    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'QA-AHU-03');
+    assert.equal(await items.first().locator('textarea').first().inputValue(),'QA-AHU-01');
+    assert.equal(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+2),true);
+    await modal.locator('[name=riskMethod]').selectOption('manual');
+    await modal.locator('input[type=text],textarea').evaluateAll(fields=>{
+      for(const field of fields)if(!field.value)field.value='設備測試';
+    });
+    for(const input of await modal.locator('input[type=number]').all())await input.fill('100');
+    const extraNumbers=items.nth(1).locator('input[type=number]');
+    await extraNumbers.first().fill('200');
+    if(type==='lifting'){
+      await extraNumbers.nth(3).fill('300');
+      await extraNumbers.nth(4).fill('190');
+      await p.waitForFunction(()=>document.querySelector('[data-work-review-warning]').textContent.includes('設備 2：'));
+    }
+    await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+    await ink(p,'permit-planner');
+    if(type==='lifting'){
+      await modal.locator('[type=submit]').click();
+      assert.match(await modal.locator('[role=alert]').innerText(),/設備 2.*吊物重量/);
+      await extraNumbers.nth(4).fill('230');
+    }
+    await modal.locator('[type=submit]').click();
+    await modal.waitFor({state:'hidden'});
+    const record=await p.evaluate(type=>enterpriseState.plans.find(r=>r.type===type),type);
+    const count=type==='lifting'?16:9;
+    assert.equal(record.details.length,count*2);
+    assert.equal(record.details[0].value,'QA-AHU-01');
+    assert.equal(record.details[count].value,'QA-AHU-03');
+    assert.match(record.details[count].label,/^設備 2｜/);
+    assert.equal(record.details[count+1].value,'200');
+    const row=p.locator('.permit-row').filter({hasText:record.id});
+    await row.getByText('檢視與審核',{exact:true}).click();
+    assert.match(await modal.innerText(),/設備 1｜/);
+    assert.match(await modal.innerText(),/設備 2｜/);
+    assert.match(await modal.innerText(),/QA-AHU-03/);
+    await modal.locator('select[name=decision]').selectOption('approved');
+    await modal.locator('[name=comment]').fill('測試核對');
+    await ink(p,'permit-review');
+    await modal.locator('[type=submit]').click();
+    await modal.waitFor({state:'hidden'});
+    // Revision reopens every item, without touching the approved version.
+    await row.getByText('建立新版',{exact:true}).click();
+    assert.equal(await items.count(),2);
+    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'QA-AHU-03');
+    await modal.getByText('關閉',{exact:true}).click();
+    // The A4/ZIP renderer gets both equipment sections with actual saved values.
+    const printed=await p.evaluate(async id=>{
+      const original=window.html2canvas,seen=[];
+      window.html2canvas=async(el,opts)=>{seen.push(el.textContent);return original(el,opts);};
+      try {await workPermits.plans.pdf(id);return seen.join('\n');}
+      finally {window.html2canvas=original;}
+    },record.id);
+    assert.match(printed,/設備 1｜.*QA-AHU-01/s);
+    assert.match(printed,/設備 2｜.*QA-AHU-03/s);
+    await row.getByText('產生作業許可',{exact:true}).click();
+    assert.equal(await items.count(),2);
+    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'QA-AHU-03');
+    assert.equal(await modal.locator('[data-equipment-add]').count(),0);
+    assert.equal(await modal.locator('input[type=checkbox]:checked').count(),0);
+    await modal.locator('[name=start]').fill('08:00');
+    await modal.locator('[name=end]').fill('17:00');
+    for(const box of await modal.locator('input[type=checkbox]').all())await box.check();
+    await ink(p,'permit-applicant');
+    await modal.locator('[type=submit]').click();
+    await modal.waitFor({state:'hidden'});
+    const permit=await p.evaluate(type=>enterpriseState.permits.find(r=>r.type===type),type);
+    assert.equal(permit.details.length,(type==='lifting'?13:6)*2);
+    assert.equal(permit.details.filter(item=>/^設備 2｜/.test(item.label))[0].value,'QA-AHU-03');
+    assert.equal(permit.planId,record.id);
+    await p.getByText('作業計畫書',{exact:true}).click();
+  }
 });
