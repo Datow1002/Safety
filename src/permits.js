@@ -149,6 +149,15 @@ function workHintAttributes(label) {
   const hint=escapeHtml(workFieldHint(label));
   return `placeholder="${hint}" title="${hint}" aria-description="${hint}"`;
 }
+// Printable owner/supervisor review is intentionally blank and never changes the record status.
+function workPaperReviewHtml() {
+  return `<div class="work-paper-review"><strong>業主／監造紙本簽核（留白）</strong>
+    <span>審查結果：□ 同意　□ 補正　□ 退回
+審查意見：_______________________________
+　
+簽章：________________　日期：_______________
+僅供列印後親簽；不代表系統核准或已完成政府通報。</span></div>`;
+}
 function permitTitle(row) {
   return row.title || (row.type === 'lifting' ? '吊掛作業計畫書' : PERMIT_TYPES[row.type].title);
 }
@@ -186,14 +195,48 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   const action = (label, handler, primary = false) =>
     `<button type="button" class="permit-action ${primary ? 'primary' : ''}" onclick="${handler}">${label}</button>`;
 
+  function approvedPlanPicker() {
+    if (ent.loadingDetails) return '<p class="text-xs">正在載入核准計畫…</p>';
+    if (ent.detailErrors?.includes('plans')) return '<p role="alert">核准計畫讀取失敗，請重新整理。</p>';
+    const rows=(ent.plans || []).filter(row=>row.status==='approved' && Object.hasOwn(PERMIT_TYPES,row.type));
+    return `<section class="work-guide-banner">
+      <h3>從核准作業計畫直接開許可</h3>
+      <p>帶入工程資料、作業條件、防護措施與配置圖；仍須逐項核對當日實況、有效時段、勤前檢點及簽核。</p>
+      ${rows.length ? `<div class="permit-bar">
+        <label class="flex-1">選擇已核准的作業計畫<select id="permitPlanSource"><option value="">請選擇計畫</option>
+        ${rows.map(row=>`<option value="${esc(row.id)}">${esc(row.task)}｜${esc(row.location)}｜${esc(row.id)}</option>`).join('')}</select></label>
+        ${action('從核准計畫帶入','workPermits.fromPlan()',true)}</div>` :
+        `<p>目前無可帶入的核准計畫。</p>${action('前往作業計畫書',"setEnterpriseSubTab('plans')")}`}
+      ${ent.partialDetails?.includes('plans') ? action('載入完整計畫紀錄','loadAllProjectDetails()') : ''}
+    </section>`;
+  }
+  let openingPlan=false;
+  async function fromPlan() {
+    const p=getProj(),user=ent.user,id=byId('permitPlanSource')?.value;
+    if (openingPlan || !writable(p)) return;
+    const chosen=(ent.plans || []).find(row=>row.id===id && row.status==='approved' && Object.hasOwn(PERMIT_TYPES,row.type));
+    if(!chosen) return showToast('請選擇已核准的作業計畫','warning');
+    openingPlan=true;
+    try {
+      const ref=getDb().collection('projects').doc(p.id);
+      const doc=await ref.collection('plans').doc(chosen.id).get({source:'server'});
+      const fresh=doc.data();
+      if (!writable(getProj()) || getProj().id!==p.id || ent.user?.uid!==user.uid ||
+          !doc.exists || fresh?.status!=='approved' || fresh.type!==chosen.type)
+        throw Error('核准版本或專案已變更，請重新整理');
+      open(fresh.type,{...fresh,id:chosen.id});
+    } catch(e) { showToast('帶入計畫失敗：'+e.message,'error'); }
+    finally { openingPlan=false; }
+  }
   function panel(p) {
     const rows = ent.permits || [];
     const visible = rows.filter(row => Object.hasOwn(PERMIT_TYPES, row.type) && (filter === 'all' || filter === row.status));
     const cards = Object.entries(PERMIT_TYPES).map(([type, spec]) =>
       `<button type="button" onclick="workPermits.open('${type}')"><i class="fa-solid ${spec.icon}"></i>${spec.title}<span>＋</span></button>`).join('');
     return `<div class="permit-panel">
-      ${writable(p) ? `<h3>新增作業文件</h3><div class="permit-types">${cards}</div>` : ''}
+      ${writable(p) ? `${approvedPlanPicker()}<h3>未有計畫時：手動新增作業許可</h3><div class="permit-types">${cards}</div>` : ''}
       <div class="permit-bar"><h3>許可紀錄</h3>
+        <p class="text-xs">A4 PDF 可列印，文件末尾預留業主／監造紙本簽核欄。</p>
         <select aria-label="篩選許可狀態" onchange="workPermits.filter(this.value)">
         ${Object.entries({all:'全部狀態',...labels}).map(([key,label])=>`<option value="${key}" ${key===filter?'selected':''}>${label}</option>`).join('')}
         </select>
@@ -295,10 +338,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     if (!writable(p) || !Object.hasOwn(PERMIT_TYPES,type)) return;
     const spec = PERMIT_TYPES[type];
     const id = (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
-    const fields = spec.fields.map((label,i)=>field('item'+i,label,plan?.details[i]?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
+    const fields = spec.fields.map((label,i)=>field('item'+i,label,plan?.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
     dialog(spec.title, `
       <p>${esc(p.name)} ｜ ${esc(id)}</p>
-      ${plan ? `<strong>依據核准計畫 ${esc(plan.id)}</strong><p>請確認當日作業符合核准範圍，條件有變更時請重新送審。</p>` : ''}
+      ${plan ? `<strong>依據核准計畫 ${esc(plan.id)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
       <div class="permit-grid">${field('task','作業內容',plan?.task)}${field('location','作業地點',plan?.location)}
       ${field('contractor','承攬廠商',plan?.contractor || p.contractors?.[0] || '')}${field('applicant','申請人',user.name)}
       ${field('date','作業日期',getLocalDateString(),'date')}
@@ -338,7 +381,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     return `<article class="permit-sheet">${data.filter(([,value])=>value).map(([key,value])=>
       `<div><strong>${esc(key)}</strong><span>${esc(value)}</span></div>`).join('')}
       ${images.filter(([,url])=>imageSource(url)).map(([name,url])=>
-        `<div><strong>${name}</strong><img alt="${name}" style="max-height:${name==='配置圖'?380:62}px" src="${imageSource(url)}"></div>`).join('')}</article>`;
+        `<div><strong>${name}</strong><img alt="${name}" style="max-height:${name==='配置圖'?380:62}px" src="${imageSource(url)}"></div>`).join('')}${workPaperReviewHtml()}</article>`;
   }
 
   function view(id) {
@@ -416,5 +459,5 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   }
   const plans = createWorkPlans({ent,getProj,getDb,withProject,isPmOrAdmin,writable,compressInspectionPhoto,
     renderEnterpriseWorkspace,field,dialog,action,signature,openPermit:open});
-  return {panel,open,view,pdf,start,plans,filter(value){filter=value;renderEnterpriseWorkspace();}};
+  return {panel,open,fromPlan,view,pdf,start,plans,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }

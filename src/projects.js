@@ -1663,7 +1663,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       <p class="text-xs text-slate-700">${ARTICLE_21_3_REMINDER}</p>
       <button type="button" onclick="setEnterpriseSubTab('plans')" class="px-3 py-2 rounded-lg text-xs font-bold bg-teal-700 text-white">先做自主風險評估</button>
       ${noticeNo ? `<p class="text-xs text-slate-700">專案通報參考編號（不自動沿用）：${escapeHtml(noticeNo)}</p>` : ''}
-      ${Object.entries(ARTICLE_21_3_GROUPS).map(([group,label])=>`<details ${group==='fall'?'open':''} class="rounded-lg bg-white border border-amber-200 p-2">
+      ${Object.entries(ARTICLE_21_3_GROUPS).map(([group,label])=>`<details class="rounded-lg bg-white border border-amber-200 p-2">
          <summary class="cursor-pointer text-xs font-bold">${escapeHtml(label)}</summary>
          ${ENTERPRISE_PRESETS_21_3.filter(preset=>preset.group===group).map(preset=>
            `<div class="border-b border-amber-100 py-2"><label class="block text-xs font-bold"><input type="checkbox" name="article213Choice" value="${preset.id}"> ${escapeHtml(preset.name)}</label>
