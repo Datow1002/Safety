@@ -1137,6 +1137,34 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   const rawPdf=await rawDownload;
   assert.equal(rawPdf.suggestedFilename(),'QA-機具檢查證明.pdf');
   assert.deepEqual(require('node:fs').readFileSync(await rawPdf.path()),originalPdf);
+  const bundleEvent=p.waitForEvent('download',{timeout:45000});
+  await modal.getByRole('button',{name:'一鍵送審包 ZIP',exact:true}).click();
+  const bundle=await bundleEvent;
+  assert.match(bundle.suggestedFilename(),/待審核-送審包\.zip$/);
+  const zip=require('fflate').unzipSync(require('node:fs').readFileSync(await bundle.path()));
+  const names=Object.keys(zip);
+  assert.ok(names.some(n=>n.startsWith('01-作業計畫書-')&&n.endsWith('.pdf')));
+  assert.ok(names.includes('02-配置圖/01-現場配置圖.jpg'));
+  assert.ok(names.includes('03-佐證附件/01-QA-機具檢查證明.pdf'));
+  assert.ok(names.includes('03-佐證附件/02-已保存照片.jpg'));
+  assert.deepEqual(Buffer.from(zip['03-佐證附件/01-QA-機具檢查證明.pdf']),originalPdf);
+  assert.match(Buffer.from(zip[names.find(n=>n.startsWith('01-作業計畫書-'))]).subarray(0,6).toString(),/^%PDF-/);
+  const manifest=Buffer.from(zip['00-送審清單.txt']).toString('utf8');
+  assert.match(manifest,/專案審核狀態：待審核/);
+  assert.match(manifest,/佐證附件：2 份/);
+  assert.ok(manifest.includes(require('node:crypto').createHash('sha256').update(originalPdf).digest('hex')));
+  assert.equal(await p.evaluate(()=>enterpriseState.plans[0].status),'pending');
+  // A missing part must prevent the entire ZIP download, never omit the evidence.
+  const prevented=await p.evaluate(async()=>{
+    const entry=[...qaPlanRows.entries()].find(([,v])=>v.kind==='work-plan-pdf-chunk-v1');
+    const original=triggerBlobDownload;let attempted=false;
+    triggerBlobDownload=()=>{attempted=true};
+    qaPlanRows.delete(entry[0]);
+    try{await workPermits.plans.submissionPackage(enterpriseState.plans[0].id);}
+    finally{qaPlanRows.set(...entry);triggerBlobDownload=original;}
+    return !attempted;
+  });
+  assert.equal(prevented,true);
   await modal.getByText('關閉',{exact:true}).click();
   async function approve(){
     await p.getByText('檢視與審核',{exact:true}).click();

@@ -212,6 +212,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         <small>${esc(row.id)} ｜ ${esc(row.contractor)} ｜ ${esc(row.location)}</small>
         <small>${esc(row.period)} ｜ ${esc(statuses[row.status])}</small></div>
         ${action(review?'檢視與審核':'檢視計畫',`workPermits.plans.view('${id}')`)}
+        ${action('一鍵送審包 ZIP',`workPermits.plans.submissionPackage('${id}')`,true)}
         ${action('A4 PDF',`workPermits.plans.pdf('${id}')`)}
         ${canEdit && !row.successor && ['approved','rejected'].includes(row.status) ?
           action('建立新版',`workPermits.plans.edit('${row.type}','${id}')`) : ''}
@@ -220,7 +221,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     return `<div class="permit-panel">
       ${canEdit ? `<h3>新增作業計畫書</h3><div class="permit-types plan-types">${cards}</div>${article213Picker()}` : ''}
       <h3>計畫書與歷次版本</h3>
-      <p class="text-xs">A4 PDF 可列印，文件末尾預留業主／監造紙本簽核欄。</p>
+      <p class="text-xs">一鍵送審包含 A4 計畫書、配置圖及已保存的原始 PDF／照片佐證；A4 仍可獨立下載及紙本簽核。</p>
       ${ent.detailErrors?.includes('plans') ? '<p role="alert">無法讀取計畫書，請確認專案權限。</p>' :
         records.join('') || '<p>核准後可從計畫書產生每日作業許可，再帶入工具箱會議。</p>'}
     </div>`;
@@ -479,7 +480,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       action('下載原始 PDF：'+file.name,`workPermits.plans.downloadAttachment('${eventArg(id)}',${index})`):'').filter(Boolean).join('');
     const sheet = `<p>${esc(id)} · ${esc(statuses[row.status])}</p>`+sections(row).map(([title,lines])=>
       `<h3>${title}</h3><article class="permit-sheet">${lines.join('')}</article>`).join('')+
-      (downloads?`<div class="work-pdf-downloads">${downloads}</div>`:'');
+      (downloads?`<div class="work-pdf-downloads">${downloads}</div>`:'')+
+      `<div class="work-pdf-downloads">${action('一鍵送審包 ZIP',`workPermits.plans.submissionPackage('${eventArg(id)}')`,true)}</div>`;
     if (!writable(project) || !isPmOrAdmin(project) || row.status!=='pending') return dialog(name(row),sheet);
     dialog(name(row),sheet+`${row.type==='article213'?'<p>主管核備僅確認評估紀錄，不表示現場查驗通過或准予開工。</p>':''}<label>主管審核<select name="decision" required><option value="">請選擇</option>
       <option value="approved">核准</option><option value="rejected">退回修訂</option></select></label>
@@ -511,9 +513,10 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     }catch(e){showToast('附件下載失敗：'+e.message,'error');}
   }
 
-  async function pdf(id) {
-    const row = find(id);
-    if (!row || !ent.user || !window.isEnterprisePlanActive()) return;
+  // The exact same A4 renderer is used for the single PDF and the ZIP package.
+  async function buildPlanPdfBlob(row,current=()=>true) {
+    if(!current())throw Error('帳號或專案已切換。');
+    const id=row.id;
     const stage = document.createElement('div');
     stage.className = 'plan-print';
     document.body.appendChild(stage);
@@ -576,15 +579,120 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       }
       const doc = new window.jspdf.jsPDF({unit:'mm',format:'a4'});
       for (const [i,page] of pages.entries()) {
+        if(!current())throw Error('帳號或專案已切換。');
         page.querySelector('footer').textContent = row.id+'　｜　'+(i+1)+' / '+pages.length;
         const canvas = await html2canvas(page,{scale:1.6,backgroundColor:'#fff',logging:false});
         if (i) doc.addPage();
         doc.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);
         canvas.width = canvas.height = 0;
       }
-      triggerBlobDownload(doc.output('blob'),row.id+'.pdf');
-    } catch(e) { showToast('計畫書匯出失敗：'+e.message,'error'); }
-    finally { stage.remove(); }
+      if(!current())throw Error('帳號或專案已切換。');
+      return doc.output('blob');
+    } finally { stage.remove(); }
+  }
+
+  async function pdf(id) {
+    const row=find(id),project=getProj(),user=ent.user;
+    const current=()=>!!user && ent.user?.uid===user.uid && getProj()?.id===project?.id && window.isEnterprisePlanActive();
+    if(!row || !current())return;
+    try{
+      const blob=await buildPlanPdfBlob(row,current);
+      if(!current())return;
+      triggerBlobDownload(blob,row.id+'.pdf');
+    }catch(e){showToast('計畫書匯出失敗：'+e.message,'error');}
+  }
+
+  function submissionName(value,maxBytes=90){
+    let out='';
+    for(const ch of String(value||'').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim()){
+      if(new TextEncoder().encode(out+ch).length>maxBytes)break;
+      out+=ch;
+    }
+    return out.replace(/[. ]+$/g,'') || '未命名';
+  }
+  function savedPhotoBytes(value){
+    const match=imageSource(value).match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+    if(!match)throw Error('照片或配置圖無法辨識，請核對原紀錄。');
+    const bytes=base64ToBytes(match[2]);
+    if(!bytes.length)throw Error('照片或配置圖沒有內容。');
+    const ext=match[1].toLowerCase()==='jpeg'?'jpg':match[1].toLowerCase();
+    return {bytes,ext};
+  }
+  const snapshotKey=value=>JSON.stringify(value,(_,v)=>v && typeof v==='object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
+  let packaging=false;
+  async function submissionPackage(id){
+    const project=getProj(),user=ent.user;
+    const current=()=>!!project && !!user && ent.user?.uid===user.uid && ent.user?.email===user.email &&
+      getProj()?.id===project.id && window.isEnterprisePlanActive();
+    if(!current() || packaging)return;
+    packaging=true;
+    try{
+      if(!window.fflate?.zipSync)throw Error('ZIP 模組無法使用，請重新整理。');
+      const plans=getDb().collection('projects').doc(project.id).collection('plans');
+      const fresh=async()=>{
+        if(!current())throw Error('帳號或專案已切換。');
+        const snap=await plans.doc(id).get({source:'server'});
+        const row=snap.data();
+        if(!snap.exists || snap.metadata?.fromCache || snap.metadata?.hasPendingWrites ||
+           !row || row.id!==id || !Object.hasOwn(WORK_PLANS,row.type) || !Object.hasOwn(statuses,row.status) ||
+           !Array.isArray(row.attachments))throw Error('目前無法確認計畫書版本或完整資料。');
+        if(!current())throw Error('帳號或專案已切換。');
+        return row;
+      };
+      showToast('正在核對計畫書與附件，請稍候…','info');
+      const row=await fresh(),before=snapshotKey(row);
+      const entries=Object.create(null), listing=[];
+      const add=async(path,bytes)=>{
+        if(!current())throw Error('帳號或專案已切換。');
+        if(Object.hasOwn(entries,path))throw Error('附件名稱重複，已停止產生送審包。');
+        entries[path]=bytes;
+        listing.push(path+' ｜ '+bytes.byteLength.toLocaleString('en-US')+' bytes ｜ SHA-256 '+await workPlanPdfHash(bytes));
+      };
+      if(row.diagram){
+        const {bytes,ext}=savedPhotoBytes(row.diagram);
+        await add('02-配置圖/01-現場配置圖.'+ext,bytes);
+      }else if(row.type!=='article213')throw Error('缺少配置圖，不能產生完整送審包。');
+      for(const [index,file] of row.attachments.entries()){
+        const prefix='03-佐證附件/'+String(index+1).padStart(2,'0')+'-';
+        if(isWorkPlanPdf(file)){
+          const bytes=await decodeWorkPlanPdf(file,async partId=>{
+            if(!current())throw Error('帳號或專案已切換。');
+            const snap=await plans.doc(partId).get({source:'server'});
+            if(!snap.exists || snap.metadata?.fromCache || snap.metadata?.hasPendingWrites)throw Error('附件資料尚未完整同步。');
+            return snap.data();
+          });
+          // Preserve exact PDF bytes and original name; only sanitize the archive entry's path.
+          const baseName=submissionName(file.name.replace(/\.pdf$/i,''),125);
+          await add(prefix+baseName+'.pdf',bytes);
+        }else{
+          const {bytes,ext}=savedPhotoBytes(file);
+          await add(prefix+'已保存照片.'+ext,bytes);
+        }
+      }
+      await add('01-作業計畫書-'+submissionName(id,65)+'.pdf',new Uint8Array(await (await buildPlanPdfBlob(row,current)).arrayBuffer()));
+      if(snapshotKey(await fresh())!==before)throw Error('計畫書版次或審核狀態已變更，請重新下載。');
+      const status=statuses[row.status];
+      entries['00-送審清單.txt']=new TextEncoder().encode('\ufeff'+[
+        'SafeSite TBM｜作業計畫書送審資料包',
+        '目前專案：'+[project.code,project.name].filter(Boolean).join(' ｜ '),
+        '計畫書工程名稱：'+(row.project||project.name||''),
+        '計畫書：'+name(row),'文件編號：'+id,'版次：'+(row.revision??''),
+        '專案審核狀態：'+status,'匯出時間：'+new Date().toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}),
+        '此資料包僅整理已儲存的文件；不等同政府通報完成、業主核准或開工許可。原始 PDF 未轉檔；照片為系統已保存的版本。',
+        row.diagram?'配置圖：有':'配置圖：未附（自主風險評估選填）',
+        '佐證附件：'+row.attachments.length+' 份',
+        '檔案清單（大小與 SHA-256 檢查碼）：',...listing
+      ].join('\r\n'));
+      if(!current())throw Error('帳號或專案已切換。');
+      // Most files are already compressed. ZIP storage mode avoids freezing mobile devices.
+      const zip=window.fflate.zipSync(entries,{level:0});
+      if(!current())throw Error('帳號或專案已切換。');
+      const filename=[submissionName(project.code||'專案',40),submissionName(project.name,65),submissionName(id,55),status,'送審包'].join('-')+'.zip';
+      triggerBlobDownload(new Blob([zip],{type:'application/zip'}),filename);
+      showToast('送審包已產生，含計畫書及 '+row.attachments.length+' 份佐證。','success');
+    }catch(e){showToast('完整送審包未產生：'+e.message,'error');}
+    finally{packaging=false;}
   }
 
   function issue(id) {
@@ -594,5 +702,5 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       openPermit(row.type,row);
     }
   }
-  return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment};
+  return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment,submissionPackage};
 }

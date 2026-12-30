@@ -333,7 +333,7 @@ async function build() {
   // Fail the build immediately if minified JS has any syntax error.
   new vm.Script(minifiedScripts, { filename: 'safesite-app.min.js' });
 
-  const vendors = ['html2canvas/dist/html2canvas.min.js', 'jspdf/dist/jspdf.umd.min.js', 'qrcodejs/qrcode.min.js']
+  const vendors = ['html2canvas/dist/html2canvas.min.js', 'jspdf/dist/jspdf.umd.min.js', 'qrcodejs/qrcode.min.js', 'fflate/umd/index.js']
     .map((path) => dep(path).replace(/^\/\/# sourceMappingURL=.*$/gm, ''))
     .join('\n;\n');
   const licenses = [
@@ -342,6 +342,7 @@ async function build() {
     'jspdf/LICENSE',
     'qrcodejs/LICENSE',
     'html2canvas/LICENSE',
+    'fflate/LICENSE',
   ]
     .map((path) => path + '\n' + dep(path))
     .join('\n\n')
