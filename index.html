@@ -11851,6 +11851,13 @@ function initMobileKeyboardUx() {
     if (!el || !el.matches || !el.matches('input, textarea, select')) return;
     if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
     if (document.body.classList.contains('lock-scroll') || el.closest('#soloFullscreenModal, #guestFullscreenModal')) return;
+    
+    
+    if (el.closest('.work-plan-dialog')) {
+      clearTimeout(blurTimer);
+      document.body.classList.remove('kb-open');
+      return;
+    }
     clearTimeout(blurTimer);
     document.body.classList.add('kb-open');
     setTimeout(() => {
@@ -17161,7 +17168,11 @@ else if(item.top<top)modal.scrollTop+=item.top-top;
 };
 const schedule=(ensure=false)=>{reveal ||= ensure;if(!raf)raf=requestAnimationFrame(update);};
 const resize=()=>schedule(true), scroll=()=>schedule(false);
+const userNavigation=()=>{reveal=false;};
 for(const n of form.querySelectorAll('input[type=number]')) n.inputMode='decimal';
+form.addEventListener('pointerdown',userNavigation,true);
+modal.addEventListener('wheel',userNavigation,{passive:true});
+modal.addEventListener('touchmove',userNavigation,{passive:true});
 form.addEventListener('focusin',resize);
 window.addEventListener('resize',resize);
 viewport?.addEventListener('resize',resize);
@@ -17171,6 +17182,9 @@ schedule();
 return ()=>{
 if(raf)cancelAnimationFrame(raf);
 form.removeEventListener('focusin',resize);
+form.removeEventListener('pointerdown',userNavigation,true);
+modal.removeEventListener('wheel',userNavigation);
+modal.removeEventListener('touchmove',userNavigation);
 window.removeEventListener('resize',resize);
 viewport?.removeEventListener('resize',resize);
 viewport?.removeEventListener('scroll',scroll);

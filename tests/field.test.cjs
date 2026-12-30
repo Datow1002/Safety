@@ -1412,7 +1412,17 @@ test('phone work-plan entry keeps large editable controls and scrolls within the
   const longField=modal.locator('[name=detail7]');
   assert.equal(await longField.evaluate(el=>el.tagName),'TEXTAREA');
   assert.equal(await longField.getAttribute('maxlength'),'650');
+  await longField.evaluate(el=>{
+    el.dataset.delayedScrollCalls='0';
+    const scroll=el.scrollIntoView.bind(el);
+    el.scrollIntoView=(opts)=>{
+      if(opts?.behavior==='smooth')el.dataset.delayedScrollCalls=String(Number(el.dataset.delayedScrollCalls)+1);
+      return scroll(opts);
+    };
+  });
   await longField.fill('短文字');
+  await p.waitForTimeout(300);
+  assert.equal(await longField.getAttribute('data-delayed-scroll-calls'),'0','the global keyboard helper must not scroll the work-plan dialog again');
   const smallHeight=(await longField.boundingBox()).height;
   await longField.fill(Array.from({length:7},(_,i)=>'實際索具及查驗結果第'+(i+1)+'行').join('\n'));
   assert.ok((await longField.boundingBox()).height>smallHeight+30);
@@ -1529,7 +1539,18 @@ test('one machine can serve several loads and separate work conditions, preserve
     assert.equal(await cargo.count(),2);
     const secondId=await cargo.nth(1).getAttribute('data-transport-id');
     await cargo.nth(1).locator('textarea').first().fill('QA-管材');
-    await modal.locator('[data-transport-add=operations]').click();
+    const addOperation=modal.locator('[data-transport-add=operations]');
+    // A real user navigates away from the text field and scrolls to the next
+    // section. Wait for that focus/viewport change before the actual click.
+    await addOperation.evaluate(el=>{
+      document.activeElement?.blur();
+      el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    });
+    await p.waitForFunction(()=>{
+      const el=document.querySelector('[data-transport-add=operations]'),r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    });
+    await addOperation.click();
     assert.equal(await ops.count(),2);
     const op2=await ops.nth(1).getAttribute('data-transport-id');
     await ops.nth(1).locator('[data-transport-ref=machines]').selectOption('M01');

@@ -658,6 +658,13 @@ function initMobileKeyboardUx() {
     if (!el || !el.matches || !el.matches('input, textarea, select')) return;
     if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
     if (document.body.classList.contains('lock-scroll') || el.closest('#soloFullscreenModal, #guestFullscreenModal')) return;
+    // The work-plan dialog tracks the visual viewport itself. A second delayed,
+    // smooth scroll can move an Add button between pointer-down and pointer-up.
+    if (el.closest('.work-plan-dialog')) {
+      clearTimeout(blurTimer);
+      document.body.classList.remove('kb-open');
+      return;
+    }
     clearTimeout(blurTimer);
     document.body.classList.add('kb-open');
     setTimeout(() => {
