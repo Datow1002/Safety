@@ -915,6 +915,40 @@ async function permitFixture(t) {
   return p;
 }
 
+test('enterprise backup settings download a named JSON and explicitly upload the same file', async t => {
+  const p = await permitFixture(t);
+  await p.evaluate(() => {
+    const project=enterpriseState.projects[0];
+    Object.assign(project,{code:'1150000',name:'測試廠房',status:'archived',adminEmails:[project.pmEmail]});
+    const doc = {get:async()=>({data:()=>project}),collection:()=>({get:async()=>({docs:[],metadata:{fromCache:false,hasPendingWrites:false}})})};
+    firebase.firestore=()=>({collection:()=>({doc:()=>doc})});
+    window.backupUploads=[];
+    uploadEnterpriseBackupToDrive=async(blob,name,owner,current)=>{
+      if(!current())throw Error('wrong project');
+      window.backupUploads.push({name,owner,data:JSON.parse(await blob.text())});
+    };
+    setEnterpriseSubTab('settings');
+  });
+  const local=p.waitForEvent('download');
+  await p.getByRole('button',{name:'匯出完整備份',exact:true}).click();
+  const first=await local;
+  assert.match(first.suggestedFilename(),/^1150000-測試廠房-.*-完整備份-v4\.json$/);
+  assert.equal(await p.evaluate(()=>backupUploads.length),0);
+  const dual=p.waitForEvent('download');
+  await p.getByRole('button',{name:'本機＋Drive 備份',exact:true}).click();
+  const second=await dual;
+  await p.waitForFunction(()=>backupUploads.length===1);
+  const uploaded=await p.evaluate(()=>backupUploads[0]);
+  assert.equal(uploaded.name,second.suggestedFilename());
+  assert.equal(uploaded.data.project.status,'archived');
+  assert.equal(uploaded.data.partial,false);
+  assert.equal(uploaded.owner,'lead@example.test');
+  await p.evaluate(()=>{
+    enterpriseState.user={uid:'member',email:'worker@example.test',name:'工班'};
+    setEnterpriseSubTab('settings');
+  });
+  assert.equal(await p.getByRole('button',{name:'本機＋Drive 備份',exact:true}).count(),0);
+});
 test('enterprise work permits require signatures, review and current approval before combined TBM', async t => {
   const p = await permitFixture(t);
   const modal = p.locator('.permit-dialog');

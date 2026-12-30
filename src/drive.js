@@ -531,6 +531,68 @@ async function uploadPdfToPersonalDriveOAuth(pdfBlob, filename, isRetry = false,
   return await res.json();
 }
 
+// Enterprise backup files are independent snapshots, never the live workspace DB.
+async function uploadEnterpriseBackupToDrive(blob, filename, owner, current) {
+  const check = () => {
+    if (!current() || window.switchingWorkspace || !isPersonalDriveConnected() ||
+        window.googleAuthState.user?.email?.trim().toLowerCase() !== owner ||
+        getLocalWorkspaceOwnerEmail() !== owner)
+      throw Error('請以相同 Google 帳號登入個人雲端，並保持目前專案。');
+  };
+  const privateFolder = async id => {
+    check();
+    const info = await (await driveApiFetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(id)+
+      '?fields=id,mimeType,ownedByMe,shared,trashed')).json();
+    check();
+    if (info.id !== id || info.mimeType !== 'application/vnd.google-apps.folder' ||
+        info.ownedByMe !== true || info.shared !== false || info.trashed !== false)
+      throw Error('歸檔資料夾非本人私有或已共用，為保護簽名與工地資料，停止上傳。');
+  };
+  check();
+  const root = await ensurePersonalDriveFolder();
+  await privateFolder(root);
+  const folderName = '企業專案完整備份';
+  const escapedRoot = root.replace(/['\\]/g, c => '\\'+c);
+  const q = encodeURIComponent("'" + escapedRoot + "' in parents and name='" + folderName +
+    "' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+  const list = await (await driveApiFetch('https://www.googleapis.com/drive/v3/files?q='+q+
+    '&fields=nextPageToken,files(id)&pageSize=2')).json();
+  check();
+  if (!Array.isArray(list.files) || list.nextPageToken || list.files.length > 1)
+    throw Error('無法唯一確認備份資料夾，請檢查 Google Drive。');
+  let folderId = list.files[0]?.id;
+  if (!folderId) {
+    const folder = await (await driveApiFetch('https://www.googleapis.com/drive/v3/files?fields=id', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name:folderName,parents:[root],mimeType:'application/vnd.google-apps.folder'})
+    })).json();
+    check();
+    folderId = folder.id;
+  }
+  if (!folderId) throw Error('無法建立備份資料夾。');
+  await privateFolder(folderId);
+  // A resumable session supports full snapshots with photos that exceed multipart limits.
+  const session = await driveApiFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,parents,ownedByMe,shared', {
+    method:'POST',headers:{'Content-Type':'application/json; charset=UTF-8','X-Upload-Content-Type':'application/json',
+      'X-Upload-Content-Length':String(blob.size)},
+    body:JSON.stringify({name:filename,parents:[folderId],mimeType:'application/json',
+      appProperties:{reportType:'tbm-enterprise-backup-v4'}})
+  });
+  check();
+  const location = new URL(session.headers.get('Location') || '');
+  if (location.origin !== 'https://www.googleapis.com' || location.username || location.password ||
+      location.pathname !== '/upload/drive/v3/files' || !location.searchParams.get('upload_id'))
+    throw Error('Google Drive 回傳的上傳網址不正確。');
+  const response = await driveApiFetch(location.href, {method:'PUT', headers:{'Content-Type':'application/json'},body:blob});
+  check();
+  const saved = await response.json();
+  check();
+  if (!saved.id || saved.name !== filename || String(saved.size) !== String(blob.size) ||
+      !saved.parents?.includes(folderId) || saved.ownedByMe !== true || saved.shared !== false)
+    throw Error('無法確認雲端備份的完整性或私有權限。');
+  return saved;
+}
+
 let cloudWriteQueue = Promise.resolve();
 async function syncDatabaseToCloud(silent = true) {
   const owner = window.googleAuthState.user?.email;

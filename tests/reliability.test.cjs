@@ -266,7 +266,7 @@ async function archiveFixture(){
   };
   const db={collection:ref,batch,runTransaction:async fn=>{const tx=batch();await fn(tx);await tx.commit()}};
   Object.assign(c,{Blob,crypto:require('node:crypto').webcrypto,TextEncoder,nowStr:()=>'',isAdmin:()=>true,
-    isArchived:x=>x?.status==='archived',getProj:()=>p,getDb:()=>db,triggerBlobDownload:b=>c.file=b});
+    isArchived:x=>x?.status==='archived',isPmOrAdmin:()=>true,getProj:()=>p,getDb:()=>db,triggerBlobDownload:(b,n)=>{c.file=b;c.filename=n},showToast:m=>c.message=m});
   vm.runInNewContext(section('projects','const packKeys =','window.deleteEnterpriseProject ='),c);
   await c.exportEnterpriseHandoverPack();
   return {c,p,db,docs,pack:await c.verifyPack(c.file)};
@@ -282,6 +282,66 @@ test('v4 backup includes plans, permits and photos, rejects corruption, restores
   assert.notEqual(docs.get('projects/copy').inviteCode,'OLD');
   assert.equal(docs.get('projects/a').name,'工地');
   c.file=null;c.fail=true;await c.exportEnterpriseHandoverPack();assert.equal(c.file,null);
+});
+test('enterprise backup filename, optional Drive copy, failures and identity changes',async()=>{
+  const {c,p,docs}=await archiveFixture();
+  assert.match(c.filename,/^A-工地-.*-完整備份-v4\.json$/);
+  c.ent.user.email='owner@demo.test';
+  const uploads=[];
+  c.uploadEnterpriseBackupToDrive=async (...args)=>uploads.push(args);
+  await c.exportEnterpriseHandoverPack(true);
+  assert.equal(uploads.length,1);
+  assert.equal(uploads[0][0],c.file);
+  assert.equal(uploads[0][1],c.filename);
+  assert.equal(uploads[0][2],'owner@demo.test');
+  assert.match(c.message,/Google Drive 已確認/);
+  c.uploadEnterpriseBackupToDrive=async()=>{throw Error('upload denied')};
+  await c.exportEnterpriseHandoverPack(true);
+  assert.equal((await c.verifyPack(c.file)).project.id,'a');
+  assert.match(c.message,/本機備份已產生；Google Drive 未確認/);
+  c.isPmOrAdmin=()=>false;
+  c.uploadEnterpriseBackupToDrive=async()=>uploads.push(1);
+  await c.exportEnterpriseHandoverPack(true);
+  assert.equal(uploads.length,1);
+  c.isPmOrAdmin=()=>true; c.file=null;c.fail=true;
+  await c.exportEnterpriseHandoverPack(true);
+  assert.equal(c.file,null);
+  assert.equal(uploads.length,1);
+  assert.match(c.enterprisePackFilename({code:'A/B',name:'字'.repeat(200)},'2026-12-30T00:00:00.001Z'),/^A-B-字+/);
+  assert.ok(Buffer.byteLength(c.enterprisePackFilename({code:'字'.repeat(200),name:'字'.repeat(200)},'2026-12-30T00:00:00.001Z')) < 255);
+});
+test('Drive backup uses a private folder, exact blob, and validates upload destination and receipt',async()=>{
+  const owner='owner@demo.test', blob=new Blob(['{"demo":true}'],{type:'application/json'}), name='A-工地.json';
+  const events=[];
+  let shared=false, foreign=false, badReceipt=false, switchAccount=false;
+  const c={URL,window:null,googleAuthState:{user:{email:owner}},
+    isPersonalDriveConnected:()=>true,getLocalWorkspaceOwnerEmail:()=>owner,ensurePersonalDriveFolder:async()=>'root',
+    driveApiFetch:async(url,opts)=>{
+      events.push([url,opts]);
+      const json=x=>({json:async()=>x});
+      if(url.includes('?fields=id,mimeType'))return json({id:url.includes('/root?')?'root':'backup',mimeType:'application/vnd.google-apps.folder',ownedByMe:true,shared,trashed:false});
+      if(url.includes('?q='))return json({files:[{id:'backup'}]});
+      if(url.includes('uploadType=resumable')){
+        if(switchAccount)c.googleAuthState.user.email='other@demo.test';
+        return {headers:{get:()=>foreign?'https://example.test/upload?upload_id=123':'https://www.googleapis.com/upload/drive/v3/files?upload_id=123'}};
+      }
+      if(opts?.method==='PUT')return json({id:'file',name,size:badReceipt?0:String(blob.size),parents:['backup'],ownedByMe:true,shared:false});
+      throw Error('unexpected');
+    }};
+  c.window=c;
+  vm.runInNewContext(section('drive','async function uploadEnterpriseBackupToDrive','let cloudWriteQueue'),c);
+  const upload=()=>c.uploadEnterpriseBackupToDrive(blob,name,owner,()=>true);
+  assert.equal((await upload()).id,'file');
+  assert.equal(events.at(-1)[1].body,blob);
+  assert.equal(JSON.parse(events.at(-2)[1].body).parents[0],'backup');
+  events.length=0; shared=true;
+  await assert.rejects(upload(),/非本人私有/);assert.equal(events.length,1);
+  shared=false;foreign=true;events.length=0;
+  await assert.rejects(upload(),/網址不正確/);assert.ok(!events.some(e=>e[1]?.method==='PUT'));
+  foreign=false;badReceipt=true;
+  await assert.rejects(upload(),/完整性/);
+  badReceipt=false;switchAccount=true;events.length=0;
+  await assert.rejects(upload(),/相同 Google/);assert.ok(!events.some(e=>e[1]?.method==='PUT'));
 });
 test('permits survive backup and restore, while old v2 backups still open',async()=>{
   const {c,db,docs,pack}=await archiveFixture();
