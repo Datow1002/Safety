@@ -676,39 +676,50 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
   window.setEnterpriseArchiveFilter = (f) => { ent.archiveFilter = f; renderEnterpriseWorkspace(); };
 
+  let applyingProjectToMeeting = false;
   window.applyEnterpriseProjectToMeeting = function () {
-    const p = getProj();
-    if (!p || !window.currentMeeting) return;
-    const doApply = (createNew) => {
-      if (createNew && typeof createDefaultMeeting === 'function') {
-        window.currentMeeting = createDefaultMeeting(true);
-      }
-      window.currentMeeting.enterpriseProjectId = p.id;
-      window.currentMeeting.projectName = p.name || window.currentMeeting.projectName;
-      window.currentMeeting.isDefaultUnmodified = false;
-      if (p.contractors?.[0]) window.currentMeeting.contractor = p.contractors[0];
-      if (typeof syncFormFromCurrentMeeting === 'function') syncFormFromCurrentMeeting();
-      if (typeof persistAllStateImmediately === 'function') persistAllStateImmediately(true);
-      showToast(createNew ? `已開新單並套用專案「${p.name}」` : `已套用專案「${p.name}」`, 'success');
-      if (typeof switchTab === 'function') switchTab(1);
+    const p = getProj(), original = window.currentMeeting, uid = ent.user?.uid;
+    if (!p || !original || !uid || applyingProjectToMeeting) return;
+    const same = () => ent.user?.uid === uid && getProj()?.id === p.id &&
+      window.currentMeeting === original && !window.switchingWorkspace && !window.__tbmWipingLocalData;
+    const doApply = async (createNew) => {
+      if (applyingProjectToMeeting || !same()) return showToast('帳號、專案或會議已切換，請重新操作。','warning');
+      applyingProjectToMeeting = true;
+      try {
+        // A signed or published briefing is immutable. Preserve it before moving
+        // to another meeting, even when local storage is full or unavailable.
+        if (createNew && !await persistAllStateImmediately(false))
+          return showToast('原單尚未存妥，已取消開新單。請先完成儲存。','error');
+        if (!same()) return showToast('帳號、專案或會議已切換，請重新操作。','warning');
+        if (!createNew && (original.signatures?.length || (original.relayKey && original.relayPublished !== false)))
+          return showToast('原單已簽名或正在收件，請重新操作並另開新單。','warning');
+        const meeting = createNew ? createDefaultMeeting(true) : original;
+        meeting.enterpriseProjectId = p.id;
+        meeting.projectName = p.name || meeting.projectName;
+        meeting.isDefaultUnmodified = false;
+        if (p.contractors?.[0]) meeting.contractor = p.contractors[0];
+        window.currentMeeting = meeting;
+        syncFormFromCurrentMeeting();
+        switchTab(1);
+        const saved = await persistAllStateImmediately(true);
+        if (window.currentMeeting !== meeting || ent.user?.uid !== uid) return;
+        if (!saved) return showToast('新資料尚未存妥，請勿關閉頁面，請重新儲存。','error');
+        showToast(createNew ? `已開新單並套用專案「${p.name}」` : `已套用專案「${p.name}」`, 'success');
+      } catch (e) { showToast('套用專案未完成：' + (e.message || e), 'error'); }
+      finally { applyingProjectToMeeting = false; }
     };
-    if (window.currentMeeting.enterpriseProjectId && window.currentMeeting.enterpriseProjectId !== p.id) {
-      askEnterpriseConfirm('切換工程專案', '另開空白新單，避免將原專案缺失帶到其他工程？', async () => {
-        if (getProj()?.id !== p.id || !await persistAllStateImmediately(false)) return;
-        doApply(true);
-      });
-      return;
+    if (original.enterpriseProjectId && original.enterpriseProjectId !== p.id) {
+      return askEnterpriseConfirm('切換工程專案', '另開空白新單，避免將原專案缺失帶到其他工程？', () => doApply(true));
     }
-    const sigCount = (window.currentMeeting.signatures || []).length;
-    if (sigCount > 0) {
-      askEnterpriseConfirm(
-        '目前已有人員簽名',
-        `目前會議（${window.currentMeeting.docNo || ''}）已有 ${sigCount} 筆簽名。為避免修改已簽署內容，是否保留原紀錄並另開新單套用「${p.name}」？`,
+    const sigCount = (original.signatures || []).length;
+    if (sigCount > 0 || (original.relayKey && original.relayPublished !== false)) {
+      return askEnterpriseConfirm(
+        sigCount ? '目前已有人員簽名' : '目前正在掃碼收件',
+        `目前會議（${original.docNo || ''}）${sigCount ? `已有 ${sigCount} 筆簽名` : '已發布 QR 簽名連結'}。為避免變更已告知的內容，是否保留原紀錄並另開新單套用「${p.name}」？`,
         () => doApply(true)
       );
-      return;
     }
-    doApply(false);
+    return doApply(false);
   };
 
   const pendingProjectCreates = new Map();
@@ -793,48 +804,58 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     } catch (_) {}
   }
 
+  let joiningProject = false;
   window.joinEnterpriseProjectByCode = async function (raw) {
-    const db = getDb();
+    const db = getDb(), user = ent.user;
     const code = String(raw || byId('entJoinCodeInput')?.value || '').trim().toUpperCase();
-    if (!db || !ent.user) { ent.pendingJoinCode = code; return window.signInEnterpriseAccount(); }
-    if (typeof window.isEnterprisePlanActive === 'function' && !window.isEnterprisePlanActive()) {
+    if (!db || !user) { ent.pendingJoinCode = code; return window.signInEnterpriseAccount(); }
+    if (!window.isEnterprisePlanActive()) {
       stripJoinParamFromUrl();
       return showToast('加入企業工程專案為企業版專屬功能。', 'warning');
     }
     if (!code) return showToast('請輸入專案邀請碼', 'error');
+    if (joiningProject) return;
+    const same = () => ent.user?.uid === user.uid && ent.user?.email === user.email &&
+      window.firebase.auth().currentUser?.uid === user.uid && window.isEnterprisePlanActive();
+    const checkAccount = () => { if (!same()) throw Error('帳號或方案已切換，請重新確認邀請。'); };
+    joiningProject = true;
     try {
-      const inv = await db.collection('inviteCodes').doc(code).get();
+      checkAccount();
+      const inv = await db.collection('inviteCodes').doc(code).get({source:'server'});
+      checkAccount();
       if (!inv.exists) { stripJoinParamFromUrl(); return showToast('查無此邀請碼', 'error'); }
       const { projectId, projectName } = inv.data();
-      if (ent.projects.some((p) => p.id === projectId)) {
-        stripJoinParamFromUrl();
-        ent.workbenchProjectForm=false;await window.selectEnterpriseProject(projectId);renderEnterpriseWorkspace();
-        return showToast(`您已是專案「${projectName || code}」的成員，已切換至此專案！`, 'info');
-      }
       const projRef = db.collection('projects').doc(projectId);
       let alreadyMember = false;
-      try {
-        const snap = await projRef.get();
-        if (snap.exists) {
-          const data = snap.data() || {};
-          if (data.deleting) { stripJoinParamFromUrl(); return showToast('此專案正在清除中，無法加入。', 'error'); }
-          if (isArchived(data)) { stripJoinParamFromUrl(); return showToast('此專案已結案封存，無法加入新成員。', 'warning'); }
-          if (normalizedEmails(data.memberEmails).includes(ent.user.email)) alreadyMember = true;
-        }
-      } catch (_) {}
+      // Non-members cannot read the project before joining. Existing members must
+      // be confirmed from the server rather than from a stale local project list.
+      let snap;
+      try { snap = await projRef.get({source:'server'}); } catch (_) {}
+      checkAccount();
+      if (snap?.exists) {
+        const data = snap.data() || {};
+        if (data.deleting) { stripJoinParamFromUrl(); return showToast('此專案正在清除中，無法加入。', 'error'); }
+        alreadyMember = normalizedEmails(data.memberEmails).includes(user.email) || isPmOrAdmin(data);
+        if (!alreadyMember && isArchived(data)) { stripJoinParamFromUrl(); return showToast('此專案已結案封存，無法加入新成員。', 'warning'); }
+      }
       if (!alreadyMember) {
         await projRef.update({
           joinProof: code,
-          memberEmails: window.firebase.firestore.FieldValue.arrayUnion(ent.user.email),
-          members: window.firebase.firestore.FieldValue.arrayUnion({ email: ent.user.email, name: ent.user.name, title: '現場工程師', role: 'member', joinedAt: nowStr() }),
+          memberEmails: window.firebase.firestore.FieldValue.arrayUnion(user.email),
+          members: window.firebase.firestore.FieldValue.arrayUnion({ email: user.email, name: user.name, title: '現場工程師', role: 'member', joinedAt: nowStr() }),
         });
       }
-      stripJoinParamFromUrl();
+      checkAccount();
       ent.selectedProjectId = projectId;
       await window.refreshEnterpriseProjects();
+      checkAccount();
+      if (!ent.projects.some(p => p.id === projectId))
+        return showToast('邀請已處理，但尚無法確認成員資料，請重新整理後再核對。','warning');
+      stripJoinParamFromUrl();
       ent.workbenchProjectForm=false;renderEnterpriseWorkspace();
       showToast(alreadyMember ? `您已是專案「${projectName || code}」的成員，已切換至此專案！` : `已加入專案「${projectName || code}」！`, alreadyMember ? 'info' : 'success');
-    } catch (e) { showToast('加入失敗：' + (e.message || e), 'error'); }
+    } catch (e) { showToast('加入未完成：' + (e.message || e), 'error'); }
+    finally { joiningProject = false; }
   };
 
   window.copyEnterpriseInviteLink = function () {
