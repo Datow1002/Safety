@@ -1684,7 +1684,7 @@ body.kb-open #hostMobileBottomNav {
 /* Enterprise-only optional first workspace; original four panels remain unchanged. */
 #tabBtn-5[hidden],#mobNav-5[hidden]{display:none!important;}
 #hostDesktopTabGrid.has-professional-workbench{grid-template-columns:repeat(5,minmax(0,1fr));}
-#hostMobileTabGrid.has-professional-workbench{grid-template-columns:repeat(6,minmax(0,1fr));}
+#hostMobileTabGrid.has-professional-workbench{grid-template-columns:repeat(5,minmax(0,1fr));}
 #tabBtn-5[aria-selected=true]{background:#08786b;}
 #mobNav-5[aria-current=page]{color:#08786b;}
 #professionalWorkbenchMount{display:grid;gap:12px;min-width:0;}

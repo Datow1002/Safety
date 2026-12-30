@@ -526,9 +526,6 @@ img,video{
   margin-left:auto;
   margin-right:auto;
 }
-.-mt-5{
-  margin-top:-1.25rem;
-}
 .mb-0\.5{
   margin-bottom:0.125rem;
 }
@@ -849,9 +846,6 @@ img,video{
 .grid-cols-4{
   grid-template-columns:repeat(4, minmax(0, 1fr));
 }
-.grid-cols-5{
-  grid-template-columns:repeat(5, minmax(0, 1fr));
-}
 .flex-col{
   flex-direction:column;
 }
@@ -995,9 +989,6 @@ img,video{
 }
 .border-2{
   border-width:2px;
-}
-.border-4{
-  border-width:4px;
 }
 .border-b{
   border-bottom-width:1px;
@@ -1144,10 +1135,6 @@ img,video{
 }
 .border-transparent{
   border-color:transparent;
-}
-.border-white{
-  --tw-border-opacity:1;
-  border-color:rgb(255 255 255 / var(--tw-border-opacity, 1));
 }
 .border-white\/15{
   border-color:rgb(255 255 255 / 0.15);
@@ -1620,9 +1607,6 @@ img,video{
 .leading-4{
   line-height:1rem;
 }
-.leading-none{
-  line-height:1;
-}
 .leading-relaxed{
   line-height:1.625;
 }
@@ -1823,11 +1807,6 @@ img,video{
 .shadow-\[0_-4px_20px_rgba\(15\2c 23\2c 42\2c 0\.06\)\]{
   --tw-shadow:0 -4px 20px rgba(15,23,42,0.06);
   --tw-shadow-colored:0 -4px 20px var(--tw-shadow-color);
-  box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-}
-.shadow-lg{
-  --tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
-  --tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);
   box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 .shadow-md{
@@ -2071,11 +2050,6 @@ img,video{
 }
 .focus\:ring-slate-900\/10:focus{
   --tw-ring-color:rgb(15 23 42 / 0.1);
-}
-.active\:scale-95:active{
-  --tw-scale-x:.95;
-  --tw-scale-y:.95;
-  transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y));
 }
 .disabled\:opacity-60:disabled{
   opacity:0.6;
@@ -4178,7 +4152,7 @@ body.kb-open #hostMobileBottomNav{
 @media (max-width:760px){.work-transport-section,.work-transport-body{padding:9px}.work-transport-bar button{font-size:14px}.work-transport-guide p{font-size:13px}}
 #tabBtn-5[hidden],#mobNav-5[hidden]{display:none!important}
 #hostDesktopTabGrid.has-professional-workbench{grid-template-columns:repeat(5,minmax(0,1fr))}
-#hostMobileTabGrid.has-professional-workbench{grid-template-columns:repeat(6,minmax(0,1fr))}
+#hostMobileTabGrid.has-professional-workbench{grid-template-columns:repeat(5,minmax(0,1fr))}
 #tabBtn-5[aria-selected=true]{background:#08786b}
 #mobNav-5[aria-current=page]{color:#08786b}
 #professionalWorkbenchMount{display:grid;gap:12px;min-width:0}
@@ -4422,6 +4396,7 @@ body.kb-open #hostMobileBottomNav{
                 <!-- Additive enterprise-only workspace; the four existing panels and IDs remain intact. -->
                 <section id="tabPanel-5" class="hidden space-y-5 animate-fadeIn">
                     <div id="professionalWorkbenchMount"></div>
+                    <div id="enterpriseWorkbenchSlot"></div>
                 </section>
 
                 <!-- ======================== TAB 1: 危害告知 ======================== -->
@@ -4953,7 +4928,7 @@ body.kb-open #hostMobileBottomNav{
                     </div>
 
                     <!-- Enterprise Project Team & Archive Room -->
-                    <div id="enterpriseProjectsMount"></div>
+                    <div id="enterpriseArchiveSlot"><div id="enterpriseProjectsMount"></div></div>
 
                     <!-- Google Drive Cabinet -->
                     <div class="saas-card overflow-hidden">
@@ -5031,7 +5006,7 @@ body.kb-open #hostMobileBottomNav{
 
     <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
     <nav id="hostMobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]" style="padding-bottom: var(--safe-bottom);">
-        <div id="hostMobileTabGrid" class="grid grid-cols-5 items-center min-h-[4rem] py-1 px-1">
+        <div id="hostMobileTabGrid" class="grid grid-cols-4 items-center min-h-[4rem] py-1 px-1">
             <button hidden type="button" onclick="switchTab(5)" id="mobNav-5" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium"><i class="fa-solid fa-briefcase text-base" aria-hidden="true"></i><span class="text-[0.72rem]">專業工作台</span></button>
             <button type="button" onclick="switchTab(1)" id="mobNav-1" class="flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold">
                 <i class="fa-solid fa-clipboard-list text-base"></i>
@@ -5044,12 +5019,6 @@ body.kb-open #hostMobileBottomNav{
                 </span>
                 <span class="text-[0.72rem]">現場簽名</span>
             </button>
-            <div class="flex justify-center -mt-5">
-                <button type="button" onclick="openSoloFullscreenSignature()" class="w-14 h-14 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-4 border-white flex flex-col items-center justify-center transition active:scale-95">
-                    <i class="fa-solid fa-signature text-lg"></i>
-                    <span class="text-[0.65rem] font-black leading-none mt-0.5">全螢幕簽</span>
-                </button>
-            </div>
             <button type="button" onclick="switchTab(3)" id="mobNav-3" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium">
                 <i class="fa-solid fa-file-pdf text-base"></i>
                 <span class="text-[0.72rem]">報表歸檔</span>
@@ -17621,7 +17590,7 @@ if (typeof renderA4Report === 'function') renderA4Report();
 if (typeof renderSavedRecordsList === 'function') renderSavedRecordsList();
 await window.refreshEnterpriseProjects();
 if (ent.user?.uid !== uid) return;
-if(window.isEnterprisePlanActive()&&!ent.pendingJoinCode&&window.activeTab===1){
+if(window.isEnterprisePlanActive()&&!ent.pendingJoinCode&&[1,4].includes(window.activeTab)){
 const key='tbm_workbench_seen_'+uid;
 let seen=false;try{seen=!!sessionStorage.getItem(key);}catch{}
 if(window.restoreProfessionalWorkbench||(!hadUser&&!seen&&window.currentMeeting?.isDefaultUnmodified)){
@@ -18179,7 +18148,7 @@ showToast('「送交專案檔案室」為企業版專屬功能，請升級企業
 return;
 }
 const db = getDb(), p = getProj(), m = window.currentMeeting;
-if (!ent.user || !p) { showToast('請先至「專案紀錄」登入並選擇專案', 'info'); if (typeof switchTab === 'function') switchTab(4); return; }
+if (!ent.user || !p) { showToast('請先登入企業帳號並選擇專案', 'info'); if (typeof switchTab === 'function') switchTab(ent.user&&window.isEnterprisePlanActive()?5:4); return; }
 if (isArchived(p)) return showToast('此專案已結案封存，無法送交新紀錄；如需補件請由負責人重新啟用專案。', 'error');
 if (!m?.docNo) return showToast('目前沒有可送交的會議紀錄', 'error');
 if (m.enterpriseProjectId && m.enterpriseProjectId !== p.id) return showToast('會議來自其他專案，請先切回原專案。','warning');
@@ -18773,7 +18742,7 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
         ${issues.map(i=>`<p class="mt-1 break-words">${i.severity==='critical'?'【重大】':''}${escapeHtml([i.location,i.contractor,i.description,i.dueDate].filter(Boolean).join(' · '))}</p>`).join('')}
         <button type="button" class="underline py-2" onclick="setEnterpriseSubTab('inspections')">查看稽查與改善照片</button></details>` : ''}
       <button type="button" class="rounded-lg bg-teal-700 text-white px-3 py-2 font-bold" onclick="startWorkDay('${scope}')">${items.length?'延續昨日作業':'帶入待改善缺失'}，開今日新單</button>
-      ${!p && ent.user && window.isEnterprisePlanActive() ? '<p>本機單不含雲端稽查。請至專案紀錄的檔案室連動缺失。</p>':''}
+      ${!p && ent.user && window.isEnterprisePlanActive() ? '<p>本機單不含雲端稽查。請至專業工作台的檔案室連動缺失。</p>':''}
     </div>`;
   }
   window.renderYesterdayShortcut = function () {
@@ -18794,7 +18763,7 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
   };
   window.openProjectWorkDay = function () {
     window.setEnterpriseSubTab('archive');
-    switchTab(4);
+    switchTab(ent.user&&window.isEnterprisePlanActive()?5:4);
     byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
   };
   let openingDay = false;
@@ -19092,7 +19061,7 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
     }
     if(!['archive','plans','permits','inspections','dailylog','team','settings','create','join'].includes(target))return;
     window.setEnterpriseSubTab(['create','join'].includes(target)?'archive':target);
-    switchTab(4);
+    switchTab(5);
     requestAnimationFrame(()=>{
       byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
       if(target==='create')byId('entNewProjName')?.focus({preventScroll:true});
@@ -19101,6 +19070,13 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
   };
   window.renderProfessionalWorkbench = function () {
     const allowed=!!ent.user&&window.isEnterprisePlanActive();
+    
+    
+    const workspace=byId('enterpriseProjectsMount');
+    const slot=byId(allowed?'enterpriseWorkbenchSlot':'enterpriseArchiveSlot');
+    if(workspace&&slot&&workspace.parentElement!==slot)slot.appendChild(workspace);
+    const archiveSlot=byId('enterpriseArchiveSlot');
+    if(archiveSlot)archiveSlot.hidden=allowed;
     for(const id of ['tabBtn-5','mobNav-5']){const el=byId(id);if(el)el.hidden=!allowed;}
     for(const id of ['hostDesktopTabGrid','hostMobileTabGrid'])byId(id)?.classList.toggle('has-professional-workbench',allowed);
     const mount=byId('professionalWorkbenchMount');
@@ -19142,8 +19118,8 @@ metric('列管風險評估','依工項確認','通報需另至指定平台','pla
 (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
 '<div class="workbench-columns"><section class="saas-card workbench-card"><h3>開始作業</h3><div class="workbench-quick">'+
 button(linked?'繼續今日危害告知':'＋ 開始今日作業',linked?'continue':'newDay',true,restricted)+
-button('＋ 建立作業計畫書','plans',false,restricted)+button('作業許可','permits',false,restricted)+
-button('施工日誌','dailylog',false,restricted)+button('工安缺失','inspections',false,restricted)+
+button('＋ 建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
+button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
 button('查詢歷史紀錄','archive')+'</div>'+
 '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依實際工項及業主要求，先確認是否要建立作業計畫、風險評估及許可，再完成危害告知與現場簽名，最後歸檔。非所有作業均須相同步驟；有法定列管工項時須另依規定完成通報。</p></details></section>'+
 '<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+

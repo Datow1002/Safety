@@ -887,8 +887,9 @@ test('enterprise Article 21-3 template opens a fresh meeting and preserves its n
   await host.evaluate(() => {
     window.enterpriseState.plan = 'enterprise';
     window.setEnterpriseSubTab('archive');
+    switchTab(5);
   });
-  const bank=host.locator('section').filter({has:host.getByRole('heading',{name:'第 21-3 條法定危險作業題庫',exact:true})});
+  const bank=host.locator('#enterpriseProjectsMount section').filter({has:host.getByRole('heading',{name:'第 21-3 條法定危險作業題庫',exact:true})});
   assert.equal(await bank.locator('details').count(),5);
   assert.equal(await bank.locator('details[open]').count(),0,'all statutory hazard groups start collapsed');
   await bank.locator('summary').filter({hasText:/^墜落$/}).click();
@@ -992,7 +993,7 @@ async function permitFixture(t) {
     Object.assign(enterpriseState, {plan:'enterprise',user:{uid:'pm',email:project.pmEmail,name:'王工'},
       projects:[project],selectedProjectId:project.id});
     getLocalTimeString = ()=>'08:00';
-    switchTab(4);
+    switchTab(5);
     setEnterpriseSubTab('permits');
   });
   return p;
@@ -1071,7 +1072,7 @@ test('enterprise work permits require signatures, review and current approval be
   assert.equal(meeting.preChecks.length,0);
   assert.deepEqual(meeting.selectedPresets.sort(),['hotwork','lifting']);
   assert.equal(new Set(meeting.ppe).size,meeting.ppe.length);
-  await p.evaluate(()=>{switchTab(4);setEnterpriseSubTab('permits');});
+  await p.evaluate(()=>{switchTab(5);setEnterpriseSubTab('permits');});
   await p.locator('.permit-row').filter({hasText:'動火作業'}).getByText('檢視紀錄').click();
   await modal.locator('[name=note]').fill('監火巡視完成');
   await modal.locator('[name=result]').fill('完工後復查完成');
@@ -1652,8 +1653,14 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   assert.equal(await p.locator('#tabPanel-4').isVisible(),false);
   assert.match(await mount.innerText(),/廠房/);
   await mount.getByRole('button',{name:'＋ 建立作業計畫書',exact:true}).click();
-  assert.equal(await p.evaluate(()=>window.activeTab),4);
-  assert.ok(await p.locator('.plan-types button').count()>0);
+  assert.equal(await p.evaluate(()=>window.activeTab),5);
+  assert.ok(await p.locator('#tabPanel-5 .plan-types button').count()>0);
+  assert.equal(await p.locator('#tabPanel-4 #enterpriseProjectsMount').count(),0);
+  assert.equal(await p.locator('#hostMobileTabGrid > button:visible').count(),5);
+  assert.equal(await p.locator('#hostMobileTabGrid button[onclick*="openSoloFullscreenSignature"]').count(),0);
+  await mount.getByRole('button',{name:'新增工安缺失',exact:true}).click();
+  assert.equal(await p.evaluate(()=>window.activeTab),5);
+  assert.match(await p.locator('#tabPanel-5 #enterpriseProjectsMount').innerText(),/新增工安稽查缺失單/);
   await p.setViewportSize({width:1280,height:900});
   assert.deepEqual(await p.locator('#hostDesktopTabGrid > button').evaluateAll(bs=>bs.map(b=>b.id)),['tabBtn-5','tabBtn-1','tabBtn-2','tabBtn-3','tabBtn-4']);
   await p.locator('#tabBtn-5').click();
@@ -1661,11 +1668,12 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   assert.match(await mount.innerText(),/待確認/);
   await p.evaluate(()=>{enterpriseState.projects=[];enterpriseState.selectedProjectId='';renderProfessionalWorkbench();});
   await mount.getByRole('button',{name:'建立第一個工程專案',exact:true}).click();
-  assert.equal(await p.evaluate(()=>window.activeTab),4);
-  assert.equal(await p.locator('#entNewProjName').isVisible(),true);
+  assert.equal(await p.evaluate(()=>window.activeTab),5);
+  assert.equal(await p.locator('#tabPanel-5 #entNewProjName').isVisible(),true);
   await p.evaluate(()=>{switchTab(5);enterpriseState.plan='free';renderAccountPlanBadges();});
   assert.equal(await p.evaluate(()=>window.activeTab),1);
   assert.equal(await p.locator('#tabBtn-5').isVisible(),false);
+  assert.equal(await p.locator('#tabPanel-4 #enterpriseProjectsMount').count(),1);
   await p.evaluate(()=>switchTab(5));
   assert.equal(await p.evaluate(()=>window.activeTab),1);
   assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
