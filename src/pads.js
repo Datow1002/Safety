@@ -381,6 +381,11 @@ function syncFullscreenModalViewport() {
 }
 
 const pendingLocalSignatures = new WeakMap();
+// Compare the captured pen strokes, not a re-rasterized PNG after device rotation.
+function localSignatureStrokeKey(canvas) {
+  const strokes=padState.get(canvas)?.strokes;
+  return strokes?.length ? JSON.stringify(strokes.map(s=>[s.color,s.width,s.baseW,s.baseH,s.basePoints||s.points])) : '';
+}
 async function submitLocalSignature(full, more, confirmed = null) {
   if (window.localSigningBusy) return;
   const m = window.currentMeeting;
@@ -394,7 +399,9 @@ async function submitLocalSignature(full, more, confirmed = null) {
   const role = byId('signerRoleInput').value.trim() || '施工人員';
   if (!name) return showToast('請輸入或點選姓名。', 'error');
   if (!(full ? fsHasInk : inlineHasInk)) return showToast('請先在白色簽名板親筆簽名。', 'error');
-  const cropped = cropSignatureCanvasToDataUrl(full ? fsSigCanvas : inlineSigCanvas);
+  const canvas=full?fsSigCanvas:inlineSigCanvas;
+  const cropped = cropSignatureCanvasToDataUrl(canvas);
+  const strokeKey=localSignatureStrokeKey(canvas);
   if (!cropped) return showToast('無法辨識筆跡，請重簽。', 'error');
   const personKey=workerKey({name,contractor});
   const matches=window.workerRoster.filter(w=>workerKey(w)===personKey);
@@ -402,10 +409,11 @@ async function submitLocalSignature(full, more, confirmed = null) {
   if (matches.length>1 && !identity) return showToast('有同名人員，請先從點名名冊選擇正確的人員。','error');
   const workerId = identity?.workerId || '';
   const sameInput = entry => entry && entry.name === name && entry.contractor === contractor &&
-    entry.role === role && entry.cropped === cropped && entry.workerId === workerId;
-  const input = {name, contractor, role, cropped, workerId};
+    entry.role === role && (strokeKey && entry.strokeKey ? entry.strokeKey === strokeKey : entry.cropped === cropped) &&
+    entry.workerId === workerId;
+  const input = {name, contractor, role, cropped, strokeKey, workerId};
   const pending = pendingLocalSignatures.get(m);
-  const retry = sameInput(pending) && m.signatures.some(s => s.id === pending.id && s.signatureDataUrl === cropped);
+  const retry = sameInput(pending) && m.signatures.some(s => s.id === pending.id && s.signatureDataUrl === pending.cropped);
   if (!retry && !sameInput(confirmed) && m.signatures.some(s=>identity?.workerId && s.workerId ? identity.workerId===s.workerId : workerKey(s)===personKey)) {
     openConfirmDialog('確認重複簽到', `${contractor} 的「${name}」已有簽名，仍要新增一筆嗎？`, () => {
       if (window.currentMeeting === m) return submitLocalSignature(full, more, input);
@@ -422,12 +430,12 @@ async function submitLocalSignature(full, more, confirmed = null) {
     // The first commit can assign a new roster ID when auto-remember is on.
     const entry = retry ? pending : m.signatures[m.signatures.length - 1];
     const id = entry.id;
-    pendingLocalSignatures.set(m, {...input, id, workerId:entry.workerId});
+    pendingLocalSignatures.set(m, {...input, cropped:retry ? pending.cropped : entry.signatureDataUrl, id, workerId:entry.workerId});
     if (!await save) throw Error('unconfirmed');
     pendingLocalSignatures.delete(m);
     if (window.currentMeeting !== m || fields.some((el,i) => el.value !== values[i]) ||
         !m.signatures.some(s => s.id === id) || !(full ? fsHasInk : inlineHasInk) ||
-        cropSignatureCanvasToDataUrl(full ? fsSigCanvas : inlineSigCanvas) !== cropped) return;
+        (strokeKey ? localSignatureStrokeKey(canvas) !== strokeKey : cropSignatureCanvasToDataUrl(canvas) !== cropped)) return;
   } catch {
     if (window.currentMeeting === m) showToast('本機存檔未確認，請勿關閉頁面，請保留筆跡並重新送出。','error');
     return;

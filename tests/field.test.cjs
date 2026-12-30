@@ -214,12 +214,59 @@ test('fullscreen, rotation, repeated signing, inline ink and locked content', as
   assert.ok(await p.isEnabled('#inputProjectName'));
 });
 
+test('rotating a device during local signature save finishes once without trapping the modal',async t=>{
+  const {host:p}=await fixture(t);
+  await setup(p);
+  await p.evaluate(()=>openSoloFullscreenSignature());
+  await p.fill('#fsSignerName','旋轉簽名');
+  await ink(p,'fullscreenSigCanvas');
+  await p.evaluate(()=>{
+    const original=persistAllStateImmediately;
+    window.releaseSignatureSave=null;
+    persistAllStateImmediately=(...args)=>{
+      const saved=original(...args);
+      return new Promise(resolve=>window.releaseSignatureSave=()=>Promise.resolve(saved).then(resolve));
+    };
+  });
+  await p.click('[onclick="submitFullscreenSignature(false)"]');
+  await p.waitForFunction(()=>window.localSigningBusy && window.releaseSignatureSave);
+  await p.setViewportSize({width:844,height:390});
+  await p.waitForTimeout(300);
+  await p.evaluate(()=>releaseSignatureSave());
+  await p.waitForSelector('#soloFullscreenModal',{state:'hidden'});
+  assert.equal(await p.evaluate(()=>currentMeeting.signatures.length),1);
+  assert.equal(await p.evaluate(()=>fsHasInk),false);
+});
+test('failed local saves and rotation preserve retry identity without duplicate signatures',async t=>{
+  const {host:p}=await fixture(t);
+  await setup(p);
+  await p.evaluate(()=>openSoloFullscreenSignature());
+  await p.fill('#fsSignerName','重試簽名');
+  await ink(p,'fullscreenSigCanvas');
+  await p.evaluate(()=>{
+    window.realSignaturePersistence=persistAllStateImmediately;
+    persistAllStateImmediately=async()=>false;
+  });
+  await p.click('[onclick="submitFullscreenSignature(false)"]');
+  await p.waitForFunction(()=>!window.localSigningBusy&&currentMeeting.signatures.length===1);
+  await p.setViewportSize({width:844,height:390});
+  await p.waitForTimeout(300);
+  await p.click('[onclick="submitFullscreenSignature(false)"]');
+  await p.waitForFunction(()=>!window.localSigningBusy);
+  assert.equal(await p.evaluate(()=>currentMeeting.signatures.length),1);
+  await p.setViewportSize(mobile);await p.waitForTimeout(300);
+  await p.evaluate(()=>persistAllStateImmediately=realSignaturePersistence);
+  await p.click('[onclick="submitFullscreenSignature(false)"]');
+  await p.waitForSelector('#soloFullscreenModal',{state:'hidden'});
+  assert.equal(await p.evaluate(()=>currentMeeting.signatures.length),1);
+});
 test('QR publish errors, unmatched documents and unavailable guest brief', async (t) => {
   const { host: p, context, state } = await fixture(t, { fail: true });
   await setup(p);
   await p.evaluate(() => openGuestQrModal());
   await p.waitForSelector('#qrRelayStatusBanner[data-state="error"]');
   assert.ok(await p.isDisabled('[onclick="copyGuestSignLink()"]'));
+  assert.match(await p.innerText('#guestQrCodeBox'),/Realtime Database.*403/);
   const guest = await context.newPage();
   await guest.goto(url + '?g=1&d=tbm-missing');
   await guest.waitForSelector('#guestRetry');
@@ -265,6 +312,31 @@ test('host QR, guest acknowledgement, one upload, revision matching and no dupli
   assert.deepEqual(await p.evaluate(() => currentMeeting.signatures.map((s) => s.name)), ['測試丁']);
 });
 
+test('QR cross-device recovery preserves same-key link and refuses missing or conflicting keys and expired links',async t=>{
+  const {host:p,state}=await fixture(t);
+  await setup(p);await p.evaluate(()=>openGuestQrModal());
+  await p.waitForSelector('#qrRelayStatusBanner[data-state="ok"]');
+  const session=await p.evaluate(()=>({key:currentMeeting.relayKey,revision:currentMeeting.relayRevision,link:buildGuestSigningUrl(),expiry:currentMeeting.relayExpiresAt}));
+  await p.evaluate(()=>publishBrief());await p.waitForSelector('#qrRelayStatusBanner[data-state="ok"]');
+  assert.equal(await p.evaluate(()=>buildGuestSigningUrl()),session.link);
+  assert.equal(state.brief.expiresAt,session.expiry);
+  const writes=()=>state.calls.filter(c=>c[0]==='PUT' && c[1].includes('tbm_briefs')).length;
+  let before=writes();
+  await p.evaluate(()=>{currentMeeting.relayKey=generateRelayKey();return publishBrief()});
+  await p.waitForSelector('#qrRelayStatusBanner[data-state="error"]');
+  assert.match(await p.innerText('#guestQrCodeBox'),/金鑰不一致/);
+  assert.equal(writes(),before);
+  assert.ok(await p.isDisabled('[onclick="copyGuestSignLink()"]'));
+  await p.evaluate(()=>{currentMeeting.relayKey='';currentMeeting.relayPublished=false;return publishBrief()});
+  assert.match(await p.innerText('#guestQrCodeBox'),/沒有原加密金鑰/);
+  assert.equal(await p.evaluate(()=>currentMeeting.relayKey),'');
+  assert.equal(writes(),before);
+  await p.evaluate(key=>{currentMeeting.relayKey=key;currentMeeting.relayPublished=true},session.key);
+  state.brief.expiresAt=Date.now()-100;
+  await p.evaluate(()=>publishBrief());
+  assert.match(await p.innerText('#guestQrCodeBox'),/超過有效時間/);
+  assert.equal(writes(),before);
+});
 test('many signatures, long risk lists, page boundaries and complete offline PDF', async (t) => {
   const { host: p } = await fixture(t);
   await setup(p);
