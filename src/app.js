@@ -709,6 +709,7 @@ async function restoreAllLocalState() {
       if (bestBundle.uiState.signerRole)
         document.getElementById('signerRoleInput').value = bestBundle.uiState.signerRole;
       if ([1, 2, 3, 4].includes(bestBundle.uiState.activeTab)) window.activeTab = bestBundle.uiState.activeTab;
+      else if(bestBundle.uiState.activeTab===5)window.restoreProfessionalWorkbench=true;
     }
   } else {
     window.currentMeeting = createDefaultMeeting(true);
@@ -722,8 +723,9 @@ async function restoreAllLocalState() {
 // NAVIGATION & LAYOUT
 // =========================================================================
 function switchTab(tabNum) {
+  if(tabNum===5 && !(window.enterpriseState?.user && window.isEnterprisePlanActive?.()))tabNum=1;
   window.activeTab = tabNum;
-  for (let i = 1; i <= 4; i++) {
+  for (let i = 1; i <= 5; i++) {
     const panel = document.getElementById(`tabPanel-${i}`);
     const btn = document.getElementById(`tabBtn-${i}`);
     const mob = document.getElementById(`mobNav-${i}`);
@@ -770,6 +772,8 @@ function switchTab(tabNum) {
     renderSavedRecordsList();
     renderDriveProjectFilesList();
     renderDrivePdfFilesList();
+  } else if(tabNum===5){
+    window.renderProfessionalWorkbench?.();
   }
 
   saveDraftUiState();

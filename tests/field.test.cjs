@@ -1620,3 +1620,32 @@ test('legacy single and multi equipment details retain original values for a new
   assert.equal(result.both.operations[1].machine,'M02');
   assert.deepEqual(result.both.operations[1].links,[{cargo:'L02',qty:'1'}]);
 });
+
+test('professional workbench is first for enterprise, preserves existing tabs and routes to original actions',async t=>{
+  const p=await permitFixture(t);
+  const mount=p.locator('#professionalWorkbenchMount');
+  assert.equal(await p.locator('#mobNav-5').isVisible(),true);
+  assert.equal(await p.locator('#hostMobileTabGrid > button').first().getAttribute('id'),'mobNav-5');
+  await p.locator('#mobNav-5').click();
+  assert.equal(await p.evaluate(()=>window.activeTab),5);
+  assert.equal(await p.locator('#tabPanel-4').isVisible(),false);
+  assert.match(await mount.innerText(),/廠房/);
+  await mount.getByRole('button',{name:'＋ 建立作業計畫書',exact:true}).click();
+  assert.equal(await p.evaluate(()=>window.activeTab),4);
+  assert.ok(await p.locator('.plan-types button').count()>0);
+  await p.setViewportSize({width:1280,height:900});
+  assert.deepEqual(await p.locator('#hostDesktopTabGrid > button').evaluateAll(bs=>bs.map(b=>b.id)),['tabBtn-5','tabBtn-1','tabBtn-2','tabBtn-3','tabBtn-4']);
+  await p.locator('#tabBtn-5').click();
+  await p.evaluate(()=>{enterpriseState.detailErrors=['plans'];renderProfessionalWorkbench();});
+  assert.match(await mount.innerText(),/待確認/);
+  await p.evaluate(()=>{enterpriseState.projects=[];enterpriseState.selectedProjectId='';renderProfessionalWorkbench();});
+  await mount.getByRole('button',{name:'建立第一個工程專案',exact:true}).click();
+  assert.equal(await p.evaluate(()=>window.activeTab),4);
+  assert.equal(await p.locator('#entNewProjName').isVisible(),true);
+  await p.evaluate(()=>{switchTab(5);enterpriseState.plan='free';renderAccountPlanBadges();});
+  assert.equal(await p.evaluate(()=>window.activeTab),1);
+  assert.equal(await p.locator('#tabBtn-5').isVisible(),false);
+  await p.evaluate(()=>switchTab(5));
+  assert.equal(await p.evaluate(()=>window.activeTab),1);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+});

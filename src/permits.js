@@ -180,21 +180,30 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false) {
   const options=k=>cards(k).map(c=>({id:c.dataset.transportId,name:getName(k,c)}));
   const sync=()=>{
     for(const key of Object.keys(initial)){
-      for(const c of cards(key))c.querySelector('[data-transport-heading]').textContent=c.dataset.transportId+'｜'+(getName(key,c)||'尚未命名');
-      const sec=editor.querySelector('[data-transport-section="'+key+'"]');
-      sec.querySelector('[data-transport-count]').textContent='（'+cards(key).length+' 項）';
-      const add=sec.querySelector('[data-transport-add]');if(add)add.disabled=cards(key).length>=WORK_EQUIPMENT_MAX;
-      sec.querySelectorAll('[data-transport-remove]').forEach(b=>b.disabled=cards(key).length<=1);
+      for(const c of cards(key)){
+        const heading=c.querySelector('[data-transport-heading]'),value=c.dataset.transportId+'｜'+(getName(key,c)||'尚未命名');
+        if(heading.textContent!==value)heading.textContent=value;
+      }
+      const sec=editor.querySelector('[data-transport-section="'+key+'"]'),count=cards(key).length;
+      const label=sec.querySelector('[data-transport-count]'),value='（'+count+' 項）';
+      if(label.textContent!==value)label.textContent=value;
+      const add=sec.querySelector('[data-transport-add]');
+      if(add&&add.disabled!==(count>=WORK_EQUIPMENT_MAX))add.disabled=count>=WORK_EQUIPMENT_MAX;
+      sec.querySelectorAll('[data-transport-remove]').forEach(b=>{if(b.disabled!==(count<=1))b.disabled=count<=1;});
     }
     for(const s of editor.querySelectorAll('select[data-transport-ref]')){
-      const val=s.value,opts=options(s.dataset.transportRef);
-      s.replaceChildren(new Option('請選擇',''),...opts.map(o=>new Option(idLabel(o),o.id)));
-      s.value=opts.some(o=>o.id===val)?val:'';
+      const val=s.value,opts=options(s.dataset.transportRef),desired=[['','請選擇'],...opts.map(o=>[o.id,idLabel(o)])];
+      // Do not mutate an unchanged control on a text field blur. Replacing select
+      // children during pointer down can shift the next button out of the hit area.
+      if(JSON.stringify([...s.options].map(o=>[o.value,o.textContent]))!==JSON.stringify(desired)){
+        s.replaceChildren(...desired.map(([id,label])=>new Option(label,id)));
+        s.value=opts.some(o=>o.id===val)?val:'';
+      }
     }
     for(const o of cards('operations')){
       const rows=o.querySelectorAll('[data-transport-link]');
-      o.querySelectorAll('[data-transport-unlink]').forEach(b=>b.disabled=rows.length<=1);
-      const add=o.querySelector('[data-transport-link-add]');if(add)add.disabled=rows.length>=WORK_EQUIPMENT_MAX;
+      o.querySelectorAll('[data-transport-unlink]').forEach(b=>{if(b.disabled!==(rows.length<=1))b.disabled=rows.length<=1;});
+      const add=o.querySelector('[data-transport-link-add]');if(add&&add.disabled!==(rows.length>=WORK_EQUIPMENT_MAX))add.disabled=rows.length>=WORK_EQUIPMENT_MAX;
     }
   };
   const dataRows=(data,strict)=>{
@@ -243,8 +252,7 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false) {
     html:'<section class="work-transport-editor" data-work-transport-type="'+type+'"><div class="work-transport-guide"><strong>機具、物件、工況分開填寫</strong><p>同一台機具可供多項工況選用；逐次確認實際載重，不將分次作業重量相加。'+(locked?'沿用核准計畫的關聯；增減機具或物件、變更核准範圍請先修訂計畫。':details?.length&&!details.some(x=>x.section)?'舊資料按原設備項保留，預設數量 1；請重新核對每項資料及關聯。':'初始項目為單件及單次關聯，請按現場實況調整。')+'</p></div>'+Object.keys(initial).map((key,i)=>groupHtml(key,['①','②','③'][i])).join('')+'</section>',
     bind(f){
       form=f;editor=form.querySelector('[data-work-transport-type]');
-      editor.addEventListener('input',e=>{if(e.target.matches('input,textarea'))sync();});
-      editor.addEventListener('change',sync);
+      editor.addEventListener('input',e=>{const c=e.target.closest('[data-transport-card]');if(!c)return;const id=c.dataset.transportId;if(e.target.name===extra(id,'Name')||c.dataset.transportCard==='cargo'&&e.target.name===detailName(id,0))sync();});
       form.addEventListener('invalid',e=>{const card=e.target.closest('[data-transport-card]');if(card)card.open=true;},true);
       editor.addEventListener('click',e=>{
         const add=e.target.closest('[data-transport-add]'),remove=e.target.closest('[data-transport-remove]'),addLink=e.target.closest('[data-transport-link-add]'),unlink=e.target.closest('[data-transport-unlink]');

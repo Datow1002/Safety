@@ -154,6 +154,7 @@
     });
     const isFree = window.isFreePlanActive();
     const isEnt = window.isEnterprisePlanActive();
+    window.renderProfessionalWorkbench?.();
     const btnEnt = byId('btnSubmitProjectArchive');
     const btnDrive = byId('btnUploadDrivePdf');
     const btnPcSplitDrive = byId('btnPcSplitUploadDrivePdf');
@@ -245,6 +246,17 @@
             if (typeof renderSavedRecordsList === 'function') renderSavedRecordsList();
             await window.refreshEnterpriseProjects();
             if (ent.user?.uid !== uid) return;
+            // Default to the additive workspace on the first enterprise entry,
+            // but never interrupt an active draft, a guest or an invitation flow.
+            if(window.isEnterprisePlanActive()&&!ent.pendingJoinCode&&window.activeTab===1){
+              const key='tbm_workbench_seen_'+uid;
+              let seen=false;try{seen=!!sessionStorage.getItem(key);}catch{}
+              if(window.restoreProfessionalWorkbench||(!hadUser&&!seen&&window.currentMeeting?.isDefaultUnmodified)){
+                window.restoreProfessionalWorkbench=false;
+                switchTab(5);
+              }
+              try{sessionStorage.setItem(key,'1');}catch{}
+            }
             if (ent.pendingJoinCode) {
               const c = ent.pendingJoinCode;
               ent.pendingJoinCode = '';
@@ -1437,7 +1449,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
   };
   let openingDay = false;
-  window.startWorkDay = async function (scope, presetId = '', permitIds = [], assessmentId = '') {
+  window.startWorkDay = async function (scope, presetId = '', permitIds = [], assessmentId = '', blankSource = false) {
     if (openingDay) return;
     const linked = scope === 'project', p = linked ? getProj() : null;
     const uid = ent.user?.uid, today = getTodayLocalIso(), current = window.currentMeeting;
@@ -1446,7 +1458,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (ids.length && (!linked || !preset)) return;
     if (assessmentId && (!linked || !preset || permitIds.length)) return;
     if (permitIds.length && (!linked || preset)) return;
-    const id = preset || permitIds.length ? '' : (byId('daySource-' + scope)?.value || '');
+    const id = preset || permitIds.length || blankSource ? '' : (byId('daySource-' + scope)?.value || '');
     if (linked && (!p || !uid || !window.isEnterprisePlanActive() || isArchived(p))) return;
     openingDay = true;
     try {
@@ -1714,7 +1726,86 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       <p class="text-xs">其他中央主管機關新增指定作業：請先查明現行公告，再依實際條件自訂評估，勿自行認定。</p>
     </section>`;
   }
+
+  // Read-only, enterprise-only shortcut page. All writes still use the original
+  // project, plan, permit, log and TBM flows and their existing authorization checks.
+  window.openProfessionalShortcut = function (target) {
+    if (!ent.user || !window.isEnterprisePlanActive()) return;
+    if(target==='continue'){
+      const p=getProj(),m=window.currentMeeting;
+      if(p&&m?.enterpriseProjectId===p.id&&m.date===getLocalDateString())return switchTab(1);
+      return window.openProjectWorkDay();
+    }
+    if(target==='newDay'){
+      const p=getProj();
+      if(!p||isArchived(p)||p.deleting)return showToast('此專案不可建立新單','warning');
+      return window.startWorkDay('project','',[],'',true);
+    }
+    if(!['archive','plans','permits','inspections','dailylog','team','settings','create','join'].includes(target))return;
+    window.setEnterpriseSubTab(['create','join'].includes(target)?'archive':target);
+    switchTab(4);
+    requestAnimationFrame(()=>{
+      byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
+      if(target==='create')byId('entNewProjName')?.focus({preventScroll:true});
+      if(target==='join')byId('entJoinCodeInput')?.focus({preventScroll:true});
+    });
+  };
+  window.renderProfessionalWorkbench = function () {
+    const allowed=!!ent.user&&window.isEnterprisePlanActive();
+    for(const id of ['tabBtn-5','mobNav-5']){const el=byId(id);if(el)el.hidden=!allowed;}
+    for(const id of ['hostDesktopTabGrid','hostMobileTabGrid'])byId(id)?.classList.toggle('has-professional-workbench',allowed);
+    const mount=byId('professionalWorkbenchMount');
+    if(!mount)return;
+    if(!allowed){
+      mount.replaceChildren();
+      if(window.activeTab===5)switchTab(1);
+      return;
+    }
+    if(window.activeTab!==5){mount.replaceChildren();return;}
+    const esc=escapeHtml,p=getProj();
+    const button=(label,target,primary=false,disabled=false)=>'<button type="button" class="workbench-action'+(primary?' primary':'')+'" onclick="openProfessionalShortcut(\''+target+'\')" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
+    if(!p){
+      mount.innerHTML='<section class="saas-card workbench-start"><h2>專業工作台</h2><p class="text-sm text-slate-600">'+(ent.busy?'正在載入企業專案…':'第一次使用？先建立工程專案或加入既有小組。')+'</p><div class="workbench-quick">'+button('建立第一個工程專案','create',true,ent.busy)+button('輸入邀請碼加入工程','join',false,ent.busy)+'</div><p class="text-xs">原本危害告知、現場簽名、報表歸檔與專案紀錄功能均保留。</p></section>';
+      return;
+    }
+    const today=getLocalDateString(),m=window.currentMeeting,linked=m?.enterpriseProjectId===p.id&&m.date===today;
+    const restricted=isArchived(p)||!!p.deleting,loading=!!(ent.loadingDetails||ent.busy);
+    const displayCount=(key,count)=>{
+      const keys=Array.isArray(key)?key:[key];
+      if(loading||keys.some(k=>ent.detailErrors?.includes(k)))return '待確認';
+      if(keys.some(k=>ent.partialDetails?.includes(k)))return '至少 '+count;
+      return String(count);
+    };
+    const signed=linked?String(meetingAttendance(m).people)+' 人':'尚未開單';
+    const records=ent.records.filter(x=>x.status==='pending').length,
+      plans=ent.plans.filter(x=>x.status==='pending'&&x.kind!=='work-plan-pdf-chunk-v1').length,
+      permits=ent.permits.filter(x=>x.status==='pending').length,
+      findings=ent.inspections.filter(x=>x.status!=='closed').length;
+    const role=isAdmin(p)?'專案管理員':isPmOrAdmin(p)?'專案負責人':'工程小組成員';
+    const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
+    const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
+    mount.innerHTML='<section class="saas-card workbench-project"><div><p class="text-xs text-slate-500">目前工程專案</p><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><p class="text-xs text-slate-600">'+esc([p.client?'業主：'+p.client:'',role,restricted?'已封存／清除中':'進行中'].filter(Boolean).join(' ｜ '))+'</p></div><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label></section>'+
+      '<div class="workbench-title"><h2>今天要做什麼？</h2><span>'+esc(today)+'</span></div>'+
+      '<div class="workbench-metrics">'+metric('今日已簽到',signed,'僅本機目前單據','continue')+
+      metric('待主管覆核／審核',displayCount(['records','plans','permits'],records+plans+permits),'會議、計畫、許可','plans')+
+      metric('未改善缺失',displayCount('inspections',findings),'查看改善與查核','inspections')+
+      metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
+      (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
+      '<div class="workbench-columns"><section class="saas-card workbench-card"><h3>開始作業</h3><div class="workbench-quick">'+
+      button(linked?'繼續今日危害告知':'＋ 開始今日作業',linked?'continue':'newDay',true,restricted)+
+      button('＋ 建立作業計畫書','plans',false,restricted)+button('作業許可','permits',false,restricted)+
+      button('施工日誌','dailylog',false,restricted)+button('工安缺失','inspections',false,restricted)+
+      button('查詢歷史紀錄','archive')+'</div>'+
+      '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依實際工項及業主要求，先確認是否要建立作業計畫、風險評估及許可，再完成危害告知與現場簽名，最後歸檔。非所有作業均須相同步驟；有法定列管工項時須另依規定完成通報。</p></details></section>'+
+      '<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
+      '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
+      '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
+      '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div></section></div>'+
+      '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
+  };
+
   function renderEnterpriseWorkspace() {
+    window.renderProfessionalWorkbench?.();
     window.renderYesterdayShortcut();
     const mount = byId('enterpriseProjectsMount');
     if (!mount) return;
