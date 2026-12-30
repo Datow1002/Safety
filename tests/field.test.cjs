@@ -186,7 +186,10 @@ test('draft, new meeting, custom details, audit checks and restoration', async (
 test('fullscreen, rotation, repeated signing, inline ink and locked content', async (t) => {
   const { host: p } = await fixture(t);
   await setup(p);
-  await p.tap('#hostMobileBottomNav [onclick="openSoloFullscreenSignature()"]');
+  assert.equal(await p.locator('#hostMobileBottomNav [onclick="openSoloFullscreenSignature()"]').count(),0);
+  assert.equal(await p.locator('#hostMobileTabGrid > button:visible').count(),4);
+  await p.tap('#mobNav-2');
+  await p.tap('#tabPanel-2 [onclick="openSoloFullscreenSignature()"]');
   await p.fill('#fsSignerName', '測試甲');
   await ink(p, 'fullscreenSigCanvas');
   await p.setViewportSize({ width: 844, height: 390 });
