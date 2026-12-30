@@ -1331,12 +1331,15 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         m.measures = [...preset.measures];
         m.ppe = [...preset.ppe];
         m.article213PresetId = preset.id;
+        m.article213PresetIds = preset.ids || [preset.id];
         m.article213Checks = [...preset.checks];
       } else if (src?.article213PresetId) {
         m.article213PresetId = src.article213PresetId;
+        if (src.article213PresetIds) m.article213PresetIds = [...src.article213PresetIds];
         m.article213Checks = [...(src.article213Checks || [])];
       }
-      if (m.article213PresetId) m.article213NoticeNo = normalizeArticle213NoticeNo(p.article213NoticeNo);
+      // A project reference must not be silently treated as the receipt for a new job.
+      if (m.article213PresetId) m.article213NoticeNo = '';
       m.inspectionIds = [];
       for (const item of openFindings(findings)) {
         const place = [item.location,item.contractor].filter(Boolean).join('／');
@@ -1394,19 +1397,21 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
   };
   let openingDay = false;
-  window.startWorkDay = async function (scope, presetId = '', permitIds = []) {
+  window.startWorkDay = async function (scope, presetId = '', permitIds = [], assessmentId = '') {
     if (openingDay) return;
     const linked = scope === 'project', p = linked ? getProj() : null;
     const uid = ent.user?.uid, today = getTodayLocalIso(), current = window.currentMeeting;
-    const preset = presetId && ENTERPRISE_PRESETS_21_3.find(item => item.id === presetId);
-    if (presetId && (!linked || !preset)) return;
+    const ids = Array.isArray(presetId) ? presetId : presetId ? [presetId] : [];
+    const preset = ids.length ? combineArticle213Presets(ids) : null;
+    if (ids.length && (!linked || !preset)) return;
+    if (assessmentId && (!linked || !preset || permitIds.length)) return;
     if (permitIds.length && (!linked || preset)) return;
     const id = preset || permitIds.length ? '' : (byId('daySource-' + scope)?.value || '');
     if (linked && (!p || !uid || !window.isEnterprisePlanActive() || isArchived(p))) return;
     openingDay = true;
     try {
       const permits = [];
-      let src, issues = [], liveProject = p;
+      let src, issues = [], liveProject = p, assessment = null;
       if (linked) {
         const ref = getDb().collection('projects').doc(p.id);
         const [project, open, record] = await Promise.all([
@@ -1418,6 +1423,14 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
           throw Error('專案狀態已變更，請重新整理');
         liveProject = { ...p, ...live, id: p.id };
         if (id) src = getEnterpriseMeetingData(record.data());
+        if (assessmentId) {
+          const doc = await ref.collection('plans').doc(assessmentId).get({source:'server'});
+          assessment = doc.data();
+          if (!doc.exists || assessment?.type!=='article213' || assessment.status!=='approved' ||
+              JSON.stringify(assessment.article213PresetIds)!==JSON.stringify(preset.ids) ||
+              !Array.isArray(assessment.risks) || !assessment.risks.length)
+            throw Error('關聯評估版本已變更，請重新整理');
+        }
         if (permitIds.length) {
           const docs = await Promise.all(permitIds.map(key => ref.collection('permits').doc(key).get({source:'server'})));
           for (const doc of docs) {
@@ -1437,6 +1450,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const critical = issues.filter(i=>i.severity==='critical').length;
       const prompt = [preset ? `${p.name} · ${preset.name}` : src ? dayLabel(src) : p.name, linked ? `同步待改善缺失 ${issues.length} 件，重大停工 ${critical} 件。` : '本機延續，不含雲端稽查。',
         permits.map(row=>row.task+' · '+row.start+'–'+row.end).join('\n'),
+        assessment ? '關聯核備風險評估：'+assessmentId+'。請核對實際作業條件及措施執行情形；核備不是作業許可。' : '',
         critical?'相關作業須維持停工，待複查合格。':'',
         (preset || (linked && src?.article213PresetId)) ? ARTICLE_21_3_REMINDER : '',
         '原單保留。請重新確認作業、天氣、現場防護、勤前檢點並重新簽名。確定開新單？'].filter(Boolean).join('\n');
@@ -1455,7 +1469,29 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         });
         if (!same()) return;
       }
+      if (assessment) {
+        const ref = getDb().collection('projects').doc(p.id);
+        await withProject(getDb(),p,async tx=>{
+          const fresh=(await tx.get(ref.collection('plans').doc(assessmentId))).data();
+          if (!fresh || fresh.status!=='approved' || fresh.type!=='article213' ||
+              fresh.updatedAt!==assessment.updatedAt) throw Error('關聯風險評估已變更');
+        });
+        if (!same()) return;
+      }
       const meeting = newWorkDay(src, liveProject, issues, preset);
+      if (assessment) {
+        meeting.article213AssessmentRef=assessmentId;
+        const pending = assessment.risks.filter((row,i)=>row[4]==='高'||assessment.riskChecks?.[i]!=='已查核').length;
+        meeting.article213AssessmentWarning=pending ? '評估有 '+pending+' 項高殘餘風險或措施未查核通過；開工前須改善、複核並完成必要通報。' : '仍須於開工前確認現場條件、防護與必要通報。';
+        meeting.location=assessment.location;
+        meeting.contractor=assessment.contractor;
+        meeting.workSummary=assessment.task;
+        // Use approved project-specific pairs, not only generic examples; retain tracked findings.
+        const tracked=meeting.hazards.map((h,i)=>[h,meeting.measures[i]]).filter(([h])=>h.startsWith('【稽查追蹤】'));
+        const risks=assessment.risks.map(row=>[row[1],row[3]]);
+        meeting.hazards=[...risks,...tracked].map(pair=>pair[0]);
+        meeting.measures=[...risks,...tracked].map(pair=>pair[1]);
+      }
       if (permits.length) applyMeetingPermits(meeting, permits);
       window.currentMeeting = meeting;
       syncFormFromCurrentMeeting();
@@ -1614,16 +1650,28 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (partial) return '<button type="button" class="text-xs font-bold text-teal-800 underline" onclick="loadAllProjectDetails()">載入完整紀錄以延續昨日作業與查看待改缺失</button>';
     return dailyStartPanel(p,ent.records.map(getEnterpriseMeetingData),ent.inspections);
   }
+  window.startSelectedArticle213 = function () {
+    const ids = [...document.querySelectorAll('input[name="article213Choice"]:checked')].map(el=>el.value);
+    if (!ids.length) return showToast('請先勾選適用工項','info');
+    return window.startWorkDay('project',ids);
+  };
   function article213ProjectPanel(p) {
     if (isArchived(p)) return '';
     const noticeNo = normalizeArticle213NoticeNo(p.article213NoticeNo);
     return `<section class="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
-      <h3 class="text-sm font-extrabold text-slate-900">第 21-3 條高風險作業範本</h3>
+      <h3 class="text-sm font-extrabold text-slate-900">第 21-3 條法定危險作業題庫</h3>
       <p class="text-xs text-slate-700">${ARTICLE_21_3_REMINDER}</p>
-      ${noticeNo ? `<p class="text-xs text-slate-700">專案預設通報編號：${escapeHtml(noticeNo)}</p>` : ''}
-      <div class="flex flex-wrap gap-2">${ENTERPRISE_PRESETS_21_3.map(preset =>
-        `<button type="button" onclick="startWorkDay('project', '${preset.id}')" class="px-3 py-2 rounded-lg text-xs font-bold bg-white border border-amber-300 text-slate-900 hover:bg-amber-100">${escapeHtml(preset.name)}・開新單</button>`
-      ).join('')}</div>
+      <button type="button" onclick="setEnterpriseSubTab('plans')" class="px-3 py-2 rounded-lg text-xs font-bold bg-teal-700 text-white">先做自主風險評估</button>
+      ${noticeNo ? `<p class="text-xs text-slate-700">專案通報參考編號（不自動沿用）：${escapeHtml(noticeNo)}</p>` : ''}
+      ${Object.entries(ARTICLE_21_3_GROUPS).map(([group,label])=>`<details ${group==='fall'?'open':''} class="rounded-lg bg-white border border-amber-200 p-2">
+         <summary class="cursor-pointer text-xs font-bold">${escapeHtml(label)}</summary>
+         ${ENTERPRISE_PRESETS_21_3.filter(preset=>preset.group===group).map(preset=>
+           `<div class="border-b border-amber-100 py-2"><label class="block text-xs font-bold"><input type="checkbox" name="article213Choice" value="${preset.id}"> ${escapeHtml(preset.name)}</label>
+            <p class="text-xs text-slate-600 mt-1">${escapeHtml(preset.scope)}</p>
+            <button type="button" onclick="startWorkDay('project', '${preset.id}')" class="mt-1 px-3 py-2 rounded-lg text-xs font-bold bg-white border border-amber-300 text-slate-900 hover:bg-amber-100">${escapeHtml(preset.name)}・開新單</button></div>`
+         ).join('')}</details>`).join('')}
+      <button type="button" onclick="startSelectedArticle213()" class="px-3 py-2 rounded-lg text-xs font-bold bg-amber-800 text-white">合併已勾選工項・開 TBM 新單</button>
+      <p class="text-xs">其他中央主管機關新增指定作業：請先查明現行公告，再依實際條件自訂評估，勿自行認定。</p>
     </section>`;
   }
   function renderEnterpriseWorkspace() {
@@ -1803,7 +1851,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     } else {
       const contractorsStr = (p.contractors || []).join('、');
       const editCard = isPm
-        ? `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-pen-to-square text-teal-600"></i><span>編輯專案基本資料</span></div><div class="space-y-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">工程專案名稱</label><input id="entEditProjName" value="${escapeHtml(p.name || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">專案代碼</label><input id="entEditProjCode" value="${escapeHtml(p.code || '')}" class="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">業主單位</label><input id="entEditProjClient" value="${escapeHtml(p.client || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">主要承攬商（多筆請以頓號或逗號分隔）</label><input id="entEditProjContractors" value="${escapeHtml(contractorsStr)}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div><label for="entEditArticle213NoticeNo" class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">第 21-3 條通報編號（選填）</label><input id="entEditArticle213NoticeNo" maxlength="100" value="${escapeHtml(normalizeArticle213NoticeNo(p.article213NoticeNo))}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><p class="mt-1 text-xs text-slate-600">作為第 21-3 條新單的預設值，可在會議內調整。</p></div><button type="button" onclick="saveEnterpriseProjectSettings()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-lg text-xs">儲存專案資料</button></div></div>`
+        ? `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-pen-to-square text-teal-600"></i><span>編輯專案基本資料</span></div><div class="space-y-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">工程專案名稱</label><input id="entEditProjName" value="${escapeHtml(p.name || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">專案代碼</label><input id="entEditProjCode" value="${escapeHtml(p.code || '')}" class="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">業主單位</label><input id="entEditProjClient" value="${escapeHtml(p.client || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">主要承攬商（多筆請以頓號或逗號分隔）</label><input id="entEditProjContractors" value="${escapeHtml(contractorsStr)}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div><label for="entEditArticle213NoticeNo" class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">第 21-3 條通報編號（選填）</label><input id="entEditArticle213NoticeNo" maxlength="100" value="${escapeHtml(normalizeArticle213NoticeNo(p.article213NoticeNo))}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><p class="mt-1 text-xs text-slate-600">僅供專案參考，不直接沿用至新單。開工前請核對本次作業之實際通報紀錄。</p></div><button type="button" onclick="saveEnterpriseProjectSettings()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-lg text-xs">儲存專案資料</button></div></div>`
         : `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs text-slate-600"><div class="font-extrabold text-slate-900">專案基本資料（唯讀）</div><div>名稱：${escapeHtml(p.name || '-')}</div><div>代碼：${escapeHtml(p.code || '-')}</div><div>業主：${escapeHtml(p.client || '-')}</div><div>承攬商：${escapeHtml(contractorsStr || '-')}</div><div class="text-[0.72rem] text-slate-400 pt-1">僅現任專案負責人或管理員可修改專案設定。</div></div>`;
       const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">匯出完整備份</button></div></div>`;
       const deleteCard = isAdm && !arch ? `<p class="text-xs text-slate-600">永久刪除前請先結案封存，並另存所需文件。</p>` : isAdm

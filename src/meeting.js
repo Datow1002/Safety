@@ -60,11 +60,13 @@ function validMeeting(m) {
     'notes',
     'workSummary',
     'article213PresetId',
+    'article213AssessmentRef',
+    'article213AssessmentWarning',
     'article213NoticeNo',
   ]) {
     if (m[key] != null && typeof m[key] !== 'string') return false;
   }
-  for (const field of ['permitRefs','permitChecks']) {
+  for (const field of ['permitRefs','permitChecks','article213PresetIds']) {
     if (m[field] != null && (!Array.isArray(m[field]) || !m[field].every(value=>typeof value==='string'))) return false;
   }
   if (m.article213Checks != null &&
@@ -270,6 +272,8 @@ function computePdfArchiveRevision(m) {
     ...(m.article213PresetId ? {
       article213Checks: m.article213Checks || [],
       article213NoticeNo: m.article213NoticeNo || '',
+      ...(m.article213PresetIds ? {article213PresetIds:m.article213PresetIds} : {}),
+      ...(m.article213AssessmentRef ? {article213AssessmentRef:m.article213AssessmentRef,article213AssessmentWarning:m.article213AssessmentWarning || ''} : {}),
     } : {}),
     notApplicable: m.notApplicable || [],
     naChecks: m.naChecks || [],

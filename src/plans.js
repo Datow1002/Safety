@@ -6,6 +6,7 @@ const WORK_PLANS = {
   hotwork: ['動火作業防火計畫書', '火源及可燃物分布', '火花飛散範圍及防火隔離', '監火分工與復查時程'],
   'panel-loto': ['停送電及能源隔離計畫書', '能源清冊及隔離順序', '驗證方式與交接程序', '解除管制、復電及通知'],
   excavation: ['開挖作業計畫書', '地質、地下水及鄰近設施', '分段開挖與支撐順序', '監測、異常及撤離條件'],
+  article213: ['第 21-3 條自主風險評估紀錄'],
   moving: ['大型設備搬運及定位計畫書', '搬運路線、淨空及樓板承載依據', '頂升、移運與防傾倒措施', '定位、固定及驗收程序'],
 };
 
@@ -25,7 +26,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
 
   function panel(project) {
     const canEdit = writable(project);
-    const cards = Object.entries(WORK_PLANS).map(([type,[title]]) =>
+    const cards = Object.entries(WORK_PLANS).filter(([type])=>type!=='article213').map(([type,[title]]) =>
       `<button type="button" onclick="workPermits.plans.edit('${type}')"><i class="fa-solid ${PERMIT_TYPES[type].icon}"></i>${title}<span>＋</span></button>`).join('');
     const records = ent.plans.filter(row=>Object.hasOwn(WORK_PLANS,row.type)).map(row=>{
       const id = eventArg(row.id);
@@ -37,10 +38,10 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         ${action('A4 PDF',`workPermits.plans.pdf('${id}')`)}
         ${canEdit && !row.successor && ['approved','rejected'].includes(row.status) ?
           action('建立新版',`workPermits.plans.edit('${row.type}','${id}')`) : ''}
-        ${canEdit && row.status==='approved' ? action('產生作業許可',`workPermits.plans.issue('${id}')`,true):''}</div>`;
+        ${canEdit && row.status==='approved' ? (row.type==='article213' ? action('帶入 TBM',`workPermits.plans.issue('${id}')`,true) : action('產生作業許可',`workPermits.plans.issue('${id}')`,true)):''}</div>`;
     });
     return `<div class="permit-panel">
-      ${canEdit ? `<h3>新增作業計畫書</h3><div class="permit-types plan-types">${cards}</div>` : ''}
+      ${canEdit ? `<h3>新增作業計畫書</h3><div class="permit-types plan-types">${cards}</div>${article213Picker()}` : ''}
       <h3>計畫書與歷次版本</h3>
       ${ent.detailErrors?.includes('plans') ? '<p role="alert">無法讀取計畫書，請確認專案權限。</p>' :
         records.join('') || '<p>核准後可從計畫書產生每日作業許可，再帶入工具箱會議。</p>'}
@@ -97,6 +98,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const project = getProj(), user = ent.user;
     const previous = previousId && find(previousId);
     if (!writable(project) || !Object.hasOwn(WORK_PLANS,type) || (previousId && !previous)) return;
+    if (type==='article213') return previous ? editArticle213(previous.article213PresetIds,previous) : undefined;
     const [title,...specific] = WORK_PLANS[type];
     const root = previous?.root || 'PL-'+generateMeetingKey();
     const revision = (previous?.revision || 0)+1;
@@ -152,6 +154,85 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     form.querySelector('.add-risk').onclick = ()=>form.querySelector('.risk-lines').insertAdjacentHTML('beforeend',riskLine());
   }
 
+  function article213Picker() {
+    return `<details class="plan-risk"><summary class="cursor-pointer font-bold">第 21-3 條｜自主風險評估快填</summary>
+      <p class="text-xs">僅選實際符合法定範圍的作業，可複選。題庫為評估起點，非自動認定或開工許可。</p>
+      ${Object.entries(ARTICLE_21_3_GROUPS).map(([group,label])=>`<details class="mt-2"><summary class="cursor-pointer font-bold">${esc(label)}</summary>
+        ${ENTERPRISE_PRESETS_21_3.filter(p=>p.group===group).map(p=>`<label class="block p-2"><input type="checkbox" name="quickRiskPreset" value="${p.id}"> ${esc(p.name)}<small class="block text-slate-600">${esc(p.scope)}</small></label>`).join('')}</details>`).join('')}
+      ${action('開始自主風險評估','workPermits.plans.quickSelected()',true)}</details>`;
+  }
+  function quickSelected() {
+    const ids = [...document.querySelectorAll('input[name="quickRiskPreset"]:checked')].map(el=>el.value);
+    if (!ids.length) return showToast('請先選取符合實際法定範圍的工項','info');
+    editArticle213(ids);
+  }
+  const quickLevels = ['低','中','高'];
+  function quickRiskLine(values = [], status = '') {
+    const select = (name,label,options,current) => `<label>${label}<select required name="${name}"><option value="">請選擇</option>${options.map(v=>`<option ${current===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
+    return `<fieldset class="plan-risk"><div class="permit-grid">
+      ${field('risk0','作業步驟／工項',values[0])}
+      ${field('risk1','危害因素',values[1])}
+      ${select('risk2','原始風險',quickLevels,values[2])}
+      ${field('risk3','防護措施（可修改）',values[3])}
+      ${select('risk4','預估殘餘風險',quickLevels,values[4])}
+      ${field('risk5','防護責任人',values[5])}
+      ${select('riskStatus','措施執行查核', ['尚未確認','已查核','未通過、待改善'],status)}
+      </div>${action('移除此步驟',"this.closest('fieldset').remove()")}</fieldset>`;
+  }
+  function editArticle213(ids, previous) {
+    const project = getProj(), user = ent.user;
+    if (!writable(project) || !Array.isArray(ids) || !ids.length) return;
+    const presets = [...new Set(ids)].map(article213Preset);
+    if (presets.some(p=>!p || !p.clause)) return showToast('請重新選擇列管工項','warning');
+    const root = previous?.root || 'PL-'+generateMeetingKey();
+    const revision = (previous?.revision || 0)+1;
+    const id = root+'-R'+String(revision).padStart(2,'0');
+    const title = WORK_PLANS.article213[0];
+    // Retain text when revising, but require a fresh rating and control check.
+    const risks = previous ? previous.risks.map(r=>[r[0],r[1],'',r[3],'',r[5]]) :
+      presets.flatMap(p=>p.hazards.map((hazard,i)=>[p.name,hazard,'',p.measures[i],'',user.name]));
+    const area = (key,label,value='')=>`<label>${label}<textarea required name="${key}" rows="2" maxlength="650">${esc(value)}</textarea></label>`;
+    const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
+      <p>評估人須依公司或現場適用的分級準則，綜合可能性與嚴重度選低／中／高；不是法定固定矩陣，選低不代表允許開工。</p>
+      <div class="permit-grid">${field('task','作業名稱',previous?.task || presets.map(p=>p.name).join('、'))}
+      ${field('location','作業地點',previous?.location)}
+      ${field('contractor','承攬／執行單位',previous?.contractor || project.contractors?.[0])}
+      ${field('period','預定施工期間',previous?.period)}
+      ${field('manager','現場負責人',previous?.manager || user.name)}</div>
+      ${previous ? field('reason','改版原因及變更範圍') : ''}
+      <h3>適用範圍（請核對現場實況）</h3>
+      ${presets.map(p=>`<p><b>${esc(p.name)}</b>：${esc(p.scope)}</p>`).join('')}
+      ${area('procedure','實際作業條件、範圍及共同作業分工',previous?.procedure)}
+      ${field('criteria','風險分級依據／可接受標準（公司準則或評估指引）',previous?.criteria)}
+      <h3>逐項快評</h3>
+      <p>範例非完整清單，請增刪、修改並查核實際控制；未確認或未通過須在開工前完成改善，不能以本紀錄代替現場查驗。</p>
+      <div class="risk-lines">${risks.map(r=>quickRiskLine(r)).join('')}</div>
+      <button type="button" class="permit-action add-risk">＋ 新增危害</button>
+      ${area('controls','停工條件、改善／複核及執行佐證說明',previous?.controls)}
+      ${area('emergency','緊急應變與救援安排',previous?.emergency)}
+      <label>現場照片或配置圖（選填）<input type="file" accept="image/*" name="diagram"></label>
+      <label>佐證附件（選填，最多兩張圖片）<input type="file" accept="image/*" name="attachments" multiple></label>
+      <p>本紀錄需保存至少三年，通報須另外於官方指定平台完成；核備不是政府核准或作業許可。</p>
+      ${signature('planner','評估人簽名')}`,'送交主管核備',async (data,ink)=>{
+        const value=key=>String(data.get(key)||'').trim();
+        const entries=data.getAll('risk0').map((_,i)=>riskLabels.map((label,j)=>String(data.getAll('risk'+j)[i]||'').trim()));
+        const riskChecks=data.getAll('riskStatus');
+        if (!entries.length || entries.some(r=>r.some(v=>!v)||!quickLevels.includes(r[2])||!quickLevels.includes(r[4])) ||
+            entries.length!==riskChecks.length || riskChecks.some(v=>!['尚未確認','已查核','未通過、待改善'].includes(v))) throw Error('請完整填寫逐項評估');
+        const files=data.getAll('attachments').filter(file=>file.size);
+        if (files.length>2) throw Error('最多上傳兩張佐證附件');
+        const row={...Object.fromEntries(['task','location','contractor','period','manager','criteria','procedure','controls','emergency'].map(k=>[k,value(k)])),
+          type:'article213',title,root,revision,project:project.name,client:project.client||'',recipient:'企業內部核備',
+          status:'pending',details:presets.map(p=>({label:p.name,value:p.scope})),risks:entries,riskChecks,
+          article213PresetIds:presets.map(p=>p.id),reason:previous?value('reason'):'初版',
+          replaces:previous?.status==='approved'?previous.id:previous?.replaces||'',
+          planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:ink('planner'),
+          diagram:data.get('diagram')?.size?await compressInspectionPhoto(data.get('diagram')):'',
+          attachments:await Promise.all(files.map(compressInspectionPhoto))};
+        await save(project,user,id,row,previous);
+      });
+    form.querySelector('.add-risk').onclick=()=>form.querySelector('.risk-lines').insertAdjacentHTML('beforeend',quickRiskLine());
+  }
   function sections(row) {
     const line = (key,value) => `<div><strong>${esc(key)}</strong><span>${esc(value)}</span></div>`;
     const image = (label,url) => imageSource(url) ?
@@ -165,7 +246,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ['施工流程與配置', [...row.details.map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
       ['風險評估表', [line('評估依據',row.criteria),...row.risks.map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
-          `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>')}</span></div>`)]],
+          `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
       ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
       ['附件',row.attachments.length ? row.attachments.map((file,i)=>image('附件 '+(i+1),file)) : [line('附件','無補充附件')]],
       ['簽核紀錄',[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt),signatureLine('編製人簽名',row.plannerInk),
@@ -179,7 +260,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const sheet = `<p>${esc(id)} · ${esc(statuses[row.status])}</p>`+sections(row).map(([title,lines])=>
       `<h3>${title}</h3><article class="permit-sheet">${lines.join('')}</article>`).join('');
     if (!writable(project) || !isPmOrAdmin(project) || row.status!=='pending') return dialog(name(row),sheet);
-    dialog(name(row),sheet+`<label>主管審核<select name="decision" required><option value="">請選擇</option>
+    dialog(name(row),sheet+`${row.type==='article213'?'<p>主管核備僅確認評估紀錄，不表示現場查驗通過或准予開工。</p>':''}<label>主管審核<select name="decision" required><option value="">請選擇</option>
       <option value="approved">核准</option><option value="rejected">退回修訂</option></select></label>
       ${field('comment','審核意見')}${signature('review','審核人簽名')}`, '確認簽核', async (data,ink)=>{
         await save(project,user,id,{status:data.get('decision'),reviewInk:ink('review'),
@@ -204,6 +285,28 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         pages.push(page);
         return page.querySelector('article');
       };
+      if (row.type==='article213') {
+        // Compact independent assessment PDF, no redundant plan cover or index.
+        let sheet=addPage('自主風險評估紀錄');
+        await document.fonts.ready;
+        for (const [heading,lines] of sections(row)) {
+          if (heading==='附件' && !row.attachments.length) continue;
+          for (const [i,html] of lines.entries()) {
+            if (!html) continue;
+            const markup=(i===0 ? '<div><strong>區段</strong><span>'+esc(heading)+'</span></div>' : '')+html;
+            const oldCount=sheet.childElementCount;
+            sheet.insertAdjacentHTML('beforeend',markup);
+            const blocks=[...sheet.children].slice(oldCount);
+            await Promise.all(blocks.flatMap(block=>[...block.querySelectorAll('img')].map(img=>img.decode())));
+            if (sheet.offsetHeight>904) {
+              blocks.forEach(block=>block.remove());
+              sheet=addPage(heading+'（續）');
+              sheet.append(...blocks);
+              if (sheet.offsetHeight>904) throw Error('單項內容過長，請分段填寫');
+            }
+          }
+        }
+      } else {
       const cover = addPage(name(row));
       cover.parentElement.classList.add('plan-cover');
       cover.innerHTML = [row.project,row.task,row.contractor,row.period,'送審單位　'+row.recipient].map(text=>`<p>${esc(text)}</p>`).join('');
@@ -224,6 +327,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         }
       }
       index.innerHTML = toc.map(([heading,page])=>`<div><strong>${heading}</strong><span>第 ${page} 頁</span></div>`).join('');
+      }
       const doc = new window.jspdf.jsPDF({unit:'mm',format:'a4'});
       for (const [i,page] of pages.entries()) {
         page.querySelector('footer').textContent = row.id+'　｜　'+(i+1)+' / '+pages.length;
@@ -239,7 +343,10 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
 
   function issue(id) {
     const row = find(id);
-    if (row?.status==='approved') openPermit(row.type,row);
+    if (row?.status==='approved') {
+      if (row.type==='article213') return window.startWorkDay('project',row.article213PresetIds,[],row.id);
+      openPermit(row.type,row);
+    }
   }
-  return {panel,edit,view,pdf,issue};
+  return {panel,edit,view,pdf,issue,quickSelected};
 }
