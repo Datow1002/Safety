@@ -248,7 +248,7 @@
             if (ent.user?.uid !== uid) return;
             // Default to the additive workspace on the first enterprise entry,
             // but never interrupt an active draft, a guest or an invitation flow.
-            if(window.isEnterprisePlanActive()&&!ent.pendingJoinCode&&window.activeTab===1){
+            if(window.isEnterprisePlanActive()&&!ent.pendingJoinCode&&[1,4].includes(window.activeTab)){
               const key='tbm_workbench_seen_'+uid;
               let seen=false;try{seen=!!sessionStorage.getItem(key);}catch{}
               if(window.restoreProfessionalWorkbench||(!hadUser&&!seen&&window.currentMeeting?.isDefaultUnmodified)){
@@ -821,7 +821,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       return;
     }
     const db = getDb(), p = getProj(), m = window.currentMeeting;
-    if (!ent.user || !p) { showToast('請先至「專案紀錄」登入並選擇專案', 'info'); if (typeof switchTab === 'function') switchTab(4); return; }
+    if (!ent.user || !p) { showToast('請先登入企業帳號並選擇專案', 'info'); if (typeof switchTab === 'function') switchTab(ent.user&&window.isEnterprisePlanActive()?5:4); return; }
     if (isArchived(p)) return showToast('此專案已結案封存，無法送交新紀錄；如需補件請由負責人重新啟用專案。', 'error');
     if (!m?.docNo) return showToast('目前沒有可送交的會議紀錄', 'error');
     if (m.enterpriseProjectId && m.enterpriseProjectId !== p.id) return showToast('會議來自其他專案，請先切回原專案。','warning');
@@ -1424,7 +1424,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         ${issues.map(i=>`<p class="mt-1 break-words">${i.severity==='critical'?'【重大】':''}${escapeHtml([i.location,i.contractor,i.description,i.dueDate].filter(Boolean).join(' · '))}</p>`).join('')}
         <button type="button" class="underline py-2" onclick="setEnterpriseSubTab('inspections')">查看稽查與改善照片</button></details>` : ''}
       <button type="button" class="rounded-lg bg-teal-700 text-white px-3 py-2 font-bold" onclick="startWorkDay('${scope}')">${items.length?'延續昨日作業':'帶入待改善缺失'}，開今日新單</button>
-      ${!p && ent.user && window.isEnterprisePlanActive() ? '<p>本機單不含雲端稽查。請至專案紀錄的檔案室連動缺失。</p>':''}
+      ${!p && ent.user && window.isEnterprisePlanActive() ? '<p>本機單不含雲端稽查。請至專業工作台的檔案室連動缺失。</p>':''}
     </div>`;
   }
   window.renderYesterdayShortcut = function () {
@@ -1445,7 +1445,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
   window.openProjectWorkDay = function () {
     window.setEnterpriseSubTab('archive');
-    switchTab(4);
+    switchTab(ent.user&&window.isEnterprisePlanActive()?5:4);
     byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
   };
   let openingDay = false;
@@ -1743,7 +1743,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }
     if(!['archive','plans','permits','inspections','dailylog','team','settings','create','join'].includes(target))return;
     window.setEnterpriseSubTab(['create','join'].includes(target)?'archive':target);
-    switchTab(4);
+    switchTab(5);
     requestAnimationFrame(()=>{
       byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
       if(target==='create')byId('entNewProjName')?.focus({preventScroll:true});
@@ -1752,6 +1752,13 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
   window.renderProfessionalWorkbench = function () {
     const allowed=!!ent.user&&window.isEnterprisePlanActive();
+    // Move the original, single enterprise editor into the first tab on login.
+    // Unauthenticated or non-enterprise users keep their existing login route.
+    const workspace=byId('enterpriseProjectsMount');
+    const slot=byId(allowed?'enterpriseWorkbenchSlot':'enterpriseArchiveSlot');
+    if(workspace&&slot&&workspace.parentElement!==slot)slot.appendChild(workspace);
+    const archiveSlot=byId('enterpriseArchiveSlot');
+    if(archiveSlot)archiveSlot.hidden=allowed;
     for(const id of ['tabBtn-5','mobNav-5']){const el=byId(id);if(el)el.hidden=!allowed;}
     for(const id of ['hostDesktopTabGrid','hostMobileTabGrid'])byId(id)?.classList.toggle('has-professional-workbench',allowed);
     const mount=byId('professionalWorkbenchMount');
@@ -1793,8 +1800,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
       '<div class="workbench-columns"><section class="saas-card workbench-card"><h3>開始作業</h3><div class="workbench-quick">'+
       button(linked?'繼續今日危害告知':'＋ 開始今日作業',linked?'continue':'newDay',true,restricted)+
-      button('＋ 建立作業計畫書','plans',false,restricted)+button('作業許可','permits',false,restricted)+
-      button('施工日誌','dailylog',false,restricted)+button('工安缺失','inspections',false,restricted)+
+      button('＋ 建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
+      button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
       button('查詢歷史紀錄','archive')+'</div>'+
       '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依實際工項及業主要求，先確認是否要建立作業計畫、風險評估及許可，再完成危害告知與現場簽名，最後歸檔。非所有作業均須相同步驟；有法定列管工項時須另依規定完成通報。</p></details></section>'+
       '<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+

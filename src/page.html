@@ -180,6 +180,7 @@
                 <!-- Additive enterprise-only workspace; the four existing panels and IDs remain intact. -->
                 <section id="tabPanel-5" class="hidden space-y-5 animate-fadeIn">
                     <div id="professionalWorkbenchMount"></div>
+                    <div id="enterpriseWorkbenchSlot"></div>
                 </section>
 
                 <!-- ======================== TAB 1: 危害告知 ======================== -->
@@ -711,7 +712,7 @@
                     </div>
 
                     <!-- Enterprise Project Team & Archive Room -->
-                    <div id="enterpriseProjectsMount"></div>
+                    <div id="enterpriseArchiveSlot"><div id="enterpriseProjectsMount"></div></div>
 
                     <!-- Google Drive Cabinet -->
                     <div class="saas-card overflow-hidden">
@@ -789,7 +790,7 @@
 
     <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
     <nav id="hostMobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]" style="padding-bottom: var(--safe-bottom);">
-        <div id="hostMobileTabGrid" class="grid grid-cols-5 items-center min-h-[4rem] py-1 px-1">
+        <div id="hostMobileTabGrid" class="grid grid-cols-4 items-center min-h-[4rem] py-1 px-1">
             <button hidden type="button" onclick="switchTab(5)" id="mobNav-5" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium"><i class="fa-solid fa-briefcase text-base" aria-hidden="true"></i><span class="text-[0.72rem]">專業工作台</span></button>
             <button type="button" onclick="switchTab(1)" id="mobNav-1" class="flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold">
                 <i class="fa-solid fa-clipboard-list text-base"></i>
@@ -802,12 +803,6 @@
                 </span>
                 <span class="text-[0.72rem]">現場簽名</span>
             </button>
-            <div class="flex justify-center -mt-5">
-                <button type="button" onclick="openSoloFullscreenSignature()" class="w-14 h-14 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-lg border-4 border-white flex flex-col items-center justify-center transition active:scale-95">
-                    <i class="fa-solid fa-signature text-lg"></i>
-                    <span class="text-[0.65rem] font-black leading-none mt-0.5">全螢幕簽</span>
-                </button>
-            </div>
             <button type="button" onclick="switchTab(3)" id="mobNav-3" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium">
                 <i class="fa-solid fa-file-pdf text-base"></i>
                 <span class="text-[0.72rem]">報表歸檔</span>
