@@ -35,9 +35,10 @@ async function deleteGuestSigFromRemote(docNo, sigId) {
   const url = getConfiguredRemoteRelayUrl();
   if (!docNo || !sigId || detectRemoteRelayType(url) !== 'firebase') return false;
   try {
-    const res = await fetch(
-      `${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}/${encodeURIComponent(sanitizeRemoteDocKey(sigId))}.json`,
-      { method: 'DELETE' }
+    const session=window.currentMeeting?.docNo===docNo?window.currentMeeting:{docNo};
+    const res = await relayAuthFetch(
+      `${url}/tbm_sigs/${encodeURIComponent(relayDocKey(session))}/${encodeURIComponent(sanitizeRemoteDocKey(sigId))}.json`,
+      { method: 'DELETE' },session,true
     );
     return res.ok;
   } catch (e) {

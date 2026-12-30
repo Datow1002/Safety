@@ -1,0 +1,124 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed() { return request.auth != null; }
+  function verified() { return signed() && request.auth.token.get('email_verified', false) == true && request.auth.token.get('email','') is string && request.auth.token.email != ''; }
+  function email() { return request.auth.token.email.lower(); }
+  function entitled(d) {
+    let exp = d.get('expiresAt', null);
+    return d.plan == 'enterprise' && (exp == null || exp == 0 || (exp is timestamp && exp > request.time) || (exp is number && exp > request.time.toMillis()));
+  }
+  function enterprise() { return verified() && entitled(get(/databases/$(database)/documents/entitlements/$(request.auth.uid)).data); }
+  function admin(p) { return verified() && email() in p.adminEmails; }
+  function manage(p) { return verified() && (p.pmEmail == email() || email() in p.adminEmails); }
+  function member(p) { return verified() && (p.pmEmail == email() || email() in p.adminEmails || email() in p.memberEmails); }
+  function unlocked(p) { return p.get('deleting','') in ['',false,null]; }
+  function active(p) { return unlocked(p) && p.get('status','active') == 'active' && !p.get('restoreInProgress',false); }
+  function restoring(p) { return unlocked(p) && p.get('restoreInProgress',false) == true && p.adminEmails == [email()] && p.memberEmails == [email()] && p.pmEmail == email(); }
+  function changedOnly(fields) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields); }
+  function validRoles(p) { return p.adminEmails is list && p.memberEmails is list && p.members is list && p.pmEmail is string && p.pmEmail in p.memberEmails && p.adminEmails.size() > 0 && p.memberEmails.hasAll(p.adminEmails); }
+  function codeShape(code) { return code is string && code.matches('TBM-([A-F0-9]{12}|[A-F0-9]{32})'); }
+  function invitePath(code) { return /databases/$(database)/documents/inviteCodes/$(code); }
+  function projectPath(id) { return /databases/$(database)/documents/projects/$(id); }
+  function validInvite(code,id) { return codeShape(code) && get(invitePath(code)).data.projectId == id; }
+  function joined(p,n,id) {
+    let row = n.members[n.members.size()-1];
+    return enterprise() && active(p) && !member(p)
+      && changedOnly(['memberEmails','members','joinProof'])
+      && n.joinProof == p.inviteCode && validInvite(n.joinProof,id)
+      && n.memberEmails == p.memberEmails.concat([email()])
+      && n.members == p.members.concat([row])
+      && row is map && row.keys().hasOnly(['email','name','title','role','joinedAt'])
+      && row.email == email() && row.role == 'member' && row.title == '現場工程師'
+      && row.name is string && row.name.size() <= 200 && row.joinedAt is string;
+  }
+  function newProject(p) {
+    return enterprise() && p.status == 'active' && unlocked(p) && validRoles(p)
+      && p.pmEmail == email() && p.adminEmails == [email()] && p.memberEmails == [email()]
+      && p.members.size() == 1 && p.members[0].email == email() && p.members[0].role == 'pm'
+      && codeShape(p.inviteCode) && p.name is string && p.name.size() > 0
+      && p.get('restoreInProgress',false) is bool;
+  }
+  function projectEdit(p,n) {
+    return enterprise() && manage(p) && unlocked(p) && validRoles(n)
+      && ((changedOnly(['name','code','client','contractors','article213NoticeNo','updatedAt']) && !p.get('restoreInProgress',false))
+      || (changedOnly(['status','archivedAt','archivedBy','updatedAt']) && (n.status == 'archived' || (!p.get('restoreInProgress',false) && n.status == 'active')))
+      || (changedOnly(['pmEmail','pmName','adminEmails','memberEmails','members','updatedAt']) && !p.get('restoreInProgress',false)
+        && (admin(p) || n.adminEmails == p.adminEmails) && n.memberEmails.toSet().hasOnly(p.memberEmails.toSet()))
+      || (restoring(p) && p.status == 'active' && changedOnly(['name','restoreInProgress','updatedAt']) && n.restoreInProgress == false)
+      || (admin(p) && p.status == 'archived' && changedOnly(['deleting']) && n.deleting is string && n.deleting.matches('[a-f0-9]{64}')));
+  }
+  match /entitlements/{uid} { allow get: if signed() && request.auth.uid == uid; allow list, write: if false; }
+  match /inviteCodes/{code} {
+    allow get: if enterprise(); allow list: if false;
+    allow create: if enterprise() && codeShape(code) && request.resource.data.keys().hasOnly(['projectId','projectName','createdAt'])
+      && request.resource.data.projectId is string && manage(getAfter(projectPath(request.resource.data.projectId)).data)
+      && getAfter(projectPath(request.resource.data.projectId)).data.inviteCode == code && active(getAfter(projectPath(request.resource.data.projectId)).data);
+    allow update: if enterprise() && manage(get(projectPath(resource.data.projectId)).data) && unlocked(get(projectPath(resource.data.projectId)).data)
+      && changedOnly(['projectName']) && request.resource.data.projectName is string;
+    allow delete: if enterprise() && admin(get(projectPath(resource.data.projectId)).data) && get(projectPath(resource.data.projectId)).data.status == 'archived';
+  }
+  match /projects/{projectId} {
+    allow read: if member(resource.data);
+    allow create: if newProject(request.resource.data);
+    allow update: if projectEdit(resource.data,request.resource.data) || joined(resource.data,request.resource.data,projectId);
+    allow delete: if false;
+    allow update: if enterprise() && admin(resource.data) && resource.data.status == 'archived'
+      && request.resource.data.keys().hasOnly(['status','purgedAt','pmEmail','adminEmails','memberEmails'])
+      && request.resource.data.status == 'purged' && request.resource.data.pmEmail == email()
+      && request.resource.data.adminEmails == [email()] && request.resource.data.memberEmails == [email()] && request.resource.data.purgedAt is string;
+    function p() { return get(projectPath(projectId)).data; }
+    function readProject() { return member(p()) && p().status != 'purged'; }
+    function writeProject() { return enterprise() && member(p()) && active(p()); }
+    function importCopy() { return enterprise() && restoring(p()); }
+    function removeArchived() { return enterprise() && admin(p()) && p().status == 'archived'; }
+    match /records/{recordId} {
+      allow read: if readProject();
+      allow create: if importCopy() || (writeProject() && request.resource.data.status == 'pending' && request.resource.data.submittedByEmail == email() && request.resource.data.get('approvedBy','') == '' && request.resource.data.get('approvedAt','') == '' && request.resource.data.get('approvedByEmail','') == '');
+      allow update: if writeProject() && resource.data.status == 'pending' && ((request.resource.data.status == 'pending' && resource.data.submittedByEmail == email() && request.resource.data.submittedByEmail == email() && request.resource.data.get('approvedBy','') == '' && request.resource.data.get('approvedAt','') == '' && request.resource.data.get('approvedByEmail','') == '')
+        || (manage(p()) && request.resource.data.status == 'approved' && request.resource.data.approvedByEmail == email() && changedOnly(['status','approvedBy','approvedByEmail','approvedAt'])));
+      allow delete: if removeArchived();
+    }
+    match /handoverLogs/{logId} {
+      allow read: if readProject();
+      allow create: if importCopy() || (enterprise() && unlocked(getAfter(projectPath(projectId)).data) && (manage(p()) || (logId == 'created' && manage(getAfter(projectPath(projectId)).data) && !exists(projectPath(projectId)))));
+      allow update: if false;
+      allow delete: if removeArchived();
+    }
+    match /inspections/{inspectionId} {
+      allow read: if readProject();
+      allow create: if importCopy() || (writeProject() && request.resource.data.status == 'open' && request.resource.data.createdByEmail == email() && request.resource.data.get('closedBy','') == '' && request.resource.data.get('closedAt','') == '');
+      allow update: if writeProject() && resource.data.status == 'open' && request.resource.data.status == 'closed' && request.resource.data.closedByEmail == email() && changedOnly(['status','closedBy','closedByEmail','closedAt','afterPhoto']);
+      allow delete: if removeArchived();
+    }
+    match /dailyLogs/{logId} {
+      allow read: if readProject();
+      allow create: if importCopy() || (writeProject() && request.resource.data.createdByEmail == email());
+      allow update: if writeProject() && request.resource.data.createdByEmail == email();
+      allow delete: if removeArchived();
+    }
+    function planPath(id) { return /databases/$(database)/documents/projects/$(projectId)/plans/$(id); }
+    function approvedPlan(d) { return d.get('planId','') == '' || (d.planId is string && get(planPath(d.planId)).data.status == 'approved' && get(planPath(d.planId)).data.type == d.type); }
+    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1'; }
+    match /plans/{planId} {
+      allow read: if readProject();
+      allow create: if importCopy() || (writeProject() && request.resource.data.status == 'pending' && request.resource.data.submittedBy == email()
+        && ((planDoc(request.resource.data) && request.resource.data.id == planId && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '')
+        || (!planDoc(request.resource.data) && request.resource.data.planId is string && getAfter(planPath(request.resource.data.planId)).data.submittedBy == email() && getAfter(planPath(request.resource.data.planId)).data.status == 'pending' && request.resource.data.data is string && request.resource.data.data.size() <= 700000)));
+      allow update: if writeProject() && planDoc(resource.data) && (
+        (manage(p()) && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && changedOnly(['status','review','reviewInk','updatedAt','id']))
+        || (manage(p()) && resource.data.status == 'approved' && request.resource.data.status == 'superseded' && changedOnly(['status','updatedAt','id']))
+        || (resource.data.status in ['approved','rejected'] && resource.data.get('successor','') == '' && changedOnly(['successor','id']) && request.resource.data.successor is string && !exists(planPath(request.resource.data.successor)) && getAfter(planPath(request.resource.data.successor)).data.status == 'pending' && getAfter(planPath(request.resource.data.successor)).data.submittedBy == email()));
+      allow delete: if removeArchived();
+    }
+    match /permits/{permitId} {
+      allow read: if readProject();
+      allow create: if importCopy() || (writeProject() && request.resource.data.status == 'pending' && request.resource.data.author == request.auth.uid && request.resource.data.submittedBy == email() && request.resource.data.version == 1 && approvedPlan(request.resource.data) && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '');
+      allow update: if writeProject() && request.resource.data.version == resource.data.version+1 && (
+        (manage(p()) && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && (request.resource.data.status == 'rejected' || approvedPlan(request.resource.data)) && changedOnly(['status','review','reviewInk','version','updatedAt']))
+        || (resource.data.status == 'approved' && (manage(p()) || resource.data.author == request.auth.uid) && request.resource.data.status in ['approved','closed'] && changedOnly(['during','after','closeInk','status','version','updatedAt'])));
+      allow delete: if removeArchived();
+    }
+  }
+ }
+}

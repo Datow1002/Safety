@@ -41,11 +41,8 @@ function isWebCryptoAvailable() {
 
 function generateRelayKey() {
   const bytes = new Uint8Array(32);
-  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < 32; i++) bytes[i] = Math.floor(Math.random() * 256);
-  }
+  if (!isWebCryptoAvailable()) throw Error('無法產生安全加密金鑰');
+  crypto.getRandomValues(bytes);
   return bytesToBase64Url(bytes);
 }
 
@@ -90,6 +87,49 @@ function readRelayKeyFromHash() {
 }
 
 // --- E2EE overrides for relay & guest signing ---
+// V2 addressing uses a domain-separated hash of the existing random E2EE key.
+// Neither the public document number nor the key itself is a database address.
+function relayDocKey(session){
+  if(session?.relayProtocol===2){
+    if(!/^[A-Za-z0-9_-]{43}$/.test(session.relayKey||''))throw Error('缺少安全場次金鑰');
+    return 'v2_'+sha256HexSync('SafeSite/relay/v2/'+session.relayKey);
+  }
+  return sanitizeRemoteDocKey(session?.docNo);
+}
+async function relayAuthFetch(path,opts,session,host=false){
+  if(session?.relayProtocol!==2)return fetch(path,opts);
+  const identity=await window.relayIdentity(host,host?session.relayOwnerUid||'':'');
+  if(!identity?.token || !identity.uid || (host&&session.relayOwnerUid&&session.relayOwnerUid!==identity.uid))throw Error('QR 身分驗證失敗');
+  const url=new URL(path);
+  if(url.protocol!=='https:'||url.origin!==new URL(relayEndpoint()).origin||url.username||url.password)throw Error('拒絕非授權 QR 伺服器');
+  url.searchParams.set('auth',identity.token);
+  return fetch(url.toString(),opts);
+}
+// One live route per host/account and document; different devices sharing the
+// original Google account must recover the original key rather than replace it.
+async function reserveRelaySession(session,identity){
+  const route=relayDocKey(session), path=relayEndpoint()+'/tbm_relay_index/'+encodeURIComponent(identity.uid)+'/'+encodeURIComponent(sanitizeRemoteDocKey(session.docNo))+'.json';
+  const t=createFetchTimeoutSignal(9000);
+  try{
+    const read=await relayAuthFetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t.signal},session,true);
+    if(!read.ok)throw Error('無法核對主持人場次');
+    const old=await read.json(),tag=read.headers.get('ETag');
+    if(old===route)return;
+    if(old||!tag)throw Error('此單已有其他裝置的安全收件場次，請同步原金鑰或沿用開新單。');
+    const res=await relayAuthFetch(path,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':tag},body:JSON.stringify(route),signal:t.signal},session,true);
+    if(!res.ok)throw Error('場次已由其他裝置建立，請先同步原金鑰。');
+  }finally{t.clear();}
+}
+async function releaseRelaySession(session){
+  if(session.relayProtocol!==2)return true;
+  const route=relayDocKey(session), path=relayEndpoint()+'/tbm_relay_index/'+encodeURIComponent(session.relayOwnerUid)+'/'+encodeURIComponent(sanitizeRemoteDocKey(session.docNo))+'.json';
+  const t=createFetchTimeoutSignal(9000);
+  try{
+    const read=await relayAuthFetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t.signal},session,true);
+    if(!read.ok)return false; const val=await read.json(),tag=read.headers.get('ETag'); if(val!==route)return true;if(!tag)return false;
+    const result=await relayAuthFetch(path,{method:'DELETE',headers:{'If-Match':tag},signal:t.signal},session,true);return result.ok;
+  }catch{return false;}finally{t.clear();}
+}
 async function publishBrief() {
   const m = window.currentMeeting;
   const attempt = ++relayAttempt;
@@ -123,6 +163,8 @@ async function publishBrief() {
   }
   if (!m.relayKey) {
     m.relayKey=generateRelayKey();
+    m.relayProtocol=2;
+    delete m.relayOwnerUid;
     m.relayPublished=false;
     m.relayCleaned=false;
   }
@@ -130,10 +172,16 @@ async function publishBrief() {
     m.relayIssuedAt = Date.now();
     m.relayExpiresAt = m.relayIssuedAt + RELAY_TTL_MS;
   }
+  if(m.relayProtocol===2){
+    try {const who=await window.relayIdentity(true,m.relayOwnerUid||'');if(attempt!==relayAttempt||m!==window.currentMeeting)return;m.relayOwnerUid=who.uid;}
+    catch{return unavailable('無法驗證主持人身分，請使用原帳號或裝置並按同步重試。');}
+  }
   m.shareRoster = byId('allowGuestRosterPickToggle').checked;
   // Save the key locally before making it public; sync it to Drive only after verified publication.
   if (!(await persistAllStateImmediately(false))) return unavailable('無法保存本機收件資料，請確認裝置儲存空間後重試。');
   if (attempt !== relayAttempt || m !== window.currentMeeting) return;
+  if(m.relayProtocol===2){try{await reserveRelaySession(m,{uid:m.relayOwnerUid});}catch(e){return unavailable(e.message||'場次驗證失敗');}}
+  if(attempt!==relayAttempt||m!==window.currentMeeting)return;
   const rosterSwitch = byId('allowGuestRosterPickToggle');
   rosterSwitch.disabled = true;
   let ok=false, failure='發佈未完成，請按同步重試。';
@@ -216,9 +264,9 @@ async function pushMeetingBriefToRemote(relayUrl, onFailure=()=>{}) {
   const same=()=>window.currentMeeting===m && m.relayRevision===brief.revision && m.relayKey===key;
   let t1=null,t2=null;
   try {
-    const path=url+'/tbm_briefs/'+encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))+'.json';
+    const path=url+'/tbm_briefs/'+encodeURIComponent(relayDocKey(m))+'.json';
     t1=createFetchTimeoutSignal(9000);
-    const read=await fetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t1.signal});
+    const read=await relayAuthFetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t1.signal},m,true);
     if (!read.ok) return deny(relayHttpDiagnostic(read.status,'讀取'));
     const tag=read.headers?.get('ETag');
     if (!tag) return deny('無法取得 QR 版本，已停止發佈；請確認網路或 RTDB 回應。');
@@ -244,7 +292,7 @@ async function pushMeetingBriefToRemote(relayUrl, onFailure=()=>{}) {
     if (!existing && m.relayPublished) return deny('舊 QR 場次已清除。請同步原裝置或沿用開新單，避免舊連結重新生效。');
     if (existing?.closed) {
       t1=createFetchTimeoutSignal(9000);
-      const sig=await fetch(url+'/tbm_sigs/'+encodeURIComponent(sanitizeRemoteDocKey(brief.docNo))+'.json',{cache:'no-store',signal:t1.signal});
+      const sig=await relayAuthFetch(url+'/tbm_sigs/'+encodeURIComponent(relayDocKey(m))+'.json',{cache:'no-store',signal:t1.signal},m,true);
       if (!sig.ok) return deny(relayHttpDiagnostic(sig.status,'簽名核對'));
       if (Object.keys(await sig.json() || {}).length)
         return deny('舊場次尚有未確認簽名，請由原主持裝置完成收件；未覆蓋紀錄。');
@@ -257,12 +305,13 @@ async function pushMeetingBriefToRemote(relayUrl, onFailure=()=>{}) {
     if (!same())return false;
     const bodyObj={
       docNo:brief.docNo,revision:brief.revision,updatedAt:Date.now(),expiresAt,e2ee:enc.e2ee,iv:enc.iv,ct:enc.ct,
+      ...(m.relayProtocol===2?{ownerUid:m.relayOwnerUid}:{}),
       projectName:'[ENCRYPTED]',location:'[ENCRYPTED]',workSummary:'[ENCRYPTED]',date:'0000-00-00',
       time:'00:00',contractor:'[ENCRYPTED]',host:'[ENCRYPTED]',hazards:['[ENCRYPTED]'],measures:['[ENCRYPTED]']
     };
     t2=createFetchTimeoutSignal(9000);
-    const res=await fetch(path,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':tag},
-      body:JSON.stringify(bodyObj),signal:t2.signal});
+    const res=await relayAuthFetch(path,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':tag},
+      body:JSON.stringify(bodyObj),signal:t2.signal},m,true);
     if (!res.ok) return deny(relayHttpDiagnostic(res.status,'發佈'));
     if (!same()) return false;
     m.relayExpiresAt=expiresAt;
@@ -272,15 +321,16 @@ async function pushMeetingBriefToRemote(relayUrl, onFailure=()=>{}) {
   finally {if(t1)t1.clear();if(t2)t2.clear();}
 }
 
-async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
+async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '', relayProtocol=1) {
   const url = normalizeRemoteRelayUrl(relayUrl);
   if (detectRemoteRelayType(url) !== 'firebase' || !docNo) return null;
   const t = createFetchTimeoutSignal(9000);
   try {
-    const res = await fetch(`${url}/tbm_briefs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
+    const session={docNo,relayKey,relayProtocol};
+    const res = await relayAuthFetch(`${url}/tbm_briefs/${encodeURIComponent(relayDocKey(session))}.json`, {
       cache: 'no-store',
       signal: t.signal,
-    });
+    },session);
     if (!res.ok) return null;
     const data = await res.json();
     if (!data || typeof data !== 'object' || !data.docNo) return null;
@@ -300,7 +350,7 @@ async function fetchMeetingBriefFromRemote(relayUrl, docNo, relayKey = '') {
   }
 }
 
-async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
+async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '', relayProtocol=1) {
   const url = normalizeRemoteRelayUrl(relayUrl);
   if (detectRemoteRelayType(url) !== 'firebase') return { ok: false, reason: '未設定有效後台' };
   if (!relayKey || !isWebCryptoAvailable()) {
@@ -310,6 +360,7 @@ async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
   try {
     const enc = await e2eeEncryptJson(
       {
+        ...(relayProtocol===2?{id:sigRecord.id,docNo:sigRecord.docNo,revision:sigRecord.revision}:{}),
         workerId:sigRecord.workerId,
         name: sigRecord.name,
         contractor: sigRecord.contractor,
@@ -322,7 +373,10 @@ async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
     if (!enc) {
       return { ok: false, reason: '簽名加密失敗，已拒絕明文上傳' };
     }
+    const session={docNo:sigRecord.docNo,relayKey,relayProtocol};
+    const identity=relayProtocol===2?await window.relayIdentity(false):null;
     const payload = {
+      ...(identity?{guestUid:identity.uid}:{}),
       id: sigRecord.id,
       docNo: sigRecord.docNo,
       revision: sigRecord.revision || '',
@@ -338,14 +392,14 @@ async function uploadGuestSigToRemote(relayUrl, sigRecord, relayKey = '') {
     };
     const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     timer = ctrl ? setTimeout(() => ctrl.abort(), 8000) : null;
-    const res = await fetch(
-      `${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.docNo))}/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.id))}.json`,
+    const res = await relayAuthFetch(
+      `${url}/tbm_sigs/${encodeURIComponent(relayDocKey(session))}/${encodeURIComponent(sanitizeRemoteDocKey(sigRecord.id))}.json`,
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
         signal: ctrl ? ctrl.signal : undefined,
-      }
+      },session
     );
     return res.ok ? { ok: true } : { ok: false, reason: `HTTP ${res.status}` };
   } catch (e) {
@@ -364,6 +418,7 @@ function buildGuestSigningUrl() {
   params.set('g', '1');
   params.set('d', m.docNo || '');
   params.set('r', m.relayRevision || '');
+  if(m.relayProtocol===2)params.set('v','2');
   const hashPart = m.relayKey ? `#k=${encodeURIComponent(m.relayKey)}` : '';
   return `${url.toString()}?${params.toString()}${hashPart}`;
 }
@@ -389,11 +444,11 @@ async function pullGuestSigsFromRemote(silent = false, finalCheck = false, snaps
       ? AbortSignal.timeout(9000)
       : undefined;
   try {
-    const res = await fetch(`${url}/tbm_sigs/${encodeURIComponent(sanitizeRemoteDocKey(docNo))}.json`, {
+    const res = await relayAuthFetch(`${url}/tbm_sigs/${encodeURIComponent(relayDocKey(m))}.json`, {
       cache: 'no-store',
       ...(snapshot ? {headers:{'X-Firebase-ETag':'true'}} : {}),
       signal: tSig,
-    });
+    },m,true);
     if (!res.ok) throw Error();
     if (snapshot) {
       snapshot.tag=res.headers?.get('ETag');
@@ -415,7 +470,7 @@ async function pullGuestSigsFromRemote(silent = false, finalCheck = false, snaps
       }
       const plain = await e2eeDecryptJson(rawSig.iv, rawSig.ct, key);
       if (!stillCurrent()) return null;
-      if (!plain) {
+      if (!plain || (m.relayProtocol===2 && (plain.id!==rawSig.id || plain.docNo!==rawSig.docNo || plain.revision!==rawSig.revision))) {
         failedDecrypt++;
         continue;
       }
@@ -466,6 +521,7 @@ async function startGuestPage() {
   const docNo = p.get('d') || p.get('docNo') || '';
   const revision = p.get('r') || '';
   const relayKey = readRelayKeyFromHash();
+  const relayProtocol=p.get('v')==='2'?2:1;
   const api = relayEndpoint();
   for (const id of ['guestInputName', 'guestInputContractor', 'guestInputRole', 'guestFsSignerName']) {
     byId(id).addEventListener('input', ()=>{if (id!=='guestInputRole') selectedGuestWorkerId='';hideOfflineCode();});
@@ -477,7 +533,7 @@ async function startGuestPage() {
   try {
     if (!/^[A-Za-z0-9_-]{4,80}$/.test(docNo) || (p.has('api') && normalizeRemoteRelayUrl(p.get('api')) !== api))
       throw Error();
-    const brief = await fetchMeetingBriefFromRemote(api, docNo, relayKey);
+    const brief = await fetchMeetingBriefFromRemote(api, docNo, relayKey, relayProtocol);
     if (brief && brief.__closed) {
       byId('guestContent').hidden = true;
       setConnection('guestConn', '本場次已由主持人結束收件，此連結已作廢。', 'error');
@@ -494,7 +550,7 @@ async function startGuestPage() {
       return;
     }
     if (!validBrief(brief, docNo, revision)) throw Error();
-    guestPageParams = { docNo, api, revision, key: relayKey, contractor: brief.contractor, content: briefingKey(brief) };
+    guestPageParams = { docNo, api, revision, relayProtocol, key: relayKey, contractor: brief.contractor, content: briefingKey(brief) };
     applyGuestMeetingBrief(brief);
     setGuestDeclLang('zh');
     byId('guestContent').hidden = false;
@@ -573,7 +629,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
   window.guestSending=true;
   try {
     if (!window._isInModalGuestPreview) {
-      const fresh = await fetchMeetingBriefFromRemote(guestPageParams.api, docNo, guestPageParams.key || '');
+      const fresh = await fetchMeetingBriefFromRemote(guestPageParams.api, docNo, guestPageParams.key || '',guestPageParams.relayProtocol||1);
       if (!validBrief(fresh, docNo, guestPageParams.revision) || guestPageParams.content !== briefingKey(fresh) || (target||'')!==String(fresh.targetContractor||'').trim()) {
         if (fresh) {
           hideOfflineCode();
@@ -588,7 +644,7 @@ async function submitGuestSignature(sourceCanvas = null, bypassDuplicateCheck = 
         } else await showOfflineCode(sigRecord, targetCanvas);
         return;
       }
-      const up = await uploadGuestSigToRemote(guestPageParams.api, sigRecord, guestPageParams.key || '').catch(()=>({ok:false}));
+      const up = await uploadGuestSigToRemote(guestPageParams.api, sigRecord, guestPageParams.key || '',guestPageParams.relayProtocol||1).catch(()=>({ok:false}));
       if (!up.ok) {
         await showOfflineCode(sigRecord, targetCanvas);
         return;
@@ -726,13 +782,13 @@ async function closeAndRevokeGuestSession() {
       allowGuestLinks(false);
       byId('guestQrCodeBox').textContent = '正在結束收件。若未成功，請再次按「結束收件」重試。';
       {
-        const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
+        const docKey = encodeURIComponent(relayDocKey(m));
         let t1 = null;
         let t2 = null;
         try {
           const briefUrl=`${url}/tbm_briefs/${docKey}.json`;
           t1 = mkTimeout(9000);
-          const read=await fetch(briefUrl,{headers:{'X-Firebase-ETag':'true'},cache:'no-store',signal:t1.signal});
+          const read=await relayAuthFetch(briefUrl,{headers:{'X-Firebase-ETag':'true'},cache:'no-store',signal:t1.signal},m,true);
           const tag=read.headers?.get('ETag');
           if (!read.ok || !tag) throw Error('無法核對告知版本');
           const brief=await read.json();
@@ -743,17 +799,18 @@ async function closeAndRevokeGuestSession() {
             return showToast('其他裝置的場次版本或金鑰不符，已停止作廢舊連結。','error');
           if (!sameSession()) return;
           t2 = mkTimeout(9000);
-          const res = await fetch(briefUrl, {
+          const res = await relayAuthFetch(briefUrl, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json','If-Match':tag },
             body: JSON.stringify({
               docNo: m.docNo,
+              ...(m.relayProtocol===2?{ownerUid:m.relayOwnerUid}:{}),
               revision: 'CLOSED',
               closed: true,
               updatedAt: Date.now(),
             }),
             signal: t2.signal,
-          });
+          },m,true);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
         } catch (e) {
           showToast('無法連線至雲端停用連結，已保留目前金鑰，請於網路恢復後重試。', 'error');
@@ -779,10 +836,10 @@ async function closeAndRevokeGuestSession() {
         try {
           if (!snapshot.tag) throw Error('缺少簽名版本');
           t3 = mkTimeout(9000);
-          const delRes = await fetch(`${url}/tbm_sigs/${docKey}.json`, {
+          const delRes = await relayAuthFetch(`${url}/tbm_sigs/${docKey}.json`, {
             method: 'DELETE',headers:{'If-Match':snapshot.tag},
             signal: t3.signal,
-          });
+          },m,true);
           if (!delRes.ok) throw new Error(`HTTP ${delRes.status}`);
         } catch (e) {
           showToast('連結已停用，可能仍有新簽名或清除失敗。已保留金鑰，請再按結束收件。', 'error');
@@ -792,9 +849,11 @@ async function closeAndRevokeGuestSession() {
         }
       }
       if (!sameSession()) return;
+      if(!await releaseRelaySession(m))return showToast('簽名已保存，場次索引未清除，請再次結束收件。','error');
+      if(!sameSession())return;
       m.relayPublished=false;
       m.relayRevision = '';
-      m.relayKey = '';
+      m.relayKey = '';delete m.relayProtocol;delete m.relayOwnerUid;
       m.relayExpiresAt = 0;
       const saved = await persistAllStateImmediately(true);
       closeGuestQrModal();
@@ -1039,7 +1098,7 @@ async function cleanupExpiredRemoteRelays() {
   if (!targets.length) return;
   let cleanedAny = false;
   for (const m of targets.slice(0, 8)) {
-    const docKey = encodeURIComponent(sanitizeRemoteDocKey(m.docNo));
+    const docKey = encodeURIComponent(relayDocKey(m));
     try {
       const owner=getLocalWorkspaceOwnerEmail(), revision=m.relayRevision, key=m.relayKey;
       const same=()=>!window.__tbmWipingLocalData && !window.switchingWorkspace && owner===getLocalWorkspaceOwnerEmail() &&
@@ -1048,14 +1107,14 @@ async function cleanupExpiredRemoteRelays() {
       if (!revision || !key || !same()) continue;
       const opts={cache:'no-store',headers:{'X-Firebase-ETag':'true'}};
       const briefUrl=`${url}/tbm_briefs/${docKey}.json`, sigUrl=`${url}/tbm_sigs/${docKey}.json`;
-      const briefRes=await fetch(briefUrl,opts);
+      const briefRes=await relayAuthFetch(briefUrl,opts,m,true);
       const briefTag=briefRes.headers?.get('ETag');
       if (!briefRes.ok || !briefTag) continue;
       const brief=await briefRes.json();
       if (brief && !brief.closed && (brief.revision!==revision || Number(brief.expiresAt)>now ||
           !await relayBriefMatches(brief,m.docNo,revision,key))) continue;
       if (!same()) continue;
-      const checkRes=await fetch(sigUrl,opts);
+      const checkRes=await relayAuthFetch(sigUrl,opts,m,true);
       const sigTag=checkRes.headers?.get('ETag');
       if (!checkRes.ok || !sigTag || !same()) continue;
       const remoteSigs = await checkRes.json();
@@ -1078,7 +1137,7 @@ async function cleanupExpiredRemoteRelays() {
             hasUnresolvedRemote = true;
             break;
           }
-          if (!plain) {
+          if (!plain || (m.relayProtocol===2 && (plain.id!==rawSig.id || plain.docNo!==rawSig.docNo || plain.revision!==rawSig.revision))) {
             hasUnresolvedRemote = true;
             continue;
           }
@@ -1155,9 +1214,17 @@ async function cleanupExpiredRemoteRelays() {
       if (!same()) continue;
       const stored=window.savedMeetings.find(item=>item.docNo===m.docNo);
       if (!m.signatures.every(sig=>stored.signatures.some(item=>signatureSyncId(sig)===signatureSyncId(item)))) continue;
-      const bRes=await fetch(briefUrl,{method:'DELETE',headers:{'If-Match':briefTag}});
-      if (!bRes.ok || !same()) continue;
-      const sRes=await fetch(sigUrl,{method:'DELETE',headers:{'If-Match':sigTag}});
+      let bRes,sRes;
+      if(m.relayProtocol===2){
+        sRes=await relayAuthFetch(sigUrl,{method:'DELETE',headers:{'If-Match':sigTag}},m,true);
+        if(!sRes.ok||!same())continue;
+        bRes=await relayAuthFetch(briefUrl,{method:'PUT',headers:{'Content-Type':'application/json','If-Match':briefTag},body:JSON.stringify({docNo:m.docNo,ownerUid:m.relayOwnerUid,revision:'CLOSED',closed:true,updatedAt:Date.now()})},m,true);
+        if(!bRes.ok||!same()||!await releaseRelaySession(m))continue;
+      }else{
+        bRes=await fetch(briefUrl,{method:'DELETE',headers:{'If-Match':briefTag}});
+        if(!bRes.ok||!same())continue;
+        sRes=await fetch(sigUrl,{method:'DELETE',headers:{'If-Match':sigTag}});
+      }
       if (sRes.ok && same()) {
         for (const t of [...window.savedMeetings,window.currentMeeting]) {
           if (t?.docNo!==m.docNo || t.relayRevision!==revision || t.relayKey!==key) continue;
@@ -1166,7 +1233,7 @@ async function cleanupExpiredRemoteRelays() {
           t.relayRevision='';
           t.relayBasis='';
           t.relayExpiresAt=0;
-          delete t.relayKey;
+          delete t.relayKey;delete t.relayProtocol;delete t.relayOwnerUid;
         }
         cleanedAny = true;
       }

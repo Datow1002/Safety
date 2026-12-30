@@ -23,7 +23,10 @@ async function fixture(t, opts = {}) {
     locale: 'zh-TW',
     timezoneId: 'Asia/Taipei',
   });
-  const state = { brief: null, briefEtag: 'null_etag', etagSeq: 0, sigs: {}, calls: [], ...opts };
+  const state = { brief: null, briefEtag: 'null_etag', etagSeq: 0, sigs: {}, indexes:{}, calls: [], ...opts };
+  await context.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
+    window.relayIdentity=async(host,expected)=>({uid:expected||(host?'test-host':'test-guest'),token:host?'host-token':'guest-token'});
+  },{capture:true,once:true}));
   context.on('page', (p) => {
     p.setDefaultTimeout(10000);
     p.on('pageerror', (e) => errors.push(e.message + ' ' + e.stack));
@@ -49,6 +52,9 @@ async function fixture(t, opts = {}) {
         },
       });
     if (action === 'OPTIONS') return response({});
+    if(parsed.pathname.includes('/tbm_relay_index/')){
+      const key=parsed.pathname; if(action==='PUT'){state.indexes[key]=request.postDataJSON();return response(state.indexes[key],200,{ETag:'index'});}if(action==='DELETE'){delete state.indexes[key];return response(null,200,{ETag:'index'});}return response(state.indexes[key]||null,200,{ETag:'index'});
+    }
     if (state.fail || (!brief && action === 'PUT' && state.rejectUpload)) return response({}, 403);
     if (action === 'PUT') {
       const data = request.postDataJSON();
@@ -337,7 +343,7 @@ test('QR cross-device recovery preserves same-key link and refuses missing or co
   let before=writes();
   await p.evaluate(()=>{currentMeeting.relayKey=generateRelayKey();return publishBrief()});
   await p.waitForSelector('#qrRelayStatusBanner[data-state="error"]');
-  assert.match(await p.innerText('#guestQrCodeBox'),/金鑰不一致/);
+  assert.match(await p.innerText('#guestQrCodeBox'),/金鑰不一致|同步原金鑰/);
   assert.equal(writes(),before);
   assert.ok(await p.isDisabled('[onclick="copyGuestSignLink()"]'));
   await p.evaluate(()=>{currentMeeting.relayKey='';currentMeeting.relayPublished=false;return publishBrief()});
@@ -542,7 +548,8 @@ test('mock Drive session, project upload and restoration, error and logout', asy
   assert.match(uploads[0], /冰水泵停機檢修/);
   assert.match(uploads[0], /tbm_project_v5/);
   assert.equal(await p.evaluate(() => currentMeeting.cloudProjectFileId), 'file1');
-  assert.ok(await p.evaluate(() => !!localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH)));
+  assert.equal(await p.evaluate(() => localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH)),null);
+  assert.equal(await p.evaluate(() => sessionStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH)),null);
   await p.evaluate(async () => {
     cloneMeetingAsToday();
     await loadCloudProjectByFileId('file1');

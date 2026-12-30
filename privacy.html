@@ -50,9 +50,9 @@
       </ul>
       <h3>2. 資料儲存位置與加密保護</h3>
       <ul>
-        <li><strong>本機優先</strong>：未登入雲端前，所有資料僅保存於您的裝置瀏覽器（<code>IndexedDB</code> 與 <code>localStorage</code>，包含會議紀錄、常用名冊 <code>tbm_roster_v2_*</code>、日誌草稿 <code>tbm_dl_draft_*</code> 與登入憑證暫存 <code>tbm_google_auth_v5</code>），不會自動上傳至本服務伺服器。</li>
+        <li><strong>本機優先</strong>：未啟用雲端同步或跨裝置掃碼時，會議與名冊資料僅保存於您的裝置瀏覽器（<code>IndexedDB</code> 與 <code>localStorage</code>，包含會議紀錄、常用名冊 <code>tbm_roster_v2_*</code>、日誌草稿 <code>tbm_dl_draft_*</code>）。Google Drive 存取憑證僅存於目前網頁記憶體，不再寫入瀏覽器持久儲存。</li>
         <li><strong>個人 Google 雲端硬碟</strong>：若您授權 Google 登入，本服務僅申請最小權限（<code>drive.file</code>），只存取由本服務建立的專屬資料夾、工作區、個人常用名冊（<code>TBM_PERSONAL_ROSTER_V1.json</code>）與匯出之 A4 PDF，不讀取您的其他雲端檔案。</li>
-        <li><strong>跨裝置 QR 掃碼簽名</strong>：採用 <strong>AES-256-GCM 端對端加密</strong>，解密金鑰僅存在網址 <code>#</code> 片段中，不經由資料庫伺服器儲存；連結預設 12 小時失效並於確認收件或逾期後清理暫存密文。</li>
+        <li><strong>跨裝置 QR 掃碼簽名</strong>：採用 <strong>AES-256-GCM 端對端加密</strong>，解密金鑰位於簽名連結的網址 <code>#</code> 片段，主持端保存於本機及其自選的個人 Google Drive 工作區以供續接；即時收件資料庫不保存解密金鑰。新場次以 Firebase 身分識別與不可猜測的場次位址控管，訪客自動取得匿名識別碼（無須建立個人登入帳號）。連結有效期最長 12 小時，主持端確認簽名已保存後清理暫存密文，僅保留最小作廢標記防止舊連結恢復。匿名識別碼不是本人身分驗證，持有完整連結者可閱讀當次告知。</li>
         <li><strong>企業專案檔案室</strong>：僅在您使用企業版並主動建立／加入專案、送交紀錄、填寫施工日誌或工安稽查時，相關資料會同步寫入 Google Firebase Firestore（涵蓋 <code>projects</code>、<code>records</code>、<code>dailyLogs</code>、<code>inspections</code>、<code>handoverLogs</code>、<code>inviteCodes</code> 與 <code>entitlements</code>），並依專案成員角色控管存取。</li>
       </ul>
       <h3>3. 資料分享與第三方服務</h3>

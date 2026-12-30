@@ -24,8 +24,9 @@ function getRememberedGoogleProfile() {
 }
 function saveGoogleAuthPersistence() {
   try {
-    sessionStorage.setItem(STORAGE_KEYS.GOOGLE_AUTH, JSON.stringify(window.googleAuthState));
-    localStorage.setItem(STORAGE_KEYS.GOOGLE_AUTH, JSON.stringify(window.googleAuthState));
+    // OAuth bearer credentials stay in memory; remove legacy on-disk copies.
+    sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
+    localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
     if (window.googleAuthState.user?.email) {
       localStorage.setItem(
         STORAGE_KEYS.GOOGLE_PROFILE,
@@ -43,23 +44,9 @@ function saveGoogleAuthPersistence() {
   } catch (e) {}
 }
 function restoreGoogleAuthFromStorage() {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH) || localStorage.getItem(STORAGE_KEYS.GOOGLE_AUTH);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.accessToken && Date.now() < parsed.expiresAt - 15000) {
-        const owner=getLocalWorkspaceOwnerEmail();
-        if (owner && parsed.user?.email?.trim().toLowerCase()!==owner) {
-          sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
-          localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH);
-          return false;
-        }
-        window.googleAuthState = parsed;
-        scheduleSilentRefresh();
-        return true;
-      }
-    }
-  } catch (e) {}
+  // Don't resurrect old bearer tokens, even if their local expiry has not passed.
+  try { sessionStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH); } catch (_) {}
+  try { localStorage.removeItem(STORAGE_KEYS.GOOGLE_AUTH); } catch (_) {}
   const rem = getRememberedGoogleProfile();
   if (rem?.email) {
     window.googleAuthState.user = { email: rem.email, name: rem.name, picture: rem.picture };
@@ -403,6 +390,8 @@ function updateGoogleAccountUi() {
 }
 
 async function driveApiFetch(url, options = {}) {
+  const destination=new URL(url);
+  if(destination.origin!=='https://www.googleapis.com' || destination.username || destination.password)throw Error('拒絕將 Google 登入憑證送往非授權網址');
   const token = window.googleAuthState.accessToken;
   const owner=window.googleAuthState.user?.email?.trim().toLowerCase();
   if (window.switchingWorkspace || !owner || owner!==getLocalWorkspaceOwnerEmail()) throw Error('帳號已切換，請重新整理。');
@@ -1165,7 +1154,7 @@ function mergeMeetingPair(prev,m) {
   }
   const result={...next,...mergeMeetingPhotos(old,next),signatures:[...signatures.values()],deletedSignatureIds:[...deleted]};
   if (old.relayKey && old.relayPublished!==false && !next.relayKey && next.relayPublished===undefined) {
-    for (const k of ['relayKey','relayRevision','relayExpiresAt','relayBasis','relayPublished']) result[k]=old[k];
+    for (const k of ['relayKey','relayRevision','relayExpiresAt','relayBasis','relayPublished','relayProtocol','relayOwnerUid']) result[k]=old[k];
   }
   return result;
 }
