@@ -1147,9 +1147,9 @@ function renderSavedRecordsList() {
             <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border transition ${
               isCurrent ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200 hover:border-slate-300'
             }">
-                <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2">
-                        <span class="text-xs font-bold text-slate-900 truncate">${escapeHtml(m.projectName || '（未填寫工程名稱）')}</span>
+                <div class="min-w-0 record-card-copy">
+                    <div class="flex items-center gap-2 record-title-row">
+                        <span class="text-xs font-bold text-slate-900 record-card-title">${escapeHtml(m.projectName || '（未填寫工程名稱）')}</span>
                         ${isCurrent ? '<span class="text-[0.72rem] font-bold bg-amber-400 text-slate-950 px-2 py-0.5 rounded-full">編輯中</span>' : ''}
                         ${isExpiredFree ? '<span class="text-[0.72rem] font-bold bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">超過 30 天（可查閱）</span>' : ''}
               </div>
@@ -1157,7 +1157,7 @@ function renderSavedRecordsList() {
                         <span class="font-mono">${escapeHtml(formatDisplayDocNo(m.docNo))}</span> ｜ ${escapeHtml(m.date)} ｜ 已簽 <strong>${meetingAttendance(m).people}</strong> 人
                     </div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
+                <div class="flex items-center gap-1.5 record-card-actions">
                     <button type="button" onclick="cloneMeetingAsToday('${eventArg(m.docNo)}')" class="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold px-2.5 py-1.5 rounded-lg text-xs" title="複製工程與危害為今日新單">複製為今日</button>
                     ${isExpiredFree ? `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}'); switchTab(3);" class="bg-slate-700 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">查閱／PDF</button>` : `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}'); switchTab(1);" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">載入</button>`}
                     <button type="button" onclick="deleteSavedMeeting('${eventArg(m.docNo)}')" class="bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 font-semibold px-2.5 py-1.5 rounded-lg text-xs">刪除</button>

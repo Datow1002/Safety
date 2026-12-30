@@ -324,8 +324,9 @@ function fitGoogleAccountHeader() {
   if (!pill || !name || !pill.getClientRects().length) return;
   name.classList.remove('hidden');
   const clipped = name.scrollWidth > name.clientWidth ||
-    (brand && brand.scrollWidth > brand.clientWidth);
+    (brand && (brand.scrollWidth > brand.clientWidth || brand.getBoundingClientRect().height > parseFloat(getComputedStyle(brand).lineHeight)+1));
   name.classList.toggle('hidden', clipped);
+  positionAccountPopover();
 }
 
 function updateGoogleAccountUi() {
@@ -1340,9 +1341,15 @@ function callGasNativeServer(fnName, arg) {
 // =========================================================================
 // ACCOUNT MENU
 // =========================================================================
+function positionAccountPopover() {
+  const row=document.querySelector('#hostMainHeader > div:first-child');
+  const pop=document.getElementById('accountPopover');
+  if(row && pop && !pop.classList.contains('hidden')) pop.style.setProperty('--account-popover-top', Math.ceil(row.getBoundingClientRect().bottom+8)+'px');
+}
 function toggleAccountPopover(e) {
   if (e) e.stopPropagation();
   document.getElementById('accountPopover').classList.toggle('hidden');
+  positionAccountPopover();
 }
 function closeAccountPopover() {
   document.getElementById('accountPopover').classList.add('hidden');
