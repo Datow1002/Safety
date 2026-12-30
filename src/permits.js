@@ -762,7 +762,13 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     };
     const schedule=(ensure=false)=>{reveal ||= ensure;if(!raf)raf=requestAnimationFrame(update);};
     const resize=()=>schedule(true), scroll=()=>schedule(false);
+    // Explicit pointer/scroll actions take precedence over revealing the earlier
+    // focused field. Never reposition the dialog during a button press.
+    const userNavigation=()=>{reveal=false;};
     for(const n of form.querySelectorAll('input[type=number]')) n.inputMode='decimal';
+    form.addEventListener('pointerdown',userNavigation,true);
+    modal.addEventListener('wheel',userNavigation,{passive:true});
+    modal.addEventListener('touchmove',userNavigation,{passive:true});
     form.addEventListener('focusin',resize);
     window.addEventListener('resize',resize);
     viewport?.addEventListener('resize',resize);
@@ -772,6 +778,9 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     return ()=>{
       if(raf)cancelAnimationFrame(raf);
       form.removeEventListener('focusin',resize);
+      form.removeEventListener('pointerdown',userNavigation,true);
+      modal.removeEventListener('wheel',userNavigation);
+      modal.removeEventListener('touchmove',userNavigation);
       window.removeEventListener('resize',resize);
       viewport?.removeEventListener('resize',resize);
       viewport?.removeEventListener('scroll',scroll);

@@ -1539,7 +1539,18 @@ test('one machine can serve several loads and separate work conditions, preserve
     assert.equal(await cargo.count(),2);
     const secondId=await cargo.nth(1).getAttribute('data-transport-id');
     await cargo.nth(1).locator('textarea').first().fill('QA-管材');
-    await modal.locator('[data-transport-add=operations]').click();
+    const addOperation=modal.locator('[data-transport-add=operations]');
+    // A real user navigates away from the text field and scrolls to the next
+    // section. Wait for that focus/viewport change before the actual click.
+    await addOperation.evaluate(el=>{
+      document.activeElement?.blur();
+      el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    });
+    await p.waitForFunction(()=>{
+      const el=document.querySelector('[data-transport-add=operations]'),r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    });
+    await addOperation.click();
     assert.equal(await ops.count(),2);
     const op2=await ops.nth(1).getAttribute('data-transport-id');
     await ops.nth(1).locator('[data-transport-ref=machines]').selectOption('M01');
