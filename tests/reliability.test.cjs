@@ -378,6 +378,38 @@ test('permits survive backup and restore, while old v2 backups still open',async
   assert.equal(docs.get('projects/copy/plans/PL-1').attachments[0],'image');
   assert.deepEqual({...docs.get('projects/copy/permits/LT-1')},docs.get('projects/a/permits/LT-1'));
 });
+test('enterprise PDF parts stay in complete v5 backups, restore and archived deletion',async()=>{
+  const {c,p,db,docs}=await archiveFixture();
+  Object.assign(c,{Uint8Array,bytesToBase64:b=>Buffer.from(b).toString('base64'),base64ToBytes:s=>new Uint8Array(Buffer.from(s,'base64'))});
+  vm.runInNewContext(section('plans','const WORK_PLAN_PDF_KIND','// Refer to OSHA Construction'),c);
+  const bytes=Buffer.concat([Buffer.from('%PDF-1.7\n'),Buffer.alloc(600*1024,32)]);
+  const file=Object.assign(new Blob([bytes],{type:'application/pdf'}),{name:'QA證明.pdf'});
+  const prepared=await c.prepareWorkPlanAttachments([file],[],false,{email:'owner@demo.test'},'plan-pdf');
+  assert.equal(prepared.chunks.length,2);
+  docs.set('projects/a/plans/plan-pdf',{type:'lifting',status:'approved',attachments:prepared.attachments});
+  for(const chunk of prepared.chunks)docs.set('projects/a/plans/'+chunk.id,chunk.data);
+  await c.exportEnterpriseHandoverPack();
+  assert.match(c.filename,/-v5\.json$/);
+  const pack=await c.verifyPack(c.file);
+  assert.equal(pack.version,5);assert.equal(pack.counts.plans,1);assert.equal(pack.counts.pdfFiles,1);assert.equal(pack.counts.pdfParts,2);
+  const manifest=prepared.attachments[0];
+  assert.deepEqual(Buffer.from(await c.decodeWorkPlanPdf(manifest,id=>docs.get('projects/a/plans/'+id))),bytes);
+  const key='projects/a/plans/'+prepared.chunks[0].id, original=docs.get(key);
+  docs.delete(key);c.file=null;await c.exportEnterpriseHandoverPack();assert.equal(c.file,null);assert.match(c.message,/缺少資料/);
+  docs.set(key,original);
+  const corrupt={...original,data:'A'+original.data.slice(1)};
+  docs.set(key,corrupt);c.file=null;await c.exportEnterpriseHandoverPack();assert.equal(c.file,null);
+  docs.set(key,original);
+  await c.restoreCopy(db,{email:'owner',name:'PM'},pack);
+  assert.deepEqual(Buffer.from(await c.decodeWorkPlanPdf(manifest,id=>docs.get('projects/copy/plans/'+id))),bytes);
+  await c.removeArchivedProject(db,p,pack);
+  assert.ok(!docs.has('projects/a'));assert.ok(docs.has('projects/copy/plans/'+prepared.chunks[0].id));
+  await assert.rejects(c.prepareWorkPlanAttachments([Object.assign(new Blob(['not a pdf'],{type:'application/pdf'}),{name:'bad.pdf'})],[],false,{email:'owner'},'plan'),/格式/);
+  await assert.rejects(c.prepareWorkPlanAttachments([Object.assign(new Blob([Buffer.alloc(5*1024*1024+1)],{type:'application/pdf'}),{name:'too-big.pdf'})],[],false,{email:'owner'},'plan'),/5 MB/);
+  await assert.rejects(c.prepareWorkPlanAttachments([Object.assign(new Blob(['not an image'],{type:'text/plain'}),{name:'bad.txt'})],[],false,{email:'owner'},'plan'),/照片或 PDF/);
+  assert.deepEqual((await c.prepareWorkPlanAttachments([],prepared.attachments,false,{email:'owner'},'v2')).attachments,prepared.attachments);
+
+});
 test('deletion verifies backup and all collections, stops on error, resumes after interruption',async()=>{
   const {c,p,db,docs,pack}=await archiveFixture();
   c.fail=true;

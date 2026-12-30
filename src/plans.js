@@ -10,6 +10,98 @@ const WORK_PLANS = {
   moving: ['大型設備搬運及定位計畫書', '搬運路線、淨空及樓板承載依據', '頂升、移運與防傾倒措施', '定位、固定及驗收程序'],
 };
 
+// PDF bytes use independent, immutable documents in the existing plans collection.
+// No new Firebase collection, no expanded Drive permission, and no base64 megafile in a plan document.
+const WORK_PLAN_PDF_KIND='work-plan-pdf-v1';
+const WORK_PLAN_PDF_CHUNK_KIND='work-plan-pdf-chunk-v1';
+const WORK_PLAN_PDF_CHUNK_BYTES=512*1024;
+const WORK_PLAN_PDF_MAX_BYTES=5*1024*1024;
+const WORK_PLAN_ATTACHMENTS_MAX=6;
+function workPlanPdfSize(size){return (size/1024/1024).toFixed(2)+' MB';}
+function isWorkPlanPdf(file){return !!file && typeof file==='object' && file.kind===WORK_PLAN_PDF_KIND;}
+function workPlanPdfName(name){
+  const clean=Array.from(String(name||'附件.pdf').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim()).slice(0,64).join('');
+  return /\.pdf$/i.test(clean)?clean:clean+'.pdf';
+}
+function validWorkPlanPdf(file){
+  return isWorkPlanPdf(file) && /^PDF-[a-f0-9]{32}$/.test(file.fileId) && typeof file.name==='string' &&
+    file.name===workPlanPdfName(file.name) && Number.isSafeInteger(file.size) && file.size>=5 &&
+    file.size<=WORK_PLAN_PDF_MAX_BYTES && /^[a-f0-9]{64}$/.test(file.sha256) &&
+    file.parts===Math.ceil(file.size/WORK_PLAN_PDF_CHUNK_BYTES);
+}
+function workPlanPdfPartId(file,index){return file.fileId+'-'+String(index).padStart(2,'0');}
+async function workPlanPdfHash(bytes){
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function isPdfHeader(bytes){return bytes[0]===37 && bytes[1]===80 && bytes[2]===68 && bytes[3]===70 && bytes[4]===45;}
+function workPlanAttachmentField(label,previous){
+  const old=Array.isArray(previous)?previous:[];
+  const bytes=old.filter(isWorkPlanPdf).reduce((total,file)=>total+Number(file.size||0),0);
+  const images=old.filter(file=>typeof file==='string').length;
+  return `<label>${escapeHtml(label)}<input type="file" accept="image/*,application/pdf,.pdf" name="attachments" multiple
+    data-old-count="${old.length}" data-old-pdf-bytes="${bytes}" data-old-images="${images}">
+    <small class="work-attachment-hint">最多6份（照片最多2張，PDF合計5 MB）。例如機具有效檢查資料、人員資格證明及荷重表；依實際工項及業主要求備齊。</small>
+    <small class="work-attachment-list" data-work-file-list></small></label>`;
+}
+async function prepareWorkPlanAttachments(files, previous, remove, user, planId, compressPhoto){
+  const attachments=remove?[]:[...(previous||[])], chunks=[];
+  if(attachments.some(file=>typeof file!=='string'&&!validWorkPlanPdf(file)))throw Error('原附件資料不完整，請核對原版本後再送出。');
+  if(attachments.length+files.length>WORK_PLAN_ATTACHMENTS_MAX)throw Error('附件最多6份；可勾選移除原附件後替換。');
+  let pdfBytes=attachments.filter(isWorkPlanPdf).reduce((sum,file)=>sum+file.size,0);
+  let images=attachments.filter(file=>typeof file==='string').length;
+  for(const file of files){
+    if(file.type==='application/pdf' || /\.pdf$/i.test(file.name||'')){
+      if(file.size<5 || pdfBytes+file.size>WORK_PLAN_PDF_MAX_BYTES)throw Error('PDF 附件合計不得超過5 MB，請先壓縮或分批整理。');
+      const bytes=new Uint8Array(await file.arrayBuffer());
+      if(bytes.length!==file.size || !isPdfHeader(bytes))throw Error('附件不是有效的 PDF 檔案格式。');
+      const manifest={kind:WORK_PLAN_PDF_KIND,fileId:'PDF-'+crypto.randomUUID().replaceAll('-','').toLowerCase(),name:workPlanPdfName(file.name),
+        size:bytes.length,sha256:await workPlanPdfHash(bytes),parts:Math.ceil(bytes.length/WORK_PLAN_PDF_CHUNK_BYTES)};
+      for(let index=0;index<manifest.parts;index++){
+        const part=bytes.subarray(index*WORK_PLAN_PDF_CHUNK_BYTES,(index+1)*WORK_PLAN_PDF_CHUNK_BYTES);
+        chunks.push({id:workPlanPdfPartId(manifest,index),data:{kind:WORK_PLAN_PDF_CHUNK_KIND,fileId:manifest.fileId,index,parts:manifest.parts,
+          data:bytesToBase64(part),planId,status:'pending',submittedBy:user.email}});
+      }
+      attachments.push(manifest);pdfBytes+=bytes.length;
+    }else{
+      if(images>=2)throw Error('照片附件最多2張；其餘佐證可使用 PDF。');
+      if(!file.type?.startsWith('image/') && !/\.(jpe?g|png|webp|heic|heif|gif|bmp)$/i.test(file.name||''))throw Error('附件僅支援照片或 PDF。');
+      if(typeof compressPhoto!=='function')throw Error('無法處理照片附件。');
+      attachments.push(await compressPhoto(file));images++;
+    }
+  }
+  return {attachments,chunks};
+}
+async function decodeWorkPlanPdf(file,readPart) {
+  if(!validWorkPlanPdf(file))throw Error('PDF 附件資料不完整或格式錯誤。');
+  const bytes=new Uint8Array(file.size);
+  for(let index=0;index<file.parts;index++){
+    const part=await readPart(workPlanPdfPartId(file,index));
+    const size=Math.min(WORK_PLAN_PDF_CHUNK_BYTES,file.size-index*WORK_PLAN_PDF_CHUNK_BYTES);
+    if(!part || part.kind!==WORK_PLAN_PDF_CHUNK_KIND || part.fileId!==file.fileId || part.index!==index || part.parts!==file.parts ||
+      typeof part.data!=='string' || part.data.length!==Math.ceil(size/3)*4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(part.data))
+      throw Error('PDF 附件缺少資料，請重新整理或還原完整備份。');
+    const decoded=base64ToBytes(part.data);
+    if(decoded.length!==size)throw Error('PDF 附件大小不符。');
+    bytes.set(decoded,index*WORK_PLAN_PDF_CHUNK_BYTES);
+  }
+  if(!isPdfHeader(bytes) || await workPlanPdfHash(bytes)!==file.sha256)throw Error('PDF 附件驗證碼不符，已停止下載。');
+  return bytes;
+}
+async function validateWorkPlanPdfRows(rows){
+  const all=new Map(rows.map(row=>[row.id,row.data])), seen=new Map();
+  for(const row of rows)for(const file of row.data.attachments||[]){
+    if(!isWorkPlanPdf(file))continue;
+    if(!validWorkPlanPdf(file))throw Error('PDF 附件資料格式不符');
+    const identity=JSON.stringify([file.fileId,file.name,file.size,file.sha256,file.parts]);
+    if(seen.has(file.fileId)){
+      if(seen.get(file.fileId)!==identity)throw Error('PDF 附件版本資料不一致');
+      continue;
+    }
+    await decodeWorkPlanPdf(file,id=>all.get(id));
+    seen.set(file.fileId,identity);
+  }
+}
 // Refer to OSHA Construction Risk Assessment Technical Guidelines (3rd ed.), tables 7, 9, 12.
 const WORK_RISK_MATRIX = {
   id:'osha-construction-3x3-v1',
@@ -134,7 +226,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     </div>`;
   }
 
-  async function save(project, user, id, data, previous, review = false) {
+  async function save(project, user, id, data, previous, review = false, pdfChunks = []) {
     const current = () => ent.user?.uid===user.uid && getProj()?.id===project.id && writable(getProj());
     if (!current()) throw Error('專案已切換，請重新開啟');
     const changes = await withProject(getDb(), project, async (tx,ref,live)=>{
@@ -164,8 +256,11 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       }
       const next = {...prior,...data,id,updatedAt};
       if (new TextEncoder().encode(JSON.stringify(next)).length > 930*1024) throw Error('文件過大，請縮小圖片後再送出');
+      if(new Set(pdfChunks.map(chunk=>chunk.id)).size!==pdfChunks.length)throw Error('PDF 附件編號重複，請重試。');
       updates.unshift(next);
       for (const row of updates) tx.set(plans.doc(row.id),row);
+      // Metadata and file parts commit atomically; no orphaned partial PDF on rejected writes.
+      for(const chunk of pdfChunks)tx.set(plans.doc(chunk.id),chunk.data);
       return updates;
     });
     if (!current()) return;
@@ -217,9 +312,9 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       <button type="button" class="permit-action add-risk">＋ 新增作業步驟</button>
       ${area('emergency','緊急應變、通報聯絡人及救援動線')}
       <h3>配置圖與附件</h3>
-      ${previous ? '<p>新版沿用原圖與附件，重新選檔可替換。</p>':''}
+      ${previous ? '<p>新版沿用原圖及附件；新增附件預設保留原件，勾選清除原附件才會替換。</p>':''}
       <label>現場配置圖<input type="file" accept="image/*" name="diagram" ${previous?'':'required'}></label>
-      <label>補充附件（選填，最多兩張圖片）<input type="file" accept="image/*" name="attachments" multiple></label>
+      ${workPlanAttachmentField('補充附件（選填・照片或 PDF）',previous?.attachments)}
       ${previous?.attachments?.length ? '<label><input type="checkbox" name="removeFiles"> 清除原附件</label>':''}
       ${signature('planner','編製人簽名')}`, '送交主管審核', async (data,ink)=>{
         const value = key=>data.get(key).trim();
@@ -228,17 +323,16 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         if (type==='lifting' && (+details[6].value<+details[1].value || +details[6].value>+details[5].value))
           throw Error('請核對吊物重量、總吊重與該工況額定荷重');
         const files = data.getAll('attachments').filter(file=>file.size);
-        if (files.length>2) throw Error('最多上傳兩張補充附件');
+        const prepared=await prepareWorkPlanAttachments(files,previous?.attachments,data.has('removeFiles'),user,id,compressInspectionPhoto);
         const fields = ['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'];
         const row = {...Object.fromEntries(fields.map(key=>[key,value(key)])),type,title,root,revision,
           project:project.name, client:project.client || '',status:'pending',details,risks:entries,...ratings,
           reason:previous?value('reason'):'初版',replaces:previous?.status==='approved'?previous.id:previous?.replaces || '',
           planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:ink('planner'),
           diagram:data.get('diagram').size ? await compressInspectionPhoto(data.get('diagram')) : previous?.diagram,
-          attachments:files.length ? await Promise.all(files.map(compressInspectionPhoto)) :
-            data.has('removeFiles')?[]:previous?.attachments || []};
+          attachments:prepared.attachments};
         if (!row.diagram) throw Error('請上傳配置圖');
-        await save(project,user,id,row,previous);
+        await save(project,user,id,row,previous,false,prepared.chunks);
       });
     workRiskBind(form,riskLine);
   }
@@ -301,7 +395,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${area('controls','停工條件、改善／複核及執行佐證說明',previous?.controls)}
       ${area('emergency','緊急應變與救援安排',previous?.emergency)}
       <label>現場照片或配置圖（選填）<input type="file" accept="image/*" name="diagram"></label>
-      <label>佐證附件（選填，最多兩張圖片）<input type="file" accept="image/*" name="attachments" multiple></label>
+      ${workPlanAttachmentField('佐證附件（選填・照片或 PDF）',previous?.attachments)}
+      ${previous?.attachments?.length ? '<label><input type="checkbox" name="removeFiles"> 清除原附件（未勾選則保留原件）</label>':''}
       <p>本紀錄需保存至少三年，通報須另外於官方指定平台完成；核備不是政府核准或作業許可。</p>
       ${signature('planner','評估人簽名')}`,'送交主管核備',async (data,ink)=>{
         const value=key=>String(data.get(key)||'').trim();
@@ -309,16 +404,16 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         const riskChecks=data.getAll('riskStatus');
         if (entries.length!==riskChecks.length || riskChecks.some(v=>!['尚未確認','已查核','未通過、待改善'].includes(v))) throw Error('請完整填寫逐項評估');
         const files=data.getAll('attachments').filter(file=>file.size);
-        if (files.length>2) throw Error('最多上傳兩張佐證附件');
+        const prepared=await prepareWorkPlanAttachments(files,previous?.attachments,data.has('removeFiles'),user,id,compressInspectionPhoto);
         const row={...Object.fromEntries(['task','location','contractor','period','manager','criteria','procedure','controls','emergency'].map(k=>[k,value(k)])),
           type:'article213',title,root,revision,project:project.name,client:project.client||'',recipient:'企業內部核備',
           status:'pending',details:presets.map(p=>({label:p.name,value:p.scope})),risks:entries,riskChecks,...ratings,
           article213PresetIds:presets.map(p=>p.id),reason:previous?value('reason'):'初版',
           replaces:previous?.status==='approved'?previous.id:previous?.replaces||'',
           planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:ink('planner'),
-          diagram:data.get('diagram')?.size?await compressInspectionPhoto(data.get('diagram')):'',
-          attachments:await Promise.all(files.map(compressInspectionPhoto))};
-        await save(project,user,id,row,previous);
+          diagram:data.get('diagram')?.size?await compressInspectionPhoto(data.get('diagram')):previous?.diagram||'',
+          attachments:prepared.attachments};
+        await save(project,user,id,row,previous,false,prepared.chunks);
       });
     workRiskBind(form,quickRiskLine);
   }
@@ -337,17 +432,54 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
       ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
-      ['附件',row.attachments.length ? row.attachments.map((file,i)=>image('附件 '+(i+1),file)) : [line('附件','無補充附件')]],
+      ['附件',(row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
+        line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : [line('附件','無補充附件')]],
       ['簽核紀錄',[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt),signatureLine('編製人簽名',row.plannerInk),
         line('專案審核',row.review || '待審核'),signatureLine('主管簽名',row.reviewInk),workPaperReviewHtml()]],
     ];
   }
 
+  // Preserve all entered text in A4; split an unusually long row by content rather than shrinking type.
+  function printablePlanSections(row){
+    const line=(label,value)=>`<div><strong>${esc(label)}</strong><span>${esc(value)}</span></div>`;
+    const chunkText=(label,value)=>{
+      const result=[];let text='',count=0,newlines=0;
+      const flush=()=>{result.push(line(label+(result.length?'（續）':''),text));text='';count=0;newlines=0;};
+      for(const ch of String(value??'')){
+        if(count>=350 || newlines>=14)flush();
+        text+=ch;count++;if(ch==='\n')newlines++;
+      }
+      if(text||!result.length)flush();
+      return result;
+    };
+    let riskIndex=0;
+    return sections(row).map(([heading,rows])=>[heading,rows.flatMap(html=>{
+      if(!html)return [];
+      const template=document.createElement('template');template.innerHTML=html;
+      const block=template.content.firstElementChild;
+      if(!block)return [html];
+      if(block.classList.contains('plan-risk-table')){
+        const index=riskIndex++,risk=row.risks[index];
+        const content=risk.join('\n');
+        if(content.length<=850 && (content.match(/\n/g)||[]).length<=14)return [html];
+        return [...risk.flatMap((value,i)=>chunkText((index+1)+'. '+riskLabels[i],value)),
+          ...(row.type==='article213'?chunkText((index+1)+'. 措施執行查核',row.riskChecks?.[index]||'尚未確認'):[])];
+      }
+      const key=block.querySelector(':scope > strong'),value=block.querySelector(':scope > span');
+      if(!key || !value || value.children.length || block.classList.contains('work-paper-review'))return [html];
+      const text=value.textContent;
+      return text.length>350 || (text.match(/\n/g)||[]).length>14?chunkText(key.textContent,text):[html];
+    })]);
+  }
+
   function view(id) {
     const row = find(id), project = getProj(), user = ent.user;
     if (!row || !user || !window.isEnterprisePlanActive()) return;
+    const downloads=(row.attachments||[]).map((file,index)=>isWorkPlanPdf(file)?
+      action('下載原始 PDF：'+file.name,`workPermits.plans.downloadAttachment('${eventArg(id)}',${index})`):'').filter(Boolean).join('');
     const sheet = `<p>${esc(id)} · ${esc(statuses[row.status])}</p>`+sections(row).map(([title,lines])=>
-      `<h3>${title}</h3><article class="permit-sheet">${lines.join('')}</article>`).join('');
+      `<h3>${title}</h3><article class="permit-sheet">${lines.join('')}</article>`).join('')+
+      (downloads?`<div class="work-pdf-downloads">${downloads}</div>`:'');
     if (!writable(project) || !isPmOrAdmin(project) || row.status!=='pending') return dialog(name(row),sheet);
     dialog(name(row),sheet+`${row.type==='article213'?'<p>主管核備僅確認評估紀錄，不表示現場查驗通過或准予開工。</p>':''}<label>主管審核<select name="decision" required><option value="">請選擇</option>
       <option value="approved">核准</option><option value="rejected">退回修訂</option></select></label>
@@ -355,6 +487,28 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         await save(project,user,id,{status:data.get('decision'),reviewInk:ink('review'),
           review:user.name+' ｜ '+user.email+' ｜ '+new Date().toISOString()+'\n'+data.get('comment')},row,true);
       });
+  }
+
+  async function downloadAttachment(id,index){
+    const project=getProj(),user=ent.user;
+    const current=()=>ent.user?.uid===user?.uid && getProj()?.id===project?.id && window.isEnterprisePlanActive();
+    if(!project || !user || !current())return;
+    try{
+      const ref=getDb().collection('projects').doc(project.id).collection('plans');
+      const doc=await ref.doc(id).get({source:'server'});
+      const file=doc.data()?.attachments?.[index];
+      if(!doc.exists || !validWorkPlanPdf(file) || !current())throw Error('查無可下載的 PDF 附件。');
+      showToast('正在核對並下載原始附件…','info');
+      const bytes=await decodeWorkPlanPdf(file,async partId=>{
+        if(!current())throw Error('帳號或專案已切換。');
+        const part=await ref.doc(partId).get({source:'server'});
+        if(part.metadata?.fromCache)throw Error('尚未取得伺服器附件。');
+        return part.data();
+      });
+      if(!current())throw Error('帳號或專案已切換。');
+      triggerBlobDownload(new Blob([bytes],{type:'application/pdf'}),file.name);
+      showToast('PDF 附件驗證及下載完成','success');
+    }catch(e){showToast('附件下載失敗：'+e.message,'error');}
   }
 
   async function pdf(id) {
@@ -378,7 +532,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         // Compact independent assessment PDF, no redundant plan cover or index.
         let sheet=addPage('自主風險評估紀錄');
         await document.fonts.ready;
-        for (const [heading,lines] of sections(row)) {
+        for (const [heading,lines] of printablePlanSections(row)) {
           if (heading==='附件' && !row.attachments.length) continue;
           for (const [i,html] of lines.entries()) {
             if (!html) continue;
@@ -398,10 +552,13 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       } else {
       const cover = addPage(name(row));
       cover.parentElement.classList.add('plan-cover');
-      cover.innerHTML = [row.project,row.task,row.contractor,row.period,'送審單位　'+row.recipient].map(text=>`<p>${esc(text)}</p>`).join('');
+      cover.innerHTML = [row.project,row.task,row.contractor,row.period,'送審單位　'+row.recipient].map(value=>{
+        const text=String(value||'');
+        return `<p>${esc(text.length>100?text.slice(0,100)+'…（詳工程概要）':text)}</p>`;
+      }).join('');
       const index = addPage('目錄');
       await document.fonts.ready;
-      for (const [heading,lines] of sections(row)) {
+      for (const [heading,lines] of printablePlanSections(row)) {
         toc.push([heading,pages.length+1]);
         let sheet = addPage(heading);
         for (const html of lines) {
@@ -437,5 +594,5 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       openPermit(row.type,row);
     }
   }
-  return {panel,edit,view,pdf,issue,quickSelected};
+  return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment};
 }
