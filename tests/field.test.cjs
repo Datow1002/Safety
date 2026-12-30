@@ -1653,6 +1653,37 @@ test('legacy single and multi equipment details retain original values for a new
   assert.deepEqual(result.both.operations[1].links,[{cargo:'L02',qty:'1'}]);
 });
 
+test('header account name collapses when cramped and restores when room returns',async t=>{
+  const {host:p}=await fixture(t);
+  const name='測試工程師（完整姓名）';
+  await p.evaluate(name=>{
+    window.brandProfile.name='測試工程有限公司';applyBrandProfileToUi();
+    Object.assign(googleAuthState,{accessToken:'fixture',expiresAt:Date.now()+3600000,user:{name,email:'qa@example.invalid',picture:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xn0sAAAAASUVORK5CYII='}});
+    updateGoogleAccountUi();
+  },name);
+  const pill=p.locator('#googleUserHeaderPill'),label=p.locator('#googleUserNameText');
+  assert.equal(await pill.isVisible(),true);
+  assert.equal(await label.isVisible(),false);
+  assert.equal(await p.locator('#googleUserAvatar').isVisible(),true);
+  assert.equal(await pill.getAttribute('aria-label'),'Google 帳號：'+name);
+  await pill.click();assert.equal(await p.locator('#accountPopover').isVisible(),true);
+  assert.equal(await p.locator('#popName').textContent(),name);
+  await pill.click();assert.equal(await p.locator('#accountPopover').isVisible(),false);
+  await p.evaluate(()=>{googleAuthState.user.name='測試工程師';updateGoogleAccountUi();});
+  assert.equal(await label.isVisible(),false);
+  await p.setViewportSize({width:1440,height:900});
+  await label.waitFor({state:'visible'});
+  assert.equal(await label.textContent(),'測試工程師');
+  await p.setViewportSize({width:320,height:700});
+  await p.evaluate(()=>{applyUserFontScale('xxl');googleAuthState.user.picture='';updateGoogleAccountUi();});
+  assert.equal(await label.isVisible(),false);
+  assert.equal(await p.locator('#googleUserInitial').isVisible(),true);
+  await p.setViewportSize({width:1440,height:900});
+  await p.evaluate(()=>applyUserFontScale('auto'));
+  assert.equal(await label.isVisible(),true);
+  assert.equal(await p.locator('#googleUserInitial').isVisible(),true);
+});
+
 test('professional workbench is first for enterprise, preserves existing tabs and routes to original actions',async t=>{
   const p=await permitFixture(t);
   const mount=p.locator('#professionalWorkbenchMount');

@@ -154,6 +154,7 @@ function applyBrandProfileToUi() {
   setLogoPair('headerBrandLogoImg', 'headerBrandDefaultIcon');
   setLogoPair('guestBrandLogoImg', 'guestBrandDefaultIcon');
   setLogoPair('brandLogoPreviewImg', 'brandLogoPreviewIcon');
+  fitGoogleAccountHeader();
 }
 
 let brandSettingsDraft = null;
@@ -511,6 +512,7 @@ function detectDeviceDynamicTypeScale() {
 function applyUserFontScale(modeId) {
   const mode = FONT_SCALE_MODES.find((m) => m.id === modeId) || FONT_SCALE_MODES[0];
   document.documentElement.style.setProperty('--user-font-scale', String(mode.mult));
+  fitGoogleAccountHeader();
   try {
     localStorage.setItem(STORAGE_KEYS.FONT_SCALE, mode.id);
   } catch (e) {}
@@ -1241,7 +1243,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     window.visualViewport.addEventListener('resize', onVvChange);
     window.visualViewport.addEventListener('scroll', onVvChange);
   }
+  document.fonts?.ready.then(fitGoogleAccountHeader);
   window.addEventListener('resize', () => {
+    fitGoogleAccountHeader();
     if (window.activeTab === 1) requestAnimationFrame(autoResizeAllTextareas);
     if (window.isPcSplitMode && innerWidth < 1280) togglePcSplitMode();
     if (window.activeTab === 2) resizeCanvasPreserveInk(inlineSigCanvas, inlineSigCtx);

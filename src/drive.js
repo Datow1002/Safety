@@ -316,6 +316,18 @@ function signOutGoogleAccount(silent = false) {
   if (!silent) showToast('已登出 Google 帳號', 'info');
 }
 
+// Keep the account label only when the full text fits without squeezing the company name.
+function fitGoogleAccountHeader() {
+  const pill = document.getElementById('googleUserHeaderPill');
+  const name = document.getElementById('googleUserNameText');
+  const brand = document.getElementById('headerBrandTitle');
+  if (!pill || !name || !pill.getClientRects().length) return;
+  name.classList.remove('hidden');
+  const clipped = name.scrollWidth > name.clientWidth ||
+    (brand && brand.scrollWidth > brand.clientWidth);
+  name.classList.toggle('hidden', clipped);
+}
+
 function updateGoogleAccountUi() {
   const isNative = isGasNativeMode() && window.gasNativeState.connected;
   const connected = isNative || isPersonalDriveConnected();
@@ -343,7 +355,9 @@ function updateGoogleAccountUi() {
     signInBtn.classList.add('hidden');
     userPill.classList.remove('hidden');
     userPill.classList.add('flex');
-    nameText.textContent = user.name || user.email;
+    nameText.textContent = user.name || user.email || '個人帳號';
+    userPill.setAttribute('aria-label', 'Google 帳號：' + nameText.textContent);
+    userPill.title = nameText.textContent;
     if (user.picture) {
       avatar.src = user.picture;
       avatar.classList.remove('hidden');
@@ -353,6 +367,7 @@ function updateGoogleAccountUi() {
       initial.classList.remove('hidden');
       initial.textContent = (user.name || user.email || 'G').charAt(0).toUpperCase();
     }
+    fitGoogleAccountHeader();
     document.getElementById('popName').textContent = user.name || '個人帳號';
     document.getElementById('popEmail').textContent = user.email || '';
     const popDriveLink = document.getElementById('popDriveFolderLink');
