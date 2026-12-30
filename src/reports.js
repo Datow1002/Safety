@@ -66,6 +66,8 @@ function computeMeetingIntegrityCode(m) {
       article213PresetId: m.article213PresetId,
       article213Checks: m.article213Checks || [],
       article213NoticeNo: m.article213NoticeNo || '',
+      ...(m.article213PresetIds ? {article213PresetIds:m.article213PresetIds} : {}),
+      ...(m.article213AssessmentRef ? {article213AssessmentRef:m.article213AssessmentRef,article213AssessmentWarning:m.article213AssessmentWarning || ''} : {}),
     } : {}),
     ws: m?.workSummary || '',
     wt: m?.weather || '',
@@ -258,6 +260,7 @@ function buildA4Page1Html(page1Sigs, totalSigsCount, totalPages, photoOpts = {},
           <th>主持人</th><td style="text-align:center; font-weight:700;">${escapeHtml(m.host || '-')}</td>
         </tr>
         ${m.permitRefs?.length ? `<tr><th>關聯許可</th><td colspan="5" style="overflow-wrap:anywhere;">${escapeHtml(m.permitRefs.join('、'))}</td></tr>` : ''}
+        ${m.article213AssessmentRef ? `<tr><th colspan="2">21-3 自主評估紀錄</th><td colspan="4" style="overflow-wrap:anywhere;">${escapeHtml(m.article213AssessmentRef)}<br>${escapeHtml(m.article213AssessmentWarning || '')}</td></tr>` : ''}
         ${m.article213NoticeNo ? `<tr><th colspan="2">第 21-3 條通報編號</th><td colspan="4" style="overflow-wrap:anywhere;">${escapeHtml(m.article213NoticeNo)}</td></tr>` : ''}
       </table>
 

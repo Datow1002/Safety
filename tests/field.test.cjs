@@ -797,7 +797,7 @@ test('enterprise Article 21-3 template opens a fresh meeting and preserves its n
   host.once('dialog', dialog => dialog.accept());
   await template.click();
   await host.waitForFunction(docNo => window.currentMeeting.docNo !== docNo, previous);
-  assert.equal(await host.locator('#inputArticle213NoticeNo').inputValue(), 'R-001');
+  assert.equal(await host.locator('#inputArticle213NoticeNo').inputValue(), '', 'do not silently reuse a project receipt');
   assert.equal(await host.locator('#inputWorkSummary').inputValue(), '易踏穿屋頂作業');
   assert.equal(await host.locator('#preChecksContainer select').count(), 6);
   assert.equal(await host.locator('#preChecksContainer select').last().inputValue(), '');
@@ -816,6 +816,7 @@ test('enterprise Article 21-3 template opens a fresh meeting and preserves its n
     const oldMeeting = { ...meeting };
     delete oldMeeting.article213NoticeNo;
     delete oldMeeting.article213PresetId;
+    delete oldMeeting.article213PresetIds;
     delete oldMeeting.article213Checks;
     window.enterpriseState.records = [
       { id: 'article', docNo: meeting.docNo, payload: meeting, workSummary: '屋頂告知', status: 'pending' },
@@ -1009,4 +1010,64 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await p.waitForSelector('#meetingPermitRefs');
   assert.match(await p.innerText('#meetingPermitRefs'),/PL-.*-R02/);
   assert.ok(await p.evaluate(()=>currentMeeting.hazards.includes('作業測試')));
+});
+
+
+test('21-3 grouped bank, quick self assessment, signed revision, PDF and combined TBM', async t=>{
+  const p=await permitFixture(t);
+  await p.getByText('作業計畫書',{exact:true}).click();
+  assert.equal(await p.locator('[name=quickRiskPreset]').count(),17);
+  const bank=await p.evaluate(()=>ENTERPRISE_PRESETS_21_3.map(p=>({id:p.id,group:p.group,scope:p.scope,clause:p.clause,paired:p.hazards.length===p.measures.length})));
+  assert.equal(new Set(bank.map(p=>p.id)).size,17);
+  assert.ok(bank.every(p=>p.scope&&p.clause&&p.paired));
+  assert.equal(bank.filter(p=>p.group==='confined').length,4);
+  await p.getByText('第 21-3 條｜自主風險評估快填').click();
+  await p.locator('summary').filter({hasText:/^墜落$/}).click();
+  await p.locator('[name=quickRiskPreset][value=fragile-roof]').check();
+  await p.locator('summary').filter({hasText:/^缺氧／中毒$/}).click();
+  await p.locator('[name=quickRiskPreset][value=confined-wastewater]').check();
+  await p.getByText('開始自主風險評估',{exact:true}).click();
+  const modal=p.locator('.permit-dialog');
+  const submit=modal.locator('[type=submit]');
+  assert.equal(await modal.locator('.plan-risk').count(),4);
+  assert.equal(await modal.locator('[name=risk2]').first().inputValue(),'');
+  assert.equal(await modal.locator('[name=risk4]').first().inputValue(),'');
+  assert.match(await modal.locator('[name=risk1]').first().inputValue(),/屋面/);
+  for(const key of ['location','period','procedure','criteria','controls','emergency']) await modal.locator('[name='+key+']').fill('示範測試資料');
+  for(const input of await modal.locator('[name=risk2]').all()) await input.selectOption('高');
+  for(const input of await modal.locator('[name=risk4]').all()) await input.selectOption('中');
+  for(const input of await modal.locator('[name=riskStatus]').all()) await input.selectOption('尚未確認');
+  await submit.click();
+  assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
+  await ink(p,'permit-planner');
+  await submit.click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await p.getByText('帶入 TBM',{exact:true}).count(),0);
+  await p.getByText('檢視與審核',{exact:true}).click();
+  assert.match(await modal.innerText(),/尚未確認/);
+  await modal.locator('[name=decision]').selectOption('approved');
+  await modal.locator('[name=comment]').fill('核備評估紀錄，未完成現場查核');
+  await ink(p,'permit-review');
+  await submit.click();
+  await modal.waitFor({state:'hidden'});
+  const row=await p.evaluate(()=>enterpriseState.plans[0]);
+  assert.deepEqual(row.article213PresetIds,['fragile-roof','confined-wastewater']);
+  assert.equal(row.riskChecks.length,4);
+  assert.equal(row.status,'approved');
+  const download=p.waitForEvent('download',{timeout:30000});
+  await p.getByText('A4 PDF',{exact:true}).first().click();
+  assert.equal((await download).suggestedFilename(),row.id+'.pdf');
+  p.once('dialog',d=>d.accept());
+  await p.getByText('帶入 TBM',{exact:true}).click();
+  await p.waitForFunction(id=>currentMeeting.article213AssessmentRef===id,row.id);
+  const meeting=await p.evaluate(()=>currentMeeting);
+  assert.equal(meeting.article213NoticeNo,'');
+  assert.deepEqual(meeting.article213PresetIds,row.article213PresetIds);
+  assert.deepEqual(meeting.hazards,row.risks.map(r=>r[1]));
+  assert.deepEqual(meeting.measures,row.risks.map(r=>r[3]));
+  assert.equal(meeting.preChecks.length,0);
+  assert.match(await p.evaluate(()=>buildA4PagesPlan(currentMeeting).pagesHtml.join('')),new RegExp(row.id));
+  await p.evaluate(()=>cloneMeetingAsToday());
+  assert.equal(await p.evaluate(()=>currentMeeting.article213AssessmentRef||''),'');
+  assert.equal(await p.locator('#inputArticle213NoticeNo').inputValue(),'');
 });

@@ -38,6 +38,7 @@ function syncFormFromCurrentMeeting() {
     article213Fields.classList.toggle('hidden', !m.article213PresetId);
     byId('article213MeetingReminder').textContent = m.article213PresetId ? ARTICLE_21_3_REMINDER : '';
     byId('inputArticle213NoticeNo').value = m.article213NoticeNo || '';
+    byId('article213AssessmentLabel').textContent = m.article213AssessmentRef ? '關聯核備評估：'+m.article213AssessmentRef+'。'+(m.article213AssessmentWarning || '') : '尚未連動核備評估；請先完成自主評估及留檔。';
   }
   requestAnimationFrame(autoResizeAllTextareas);
 
@@ -276,7 +277,8 @@ function cloneMeetingAsToday(sourceDocNo = null) {
     ...(src.article213PresetId ? {
       article213PresetId: src.article213PresetId,
       article213Checks: [...(src.article213Checks || [])],
-      article213NoticeNo: src.article213NoticeNo || '',
+      ...(src.article213PresetIds ? {article213PresetIds:[...src.article213PresetIds]} : {}),
+      article213NoticeNo: '',
     } : {}),
     projectName: src.projectName || '',
     location: src.location || '',
