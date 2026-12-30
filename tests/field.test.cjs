@@ -934,6 +934,7 @@ test('enterprise work permits require signatures, review and current approval be
     await submit.click();
     await modal.waitFor({state:'hidden'});
     await p.getByText('檢視與審核',{exact:true}).click();
+    assert.match(await modal.locator('.work-paper-review').innerText(),/業主／監造紙本簽核（留白）/);
     await modal.locator('select').selectOption('approved');
     await modal.locator('[name=comment]').fill('核對完成');
     await ink(p,'permit-review');
@@ -989,6 +990,7 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await modal.waitFor({state:'hidden'});
   async function approve(){
     await p.getByText('檢視與審核',{exact:true}).click();
+    assert.match(await modal.locator('.work-paper-review').innerText(),/業主／監造紙本簽核（留白）/);
     await modal.locator('select').selectOption('approved');
     await modal.locator('[name=comment]').fill('完成審核');
     await ink(p,'permit-review');
@@ -1014,6 +1016,18 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await p.getByText('產生作業許可',{exact:true}).click();
   assert.equal(await modal.getAttribute('aria-label'),'吊掛作業許可單');
   assert.equal(await modal.locator('[name=task]').inputValue(),'作業測試');
+  await modal.getByText('關閉',{exact:true}).click();
+  await p.getByText('作業許可',{exact:true}).click();
+  assert.equal(await p.locator('#permitPlanSource option').count(),2,'only the current approved version is offered');
+  await p.locator('#permitPlanSource').selectOption({label:await p.locator('#permitPlanSource option').nth(1).innerText()});
+  await p.getByText('從核准計畫帶入',{exact:true}).click();
+  await modal.waitFor();
+  assert.equal(await modal.locator('[name=task]').inputValue(),'作業測試');
+  assert.equal(await modal.locator('[name=location]').inputValue(),'作業測試');
+  assert.equal(await modal.locator('[name=item1]').inputValue(),'100');
+  assert.equal(await modal.locator('[name=start]').inputValue(),'');
+  assert.equal(await modal.locator('[name=end]').inputValue(),'');
+  assert.equal(await modal.locator('input[type=checkbox]:checked').count(),0);
   await modal.locator('[name=start]').fill('08:00');
   await modal.locator('[name=end]').fill('17:00');
   for (const box of await modal.locator('input[type=checkbox]').all()) await box.check();
@@ -1066,6 +1080,7 @@ test('21-3 grouped bank, quick self assessment, signed revision, PDF and combine
   assert.equal(await p.getByText('帶入 TBM',{exact:true}).count(),0);
   await p.getByText('檢視與審核',{exact:true}).click();
   assert.match(await modal.innerText(),/尚未確認/);
+  assert.match(await modal.locator('.work-paper-review').innerText(),/業主／監造紙本簽核（留白）/);
   await modal.locator('[name=decision]').selectOption('approved');
   await modal.locator('[name=comment]').fill('核備評估紀錄，未完成現場查核');
   await ink(p,'permit-review');

@@ -128,6 +128,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     return `<div class="permit-panel">
       ${canEdit ? `<h3>新增作業計畫書</h3><div class="permit-types plan-types">${cards}</div>${article213Picker()}` : ''}
       <h3>計畫書與歷次版本</h3>
+      <p class="text-xs">A4 PDF 可列印，文件末尾預留業主／監造紙本簽核欄。</p>
       ${ent.detailErrors?.includes('plans') ? '<p role="alert">無法讀取計畫書，請確認專案權限。</p>' :
         records.join('') || '<p>核准後可從計畫書產生每日作業許可，再帶入工具箱會議。</p>'}
     </div>`;
@@ -338,7 +339,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
       ['附件',row.attachments.length ? row.attachments.map((file,i)=>image('附件 '+(i+1),file)) : [line('附件','無補充附件')]],
       ['簽核紀錄',[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt),signatureLine('編製人簽名',row.plannerInk),
-        line('專案審核',row.review || '待審核'),signatureLine('主管簽名',row.reviewInk),line('送審單位意見','　\n　\n　'),line('簽章與日期','　\n　\n　')]],
+        line('專案審核',row.review || '待審核'),signatureLine('主管簽名',row.reviewInk),workPaperReviewHtml()]],
     ];
   }
 
