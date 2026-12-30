@@ -1412,7 +1412,17 @@ test('phone work-plan entry keeps large editable controls and scrolls within the
   const longField=modal.locator('[name=detail7]');
   assert.equal(await longField.evaluate(el=>el.tagName),'TEXTAREA');
   assert.equal(await longField.getAttribute('maxlength'),'650');
+  await longField.evaluate(el=>{
+    el.dataset.delayedScrollCalls='0';
+    const scroll=el.scrollIntoView.bind(el);
+    el.scrollIntoView=(opts)=>{
+      if(opts?.behavior==='smooth')el.dataset.delayedScrollCalls=String(Number(el.dataset.delayedScrollCalls)+1);
+      return scroll(opts);
+    };
+  });
   await longField.fill('短文字');
+  await p.waitForTimeout(300);
+  assert.equal(await longField.getAttribute('data-delayed-scroll-calls'),'0','the global keyboard helper must not scroll the work-plan dialog again');
   const smallHeight=(await longField.boundingBox()).height;
   await longField.fill(Array.from({length:7},(_,i)=>'實際索具及查驗結果第'+(i+1)+'行').join('\n'));
   assert.ok((await longField.boundingBox()).height>smallHeight+30);

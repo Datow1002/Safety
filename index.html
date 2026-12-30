@@ -11851,6 +11851,13 @@ function initMobileKeyboardUx() {
     if (!el || !el.matches || !el.matches('input, textarea, select')) return;
     if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
     if (document.body.classList.contains('lock-scroll') || el.closest('#soloFullscreenModal, #guestFullscreenModal')) return;
+    
+    
+    if (el.closest('.work-plan-dialog')) {
+      clearTimeout(blurTimer);
+      document.body.classList.remove('kb-open');
+      return;
+    }
     clearTimeout(blurTimer);
     document.body.classList.add('kb-open');
     setTimeout(() => {
