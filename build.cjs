@@ -314,6 +314,7 @@ async function build() {
     'relay',
     'guest',
     'crypto',
+    'plan-examples',
     'plans',
     'permits',
     'projects',

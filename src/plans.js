@@ -336,6 +336,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         await save(project,user,id,row,previous,false,prepared.chunks);
       });
     workRiskBind(form,riskLine);
+    bindWorkPlanExample(form,type);
   }
 
   function article213Picker() {
@@ -417,6 +418,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         await save(project,user,id,row,previous,false,prepared.chunks);
       });
     workRiskBind(form,quickRiskLine);
+    bindWorkPlanExample(form,'article213',presets);
   }
   function sections(row) {
     const line = (key,value) => `<div><strong>${esc(key)}</strong><span>${esc(value)}</span></div>`;
