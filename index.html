@@ -12650,12 +12650,38 @@ const now = new Date(), z = (n) => String(n).padStart(2, '0');
 const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
 return `<div style="display:flex; justify-content:space-between; align-items:center; font-size:7.5px; color:#64748b; margin-top:3px; padding:0 2px; font-family:monospace;"><span>檢核碼 (SHA-256)：${code} ｜ ${srcText}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div>`;
 }
+
+
+
+let cachedReportWatermark = null;
 function buildFreePlanWatermarkHtml() {
   if (typeof window.isFreePlanActive !== 'function' || !window.isFreePlanActive()) return '';
-  const text = escapeHtml(window.FREE_PLAN_LIMITS?.watermarkText || '工安簽TBM 免費版');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="260" height="160"><text x="50%" y="50%" fill="#0f172a" fill-opacity="0.11" font-size="18" font-weight="700" font-family="sans-serif" text-anchor="middle" dominant-baseline="middle" transform="rotate(-24 130 80)">${text}</text></svg>`;
-  const bgUrl = `url('data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}')`;
-  return `<div style="position:absolute; top:0; left:0; right:0; bottom:0; pointer-events:none; z-index:20; background-image:${bgUrl}; background-repeat:repeat; background-position:center;"></div>`;
+  const text = String(window.FREE_PLAN_LIMITS?.watermarkText || '工安簽TBM 免費版');
+  const overlay = 'position:absolute; top:0; left:0; right:0; bottom:0; pointer-events:none; z-index:20;';
+  try {
+    if (cachedReportWatermark?.text !== text) {
+      const tile = document.createElement('canvas');
+      tile.width = 520;
+      tile.height = 320;
+      const ctx = tile.getContext('2d');
+      if (!ctx) throw Error('watermark canvas unavailable');
+      ctx.scale(2,2);
+      ctx.translate(130,80);
+      ctx.rotate(-24 * Math.PI / 180);
+      ctx.fillStyle = 'rgba(15,23,42,0.11)';
+      ctx.font = '700 18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text,0,0);
+      const png = tile.toDataURL('image/png');
+      if (!png.startsWith('data:image/png;base64,')) throw Error('watermark raster unavailable');
+      cachedReportWatermark = {text,png};
+    }
+    return `<div data-report-watermark style="${overlay} background-image:url('${cachedReportWatermark.png}'); background-size:260px 160px; background-repeat:repeat; background-position:center;"></div>`;
+  } catch (_) {
+    const cells = Array.from({length:21},()=>`<span style="transform:rotate(-24deg); font:700 18px sans-serif; color:rgba(15,23,42,.11); text-align:center;">${escapeHtml(text)}</span>`).join('');
+    return `<div data-report-watermark style="${overlay} display:grid; grid-template-columns:repeat(3,1fr); grid-template-rows:repeat(7,1fr); align-items:center;">${cells}</div>`;
+  }
 }
 
 
