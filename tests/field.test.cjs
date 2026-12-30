@@ -1041,7 +1041,7 @@ test('enterprise work permits require signatures, review and current approval be
     await modal.locator('[name=start]').fill('07:30');
     await modal.locator('[name=end]').fill('17:30');
     for (const input of await modal.locator('input[type=text],textarea').all()) await input.fill('測試作業');
-    for (const input of await modal.locator('input[type=number]').all()) await input.fill('100');
+    for (const input of await modal.locator('input[type=number]').all()) await input.fill(await input.getAttribute('data-transport-quantity')!==null?'1':'100');
     for (const box of await modal.locator('input[type=checkbox]').all()) await box.check();
     if (type === 'lifting') await modal.locator('[type=file]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
     await submit.click();
@@ -1100,7 +1100,7 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await modal.locator('input[type=text],textarea').evaluateAll(fields=>{
     for(const field of fields) field.value='作業測試';
   });
-  for (const input of await modal.locator('input[type=number]').all()) await input.fill('100');
+  for (const input of await modal.locator('input[type=number]').all()) await input.fill(await input.getAttribute('data-transport-quantity')!==null?'1':'100');
   const multiline='索具識別與查驗紀錄\n保留第二行實際檢點';
   await modal.locator('[name=detail7]').fill(multiline);
   await modal.locator('[name=risk0]').first().fill('實際施工順序測試。'.repeat(45));
@@ -1129,8 +1129,8 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await submit.click();
   await modal.waitFor({state:'hidden'});
   const uploaded=await p.evaluate(()=>({plan:enterpriseState.plans[0],parts:[...qaPlanRows.values()].filter(r=>r.kind==='work-plan-pdf-chunk-v1')}));
-  assert.match(uploaded.plan.details[8].value,/姓名：測試操作員\n作業資格／證明編號：QA-123\n聯絡電話：0900-000-000/);
-  assert.match(uploaded.plan.details[9].value,/姓名：測試第二位/);
+  assert.match(uploaded.plan.details.find(x=>x.key==='起重機操作人員').value,/姓名：測試操作員\n作業資格／證明編號：QA-123\n聯絡電話：0900-000-000/);
+  assert.match(uploaded.plan.details.find(x=>x.key==='吊掛人員').value,/姓名：測試第二位/);
   assert.equal(uploaded.plan.attachments[0].name,'QA-機具檢查證明.pdf');
   assert.match(uploaded.plan.attachments[1],/^data:image\/jpeg;base64,/);
   assert.equal(uploaded.parts.length,2);
@@ -1514,97 +1514,138 @@ test('each plan offers a read-only example on the header without changing any ac
   assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
 
-test('multiple lifting and moving equipment stay independent, validate each item and follow approved plans to permits',async t=>{
+
+test('one machine can serve several loads and separate work conditions, preserved in A4 and permits',async t=>{
   const p=await permitFixture(t);
   await p.getByText('作業計畫書',{exact:true}).click();
-  const modal=p.locator('.permit-dialog'),items=modal.locator('[data-work-equipment-item]');
+  const modal=p.locator('.permit-dialog'), machines=modal.locator('[data-transport-card=machines]'),
+    cargo=modal.locator('[data-transport-card=cargo]'),ops=modal.locator('[data-transport-card=operations]');
   for(const type of ['lifting','moving']){
     await p.locator('.plan-types button[onclick*="'+type+'"]').click();
-    assert.equal(await items.count(),1);
-    await items.first().locator('textarea').first().fill('QA-AHU-01');
-    await modal.locator('[data-equipment-add]').first().click();
-    assert.equal(await items.count(),2);
-    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'');
-    await items.nth(1).locator('textarea').first().fill('QA-AHU-02');
-    await modal.locator('[data-equipment-add]').last().click();
-    await items.nth(2).locator('textarea').first().fill('QA-AHU-03');
-    p.once('dialog',d=>d.dismiss());
-    await items.nth(1).locator('[data-equipment-remove]').click();
-    assert.equal(await items.count(),3);
-    p.once('dialog',d=>d.accept());
-    await items.nth(1).locator('[data-equipment-remove]').click();
-    assert.equal(await items.count(),2);
-    assert.match(await items.nth(1).locator('legend').first().innerText(),/設備 2/);
-    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'QA-AHU-03');
-    assert.equal(await items.first().locator('textarea').first().inputValue(),'QA-AHU-01');
-    assert.equal(await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+2),true);
+    assert.equal(await machines.count(),1);assert.equal(await cargo.count(),1);assert.equal(await ops.count(),1);
+    await machines.first().locator('[name=detailTransportM01Name]').fill('QA-共用機具');
+    await cargo.first().locator('[name=detail0]').fill('QA-AHU-01');
+    await modal.locator('[data-transport-add=cargo]').click();
+    assert.equal(await cargo.count(),2);
+    const secondId=await cargo.nth(1).getAttribute('data-transport-id');
+    await cargo.nth(1).locator('textarea').first().fill('QA-管材');
+    await modal.locator('[data-transport-add=operations]').click();
+    assert.equal(await ops.count(),2);
+    const op2=await ops.nth(1).getAttribute('data-transport-id');
+    await ops.nth(1).locator('[data-transport-ref=machines]').selectOption('M01');
+    await ops.nth(1).locator('[data-transport-ref=cargo]').selectOption(secondId);
     await modal.locator('[name=riskMethod]').selectOption('manual');
     await modal.locator('input[type=text],textarea').evaluateAll(fields=>{
       for(const field of fields)if(!field.value)field.value='設備測試';
     });
-    for(const input of await modal.locator('input[type=number]').all())await input.fill('100');
-    const extraNumbers=items.nth(1).locator('input[type=number]');
-    await extraNumbers.first().fill('200');
+    for(const input of await modal.locator('input[type=number]').all())await input.fill(await input.getAttribute('data-transport-quantity')!==null?'1':'100');
+    const extraWeight=cargo.nth(1).locator('input[type=number]:not([data-transport-quantity])');
+    await extraWeight.fill('200');
     if(type==='lifting'){
-      await extraNumbers.nth(3).fill('300');
-      await extraNumbers.nth(4).fill('190');
-      await p.waitForFunction(()=>document.querySelector('[data-work-review-warning]').textContent.includes('設備 2：'));
+      const numbers=ops.nth(1).locator('input[type=number]:not([data-transport-quantity])');
+      await numbers.nth(2).fill('300');await numbers.nth(3).fill('190');
+      await p.waitForFunction(()=>document.querySelector('[data-work-review-warning]').textContent.includes('W02：'));
     }
     await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
     await ink(p,'permit-planner');
     if(type==='lifting'){
       await modal.locator('[type=submit]').click();
-      assert.match(await modal.locator('[role=alert]').innerText(),/設備 2.*吊物重量/);
-      await extraNumbers.nth(4).fill('230');
+      assert.match(await modal.locator('[role=alert]').innerText(),/W02.*本次物件重量/);
+      await ops.nth(1).locator('input[type=number]:not([data-transport-quantity])').nth(3).fill('230');
     }
     await modal.locator('[type=submit]').click();
     await modal.waitFor({state:'hidden'});
     const record=await p.evaluate(type=>enterpriseState.plans.find(r=>r.type===type),type);
-    const count=type==='lifting'?16:9;
-    assert.equal(record.details.length,count*2);
-    assert.equal(record.details[0].value,'QA-AHU-01');
-    assert.equal(record.details[count].value,'QA-AHU-03');
-    assert.match(record.details[count].label,/^設備 2｜/);
-    assert.equal(record.details[count+1].value,'200');
+    assert.equal(record.details.filter(x=>x.section==='machines'&&x.key==='name').length,1);
+    assert.deepEqual(record.details.filter(x=>x.key==='machineRef').map(x=>x.ref),['M01','M01']);
+    assert.deepEqual(record.details.filter(x=>x.key==='cargoRef').map(x=>x.ref),['L01',secondId]);
+    assert.deepEqual(record.details.filter(x=>x.section==='cargo'&&x.key==='name').map(x=>x.value),['QA-AHU-01','QA-管材']);
     const row=p.locator('.permit-row').filter({hasText:record.id});
     await row.getByText('檢視與審核',{exact:true}).click();
-    assert.match(await modal.innerText(),/設備 1｜/);
-    assert.match(await modal.innerText(),/設備 2｜/);
-    assert.match(await modal.innerText(),/QA-AHU-03/);
+    assert.match(await modal.innerText(),/M01｜機具名稱／識別/);
+    assert.match(await modal.innerText(),/QA-管材/);
     await modal.locator('select[name=decision]').selectOption('approved');
     await modal.locator('[name=comment]').fill('測試核對');
     await ink(p,'permit-review');
-    await modal.locator('[type=submit]').click();
-    await modal.waitFor({state:'hidden'});
-    // Revision reopens every item, without touching the approved version.
+    await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+    // Revisions preserve ids, names, and references. Approved versions are not rewritten.
     await row.getByText('建立新版',{exact:true}).click();
-    assert.equal(await items.count(),2);
-    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'QA-AHU-03');
+    assert.equal(await machines.count(),1);assert.equal(await cargo.count(),2);assert.equal(await ops.count(),2);
+    assert.equal(await cargo.nth(1).locator('textarea').first().inputValue(),'QA-管材');
+    assert.equal(await ops.nth(1).locator('[data-transport-ref=machines]').inputValue(),'M01');
+    assert.equal(await ops.nth(1).locator('[data-transport-ref=cargo]').inputValue(),secondId);
     await modal.getByText('關閉',{exact:true}).click();
-    // The A4/ZIP renderer gets both equipment sections with actual saved values.
     const printed=await p.evaluate(async id=>{
       const original=window.html2canvas,seen=[];
       window.html2canvas=async(el,opts)=>{seen.push(el.textContent);return original(el,opts);};
       try {await workPermits.plans.pdf(id);return seen.join('\n');}
       finally {window.html2canvas=original;}
     },record.id);
-    assert.match(printed,/設備 1｜.*QA-AHU-01/s);
-    assert.match(printed,/設備 2｜.*QA-AHU-03/s);
+    assert.match(printed,/M01｜機具名稱／識別.*QA-共用機具/s);
+    assert.match(printed,/L02｜物件名稱／設備編號.*QA-管材/s);
+    assert.match(printed,/W02｜選用機具.*M01｜QA-共用機具/s);
     await row.getByText('產生作業許可',{exact:true}).click();
-    assert.equal(await items.count(),2);
-    assert.equal(await items.nth(1).locator('textarea').first().inputValue(),'QA-AHU-03');
-    assert.equal(await modal.locator('[data-equipment-add]').count(),0);
+    assert.equal(await machines.count(),1);assert.equal(await cargo.count(),2);assert.equal(await ops.count(),2);
+    assert.equal(await ops.nth(1).locator('[data-transport-ref=machines]').inputValue(),'M01');
+    assert.equal(await ops.nth(1).locator('[data-transport-ref=cargo]').inputValue(),secondId);
+    assert.equal(await modal.locator('[data-transport-add]').count(),0);
     assert.equal(await modal.locator('input[type=checkbox]:checked').count(),0);
-    await modal.locator('[name=start]').fill('08:00');
-    await modal.locator('[name=end]').fill('17:00');
+    await modal.locator('[name=start]').fill('08:00');await modal.locator('[name=end]').fill('17:00');
     for(const box of await modal.locator('input[type=checkbox]').all())await box.check();
-    await ink(p,'permit-applicant');
-    await modal.locator('[type=submit]').click();
-    await modal.waitFor({state:'hidden'});
+    await ink(p,'permit-applicant');await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
     const permit=await p.evaluate(type=>enterpriseState.permits.find(r=>r.type===type),type);
-    assert.equal(permit.details.length,(type==='lifting'?13:6)*2);
-    assert.equal(permit.details.filter(item=>/^設備 2｜/.test(item.label))[0].value,'QA-AHU-03');
+    assert.deepEqual(permit.details.filter(x=>x.key==='machineRef').map(x=>x.ref),['M01','M01']);
+    assert.deepEqual(permit.details.filter(x=>x.key==='cargoRef').map(x=>x.ref),['L01',secondId]);
     assert.equal(permit.planId,record.id);
     await p.getByText('作業計畫書',{exact:true}).click();
   }
+});
+
+test('legacy single and multi equipment details retain original values for a new transport revision',async t=>{
+  const p=await permitFixture(t);
+  const result=await p.evaluate(()=>{
+    const type='lifting',labels=[...PERMIT_TYPES[type].fields,...WORK_PLANS[type].slice(1)];
+    const one=labels.map((label,i)=>({label,value:i===0?'原始吊物 A；尺寸 2×1 m':i===1?'123':i===2?'原始吊車規格':i===8?'王工\n原始證號':'原始 '+i}));
+    const two=one.map((item,i)=>({label:'設備 2｜'+item.label,value:i===0?'原始管材 B':i===1?'456':item.value}));
+    const original=JSON.stringify([...one,...two]),both=workTransportInitial(type,labels,[...one,...two]);
+    const single=workTransportInitial(type,labels,one);
+    return {both,single,unchanged:original===JSON.stringify([...one,...two])};
+  });
+  assert.equal(result.unchanged,true);
+  assert.equal(result.single.machines.length,1);
+  assert.equal(result.both.machines.length,2,'legacy machine identity is never guessed from repeated text');
+  assert.equal(result.both.machines[0].values['起重機操作人員'],'王工\n原始證號');
+  assert.equal(result.both.cargo[0].name,'原始吊物 A；尺寸 2×1 m');
+  assert.equal(result.both.cargo[1].values['吊物重量（kg）'],'456');
+  assert.equal(result.both.operations[1].machine,'M02');
+  assert.deepEqual(result.both.operations[1].links,[{cargo:'L02',qty:'1'}]);
+});
+
+test('professional workbench is first for enterprise, preserves existing tabs and routes to original actions',async t=>{
+  const p=await permitFixture(t);
+  const mount=p.locator('#professionalWorkbenchMount');
+  assert.equal(await p.locator('#mobNav-5').isVisible(),true);
+  assert.equal(await p.locator('#hostMobileTabGrid > button').first().getAttribute('id'),'mobNav-5');
+  await p.locator('#mobNav-5').click();
+  assert.equal(await p.evaluate(()=>window.activeTab),5);
+  assert.equal(await p.locator('#tabPanel-4').isVisible(),false);
+  assert.match(await mount.innerText(),/廠房/);
+  await mount.getByRole('button',{name:'＋ 建立作業計畫書',exact:true}).click();
+  assert.equal(await p.evaluate(()=>window.activeTab),4);
+  assert.ok(await p.locator('.plan-types button').count()>0);
+  await p.setViewportSize({width:1280,height:900});
+  assert.deepEqual(await p.locator('#hostDesktopTabGrid > button').evaluateAll(bs=>bs.map(b=>b.id)),['tabBtn-5','tabBtn-1','tabBtn-2','tabBtn-3','tabBtn-4']);
+  await p.locator('#tabBtn-5').click();
+  await p.evaluate(()=>{enterpriseState.detailErrors=['plans'];renderProfessionalWorkbench();});
+  assert.match(await mount.innerText(),/待確認/);
+  await p.evaluate(()=>{enterpriseState.projects=[];enterpriseState.selectedProjectId='';renderProfessionalWorkbench();});
+  await mount.getByRole('button',{name:'建立第一個工程專案',exact:true}).click();
+  assert.equal(await p.evaluate(()=>window.activeTab),4);
+  assert.equal(await p.locator('#entNewProjName').isVisible(),true);
+  await p.evaluate(()=>{switchTab(5);enterpriseState.plan='free';renderAccountPlanBadges();});
+  assert.equal(await p.evaluate(()=>window.activeTab),1);
+  assert.equal(await p.locator('#tabBtn-5').isVisible(),false);
+  await p.evaluate(()=>switchTab(5));
+  assert.equal(await p.evaluate(()=>window.activeTab),1);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
