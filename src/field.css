@@ -1649,3 +1649,12 @@ body.kb-open #hostMobileBottomNav {
   .work-example-row dt {padding-bottom:5px;}
   .work-example-row dd {padding-top:6px;font-size:max(16px,1rem);}
 }
+
+/* Equipment-specific details remain separately identified on mobile and in print. */
+.work-equipment-editor {display:grid;gap:10px;min-width:0;}
+.work-equipment-toolbar {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.work-equipment {min-width:0;padding:12px;border:1px solid #adced6;border-radius:12px;background:#fff;}
+.work-equipment + .work-equipment {margin-top:12px;}
+.work-equipment legend {font-weight:800;color:#006b61;padding:0 6px;}
+.work-equipment [data-equipment-remove] {margin-top:12px;color:#9f1239;}
+.work-equipment-editor [data-equipment-add]:disabled {opacity:.6;cursor:not-allowed;}

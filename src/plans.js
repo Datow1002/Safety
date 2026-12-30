@@ -291,6 +291,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const method=previous ? (previous.riskMethod==='matrix'?'matrix':'manual'):'matrix';
     const risks = previous ? previous.risks.map(r=>method==='matrix'?[r[0],r[1],'',r[3],'',r[5]]:r) : preset.hazards.map((hazard,i)=>['',hazard,'',preset.measures[i] || '','','']);
     const labels = [...PERMIT_TYPES[type].fields,...specific];
+    const equipment=hasWorkEquipment(type)?workEquipmentEditor(type,labels,'detail',previous?.details,field):null;
     const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="650" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       <div class="permit-grid">${field('task','作業名稱',previous?.task)}
@@ -301,8 +302,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${field('recipient','送審單位',previous?.recipient || project.client)}</div>
       ${previous ? field('reason','改版原因及變更範圍') : ''}
       <h3>施工方法與人員配置</h3>
-      <div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
-        /（kg|（m）/.test(label)?'number':'text')).join('')}</div>
+      ${equipment?equipment.html:`<div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
+        /（kg|（m）/.test(label)?'number':'text')).join('')}</div>`}
       ${area('procedure','施工順序、各階段負責人與查驗點')}
       ${area('controls','現場防護措施與停工條件')}
       <h3>風險評估</h3>
@@ -320,9 +321,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${signature('planner','編製人簽名')}`, '送交主管審核', async (data,ink)=>{
         const value = key=>data.get(key).trim();
         const {entries,...ratings}=workRiskParse(data,riskLabels);
-        const details = labels.map((label,i)=>({label,value:value('detail'+i)}));
-        if (type==='lifting' && (+details[6].value<+details[1].value || +details[6].value>+details[5].value))
-          throw Error('請核對吊物重量、總吊重與該工況額定荷重');
+        const details = equipment?equipment.read(data,form):labels.map((label,i)=>({label,value:value('detail'+i)}));
         const files = data.getAll('attachments').filter(file=>file.size);
         const prepared=await prepareWorkPlanAttachments(files,previous?.attachments,data.has('removeFiles'),user,id,compressInspectionPhoto);
         const fields = ['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'];
@@ -335,6 +334,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         if (!row.diagram) throw Error('請上傳配置圖');
         await save(project,user,id,row,previous,false,prepared.chunks);
       });
+    equipment?.bind(form);
     workRiskBind(form,riskLine);
     bindWorkPlanExample(form,type);
   }
@@ -430,7 +430,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
         line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason)]],
-      ['施工流程與配置', [...row.details.map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
+      ['施工流程與配置', [...workEquipmentDisplayDetails(row.details,row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...row.risks.map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
