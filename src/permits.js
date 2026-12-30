@@ -38,6 +38,117 @@ const PERMIT_TYPES = {
   },
 };
 
+// Guidance is display-only, never a value or a completed safety check.
+const WORK_FIELD_GUIDANCE = {
+  "作業內容": "例：空調箱吊運與機房定位；填本次實際作業。",
+  "作業名稱": "例：AHU-01 搬運定位；填本次工作範圍。",
+  "作業地點": "例：A 棟 3 樓機房／設備編號；具體到區域。",
+  "承攬廠商": "填實際承攬公司全銜。",
+  "承攬／執行單位": "填本次執行單位或各承攬人全銜。",
+  "申請人": "填實際申請人姓名及必要聯絡資料。",
+  "預定施工期間": "填計畫起訖日期與時段，並核對實際進度。",
+  "現場負責人": "填現場指揮及協調負責人姓名；核對指派。",
+  "送審單位": "填業主或負責核備的單位名稱。",
+  "改版原因及變更範圍": "例：作業範圍、工具、天候或人員變更；說明哪些內容須重評。",
+  "吊物名稱及尺寸": "例：AHU-01；依設備圖填長×寬×高與單位。",
+  "吊物重量（kg）": "依設備銘牌、出貨資料或量測紀錄填實際重量 kg。",
+  "起重機型式、規格及車號": "填實際型式、廠牌型號、車號／機號及規格，核對檢查資料。",
+  "作業半徑（m）": "依吊裝計畫與實際工況核對作業半徑 m，不以目測猜填。",
+  "吊臂長度（m）": "依實際吊機配置及荷重表資料填 m。",
+  "該工況額定荷重（kg）": "依設備荷重表核對半徑、臂長及實際配置對應額定荷重 kg；非吊車名目噸數。",
+  "含吊具總吊重（kg）": "核對吊物與實際吊具等各項重量合計 kg，按適用荷重表定義計算。",
+  "吊索與吊具規格及檢查結果": "填實際索具型式、識別、額定能力及查驗紀錄；未查驗不得填合格。",
+  "起重機操作人員": "填實際指派操作人員姓名，核對其資格與有效證明。",
+  "吊掛人員": "填實際吊掛人員姓名，核對訓練或資格。",
+  "指揮人員": "填實際指揮人員姓名，核對指派及聯繫方式。",
+  "地面承載與支撐方式": "填地面／樓板承載確認依據、實際支撐配置與查驗人。",
+  "吊掛路徑、警戒範圍及指揮信號": "填路徑起終點、警戒與人員管制範圍、已約定指揮信號。",
+  "吊點、重心與索具配置": "填依設備／吊裝圖核對的吊點、重心及索具配置，附圖說或查驗依據。",
+  "荷重表依據、作業半徑與限制": "填實際使用設備荷重表版本、工況與限制；由適任人員核對。",
+  "吊運順序、試吊及落位方式": "填實際核定步驟、試吊查驗點、落位及異常停止安排。",
+  "動火種類（電焊、氣焊、切割、研磨等）": "例：管路焊接；填實際動火方法、範圍與時段。",
+  "動火人員": "填實際動火人員姓名及資格確認。",
+  "監火人員": "填指定監火人姓名、在場時段及聯絡方式。",
+  "滅火器材與位置": "填現場配置之種類、位置及確認紀錄。",
+  "氣體測定時間、位置、結果或免測依據": "填實際測定時間、位置、數值、單位與判定依據；免測須有適用依據。",
+  "火花隔離及完工監火安排": "填隔離措施、監火方式、完工復查及責任人。",
+  "火源及可燃物分布": "填動火區周邊可燃物、火源及查核結果。",
+  "火花飛散範圍及防火隔離": "填依現場評估之影響範圍、隔離設施與管制。",
+  "監火分工與復查時程": "指定監火及完工復查人、預定時段及異常處置。",
+  "作業高度與位置": "填實際高度及位置、臨邊或開口狀況；使用實測或圖說。",
+  "作業人員": "填實際施作人員名單及資格／訓練確認。",
+  "上下設備與防墜方式": "填實際進出設備、選用防墜措施及查驗依據。",
+  "救援安排": "填實際救援人員、設備、聯絡及救援路徑。",
+  "作業面、開口與屋面承載": "填現場作業面、開口、屋面材料與承載確認依據。",
+  "防墜設施配置與檢查": "填選用防墜設施、位置、查驗紀錄與責任人。",
+  "上下動線及墜落救援": "填進出路徑、墜落救援方式、責任與聯繫。",
+  "進入人員": "填實際進入人員名單及資格／訓練確認。",
+  "監視人員": "填指定外部監視人姓名及聯絡方式。",
+  "危害隔離及通風": "填能源、物料、流入隔離及通風查驗紀錄。",
+  "氣體測定時間、位置及結果": "填實際時間、測點、各氣體測值及單位，依適用標準判定。",
+  "持續監測、聯絡及救援安排": "填監測、通訊、撤離與救援分工及設備確認。",
+  "空間構造、出入口及進出管制": "填實際空間、出入口、進出人員與管制方式。",
+  "能源隔離、通風與測定頻率": "填各項隔離、通風、依計畫之測定頻率與確認依據。",
+  "異常撤離與救援分工": "填撤離條件、救援計畫、責任人及外部支援。",
+  "設備與迴路編號": "填實際設備識別、盤號、迴路及圖說依據。",
+  "停送電負責人": "填實際授權停送電負責人姓名與聯絡方式。",
+  "能源隔離點及上鎖掛牌紀錄": "填實際隔離點、鎖牌識別與查驗紀錄。",
+  "驗電及殘餘能量確認": "填依程序驗證結果、量測紀錄與確認人員。",
+  "復電程序與通知對象": "填核定復電程序、人員清點及應通知單位。",
+  "能源清冊及隔離順序": "填實際各能源來源、隔離點與核定順序。",
+  "驗證方式與交接程序": "填實際驗證方式、結果、交接與確認責任。",
+  "解除管制、復電及通知": "填解除管制依據、核准人與相關通知。",
+  "設備名稱、尺寸與重心": "例：AHU-01；依設備圖填實際尺寸及重心資料。",
+  "設備重量（kg）": "填設備文件或量測確認的實際重量 kg。",
+  "搬運機具與額定能力": "填實際機具識別、適用工況額定能力及確認依據。",
+  "路線、通道與臨邊防護": "填實際搬運路線、淨空、障礙及臨邊防護。",
+  "定位與固定方式": "填設計定位及固定依據、完工查驗方式。",
+  "搬運路線、淨空及樓板承載依據": "填路徑及圖說、實測淨空、樓板承載查驗資料。",
+  "頂升、移運與防傾倒措施": "填核定作業順序、適用機具與防傾倒查驗。",
+  "定位、固定及驗收程序": "填定位基準、固定依據與驗收責任。",
+  "範圍、深度與土質": "填實際開挖區域、深度、面積與地質資料。",
+  "作業主管": "填依法適用的作業主管姓名及資格確認。",
+  "地下管線確認": "填管線探查、圖說及相關單位確認結果。",
+  "擋土支撐與排水": "填核定設計、現場支撐／排水及查驗結果。",
+  "人車動線及出入口": "填人車區分、管制及安全進出位置。",
+  "地質、地下水及鄰近設施": "填實際調查資料、鄰近設施與可能影響。",
+  "分段開挖與支撐順序": "依核定開挖及支撐計畫記錄各階段查驗點。",
+  "監測、異常及撤離條件": "填核定監測項目、判定／停工條件及撤離責任。",
+  "施工順序、各階段負責人與查驗點": "按實際步驟分段填寫，列每段負責人、檢查紀錄及停工條件。",
+  "現場防護措施與停工條件": "填本次核定措施、改善追蹤、異常停工與復查，不以範例當現場已完成。",
+  "風險分級依據及可接受標準": "填公司評估標準、文件版本及可接受條件。",
+  "風險分級依據／可接受標準（公司準則或評估指引）": "填適用公司準則名稱、版本及可接受標準。",
+  "實際作業條件、範圍及共同作業分工": "填實際工項、區域、環境、時段、相關承攬人及協調分工。",
+  "停工條件、改善／複核及執行佐證說明": "填未通過項目、改善責任／期限、複查及證據編號。",
+  "緊急應變、通報聯絡人及救援動線": "填本次應變人員、聯絡方式、集合點與救援動線。",
+  "緊急應變與救援安排": "填本次緊急聯絡、撤離與救援人員設備安排。",
+  "作業步驟": "例：進場、搬運、定位；按實際施工拆成可評估的步驟。",
+  "作業步驟／工項": "填本次具體步驟；可拆分一個工項的不同危害。",
+  "危害因素": "填該步驟可能的事故及後果，確認題庫是否適用。",
+  "原始風險": "依公司準則填可能性、嚴重度、分數及等級。",
+  "防護措施": "填依現場規劃的具體控制措施及執行方式。",
+  "防護措施（可修改）": "題庫只供起點，填實際可行的措施、驗證及查驗依據。",
+  "殘餘風險": "依實際控制成效重評可能性與嚴重度，不自動降低。",
+  "預估殘餘風險": "依預定措施評估成效，不等同已實施或安全確認。",
+  "負責人": "填該風險措施實際負責者姓名。",
+  "防護責任人": "填執行及查驗防護措施的指定人員。",
+  "審核意見": "填核備依據、應改善事項及須複核條件。",
+  "作業中監火、環境變化及異常處置紀錄": "填實際巡視時間、異常及處置，不預設無異常。",
+  "完工監火起訖時間、復查人及餘火檢查結果（結案時填寫）": "填實際時間、復查人員及結果。",
+  "作業中檢查及異常處置": "填實際查驗、異常、停工或改善處置。",
+  "完工復查結果（結案時填寫）": "填實際查驗結果及復查人；未完成不得勾結案。"
+};
+function workFieldHint(label) {
+  return WORK_FIELD_GUIDANCE[label] || '填寫本次實際資料並核對相關紀錄，不確定時請向負責人確認。';
+}
+function workGuidedLabel(label, control) {
+  const hint=escapeHtml(workFieldHint(label));
+  return `<label class="work-guided-label">${escapeHtml(label)}${control}<small class="work-field-help" aria-hidden="true">填寫提示：${hint}</small></label>`;
+}
+function workHintAttributes(label) {
+  const hint=escapeHtml(workFieldHint(label));
+  return `placeholder="${hint}" title="${hint}" aria-description="${hint}"`;
+}
 function permitTitle(row) {
   return row.title || (row.type === 'lifting' ? '吊掛作業計畫書' : PERMIT_TYPES[row.type].title);
 }
@@ -107,7 +218,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
 
   function field(name, label, value = '', type = 'text') {
     const positive = type === 'number' ? 'min="0.001" step="any"' : '';
-    return `<label>${esc(label)}<input required name="${name}" type="${type}" ${positive} maxlength="180" value="${esc(value)}"></label>`;
+    return workGuidedLabel(label,`<input required name="${name}" type="${type}" ${positive} maxlength="180" value="${esc(value)}" ${workHintAttributes(label)}>`);
   }
   function signature(key, label) {
     return `<div class="permit-sign"><strong>${label}</strong>
@@ -119,7 +230,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     modal.className = 'permit-dialog';
     modal.setAttribute('aria-label', title);
     modal.innerHTML = `<form class="permit-panel"><div class="permit-bar"><h3>${esc(title)}</h3>
-      ${action('關閉',"this.closest('dialog').close()")}</div>${content}
+      ${action('關閉',"this.closest('dialog').close()")}</div>${save ? '<p class="work-guide-banner">灰字為填寫提示；點選欄位會顯示完整說明，不會自動帶入資料或判定合格。</p>' : ''}${content}
       <p role="alert" class="text-rose-700"></p>
       ${save ? `<button type="submit" class="permit-action primary">${submitLabel}</button>` : ''}</form>`;
     document.body.appendChild(modal);
@@ -194,7 +305,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       ${field('start','有效起始時間','','time')}${field('end','有效截止時間（同日）','','time')}</div>
       <h3>作業條件及人員</h3><div class="permit-grid">${fields}</div>
       ${type==='lifting' && !plan ? '<label>吊掛配置圖（拍照或上傳）<input required type="file" accept="image/*" name="diagram"></label>' : ''}
-      <label>現場防護措施與停工條件<textarea required name="controls" maxlength="650" rows="3">${esc(plan?.controls)}</textarea></label>
+      ${workGuidedLabel('現場防護措施與停工條件',`<textarea required name="controls" maxlength="650" rows="3" ${workHintAttributes('現場防護措施與停工條件')}>${esc(plan?.controls)}</textarea>`)}
       <h3>作業前檢點</h3>
       ${spec.checks.map(check=>`<label class="permit-check"><input required type="checkbox">${esc(check)}</label>`).join('')}
       <div class="permit-grid">${signature('applicant','申請人簽名')}${type==='hotwork'?signature('watch','監火人簽名'):''}</div>`, '送交主管審核',
@@ -248,8 +359,8 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         });
     } else if (writable(p) && row.status==='approved' && (user.uid===row.author || isPmOrAdmin(p))) {
       dialog(title, sheet + `<h3>作業追蹤</h3>
-        <label>${spec.during || '作業中檢查及異常處置'}<textarea name="note" required maxlength="500"></textarea></label>
-        <label>${spec.after || '完工復查結果'}（結案時填寫）<textarea name="result" maxlength="500"></textarea></label>
+        ${workGuidedLabel(spec.during || '作業中檢查及異常處置',`<textarea name="note" required maxlength="500" ${workHintAttributes(spec.during || '作業中檢查及異常處置')}></textarea>`)}
+        ${workGuidedLabel((spec.after || '完工復查結果')+'（結案時填寫）',`<textarea name="result" maxlength="500" ${workHintAttributes((spec.after || '完工復查結果')+'（結案時填寫）')}></textarea>`)}
         ${signature('close','完工確認簽名')}<label class="permit-check"><input type="checkbox" name="close">完成復查並結案</label>`,
         '儲存追蹤紀錄', async (data,ink)=>{
           const stamp = user.email+' · '+new Date().toISOString()+' ';

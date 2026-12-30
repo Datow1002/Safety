@@ -1481,8 +1481,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const meeting = newWorkDay(src, liveProject, issues, preset);
       if (assessment) {
         meeting.article213AssessmentRef=assessmentId;
-        const pending = assessment.risks.filter((row,i)=>row[4]==='高'||assessment.riskChecks?.[i]!=='已查核').length;
-        meeting.article213AssessmentWarning=pending ? '評估有 '+pending+' 項高殘餘風險或措施未查核通過；開工前須改善、複核並完成必要通報。' : '仍須於開工前確認現場條件、防護與必要通報。';
+        const pending = assessment.risks.filter((row,i)=>/^[中高]/.test(row[4])||assessment.riskChecks?.[i]!=='已查核').length;
+        meeting.article213AssessmentWarning=pending ? '評估有 '+pending+' 項中高殘餘風險或措施未查核通過；開工前須改善、複核並完成必要通報。' : '仍須於開工前確認現場條件、防護與必要通報。';
         meeting.location=assessment.location;
         meeting.contractor=assessment.contractor;
         meeting.workSummary=assessment.task;

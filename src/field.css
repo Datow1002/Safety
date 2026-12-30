@@ -1494,3 +1494,29 @@ body.kb-open #hostMobileBottomNav {
 .plan-print footer { position: absolute; bottom: 32px; right: 48px; color: #50677b; }
 .plan-print .plan-cover h2 { margin-top: 210px; font-size: 36px; }
 .plan-cover article { font-size: 19px; padding: 24px; line-height: 2; border-left: 6px solid #006b61; }
+
+/* Keep the familiar compact two-column form; full hints expand only for the active field. */
+.work-guided-label input::placeholder,.work-guided-label textarea::placeholder {
+  color:#64748b; opacity:1; font-size:13px; font-weight:normal;
+}
+.work-guided-label { position:relative; min-width:0; }
+.work-field-help { display:none; position:absolute; z-index:3; left:0; right:0; top:100%; pointer-events:none; font-size:12px; line-height:1.5; color:#315b70; font-weight:400; padding:6px 8px; background:#edf7f6; border:1px solid #b4d8d4; border-radius:5px; box-shadow:0 3px 8px #10283c1a; }
+.work-guided-label:focus-within .work-field-help { display:block; }
+.work-guide-banner { color:#315b70; padding:8px 10px; background:#edf7f6; border-left:3px solid #0f766e; font-size:12px; }
+
+.risk-matrix-guide { background:#f4f8fa; border:1px solid #c5d7e2; border-radius:8px; padding:8px 10px; font-size:13px; }
+.risk-matrix-guide summary { cursor:pointer; font-weight:700; color:#244e63; }
+.risk-matrix-guide p { margin:6px 0; }
+.risk-matrix-guide a { display:inline-block; text-decoration:underline; color:#075e52; }
+.risk-matrix-table { border-collapse:collapse; width:100%; text-align:center; }
+.risk-matrix-table td,.risk-matrix-table th { padding:6px; border:1px solid #b8cad6; }
+.risk-matrix-control { min-width:0; background:#fff; padding:8px; border:1px solid #d3e0e8; border-radius:8px; }
+.risk-matrix-control strong { font-size:12px; }
+.risk-matrix-inputs { display:grid; gap:6px; grid-template-columns:1fr 1fr; }
+.risk-matrix-inputs label { min-width:0; }
+.risk-matrix-inputs select { font-size:13px; width:100%; padding:5px; }
+.risk-matrix-control output { display:block; margin-top:6px; padding:5px; border-radius:6px; color:#475569; font-weight:700; }
+[data-risk-level="低"] { background:#dcfce7;color:#166534; }
+[data-risk-level="中"] { background:#fef3c7;color:#92400e; }
+[data-risk-level="高"] { background:#fee2e2;color:#991b1b; }
+[data-matrix-field][hidden],[data-manual-field][hidden] { display:none !important; }
