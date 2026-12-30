@@ -428,13 +428,19 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   // Support older mobile browsers without field-sizing:content, including Safari.
   function bindWorkDocumentGrowth(form) {
     let frame=0;
+    const fitted=new WeakMap();
     const fit=el=>{
       if(!el.getClientRects().length)return;
       el.classList.add('work-doc-autogrow');
-      el.style.height='auto';
       const style=getComputedStyle(el);
+      // Unchanged fields must not collapse/re-expand when another field blurs or the
+      // completeness panel updates. This keeps the scroll anchor and signature pad stable.
+      const key=JSON.stringify([el.clientWidth,el.value,el.placeholder,style.fontSize,style.lineHeight]);
+      if(fitted.get(el)===key)return;
+      el.style.height='auto';
       const border=(parseFloat(style.borderTopWidth)||0)+(parseFloat(style.borderBottomWidth)||0);
       el.style.height=Math.ceil(el.scrollHeight+border)+'px';
+      fitted.set(el,key);
     };
     const all=()=>{frame=0;for(const el of form.querySelectorAll('textarea'))fit(el);};
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(all);};

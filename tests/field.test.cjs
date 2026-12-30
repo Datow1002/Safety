@@ -117,7 +117,12 @@ async function ink(p, id) {
     });
     await p.waitForFunction(id=>{
       const el=document.getElementById(id),r=el?.getBoundingClientRect();
-      return r && document.elementFromPoint(r.x+r.width*.15,r.y+r.height*.38)===el;
+      if(!r)return false;
+      if(document.elementFromPoint(r.x+r.width*.15,r.y+r.height*.38)===el)return true;
+      // Re-center only if a pending keyboard/form reflow moved the pad away.
+      // Keep the real hit-test, rather than forcing a click through another element.
+      el.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+      return false;
     },id);
   } else await target.scrollIntoViewIfNeeded();
   await p.waitForTimeout(140);
