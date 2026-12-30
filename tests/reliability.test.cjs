@@ -40,7 +40,7 @@ function relay() {
     persistAllStateImmediately:async()=>{events.push('save:'+saved);return saved}
   };
   ctx.window = ctx;
-  vm.runInNewContext(section('crypto','async function relayBriefMatches','async function pushMeetingBriefToRemote')+
+  vm.runInNewContext(section('crypto','function relayDocKey','async function publishBrief')+section('crypto','async function relayBriefMatches','async function pushMeetingBriefToRemote')+
     section('crypto','const pendingRelaySaves','async function startGuestPage')+
     section('crypto','async function closeAndRevokeGuestSession','function confirmClearAllLocalData'), ctx);
   return {events,meeting,ctx,save:()=>saved=true,close:async()=>{await ctx.closeAndRevokeGuestSession();await confirm()}};
@@ -403,7 +403,7 @@ test('enterprise PDF parts stay in complete v5 backups, restore and archived del
   await c.restoreCopy(db,{email:'owner',name:'PM'},pack);
   assert.deepEqual(Buffer.from(await c.decodeWorkPlanPdf(manifest,id=>docs.get('projects/copy/plans/'+id))),bytes);
   await c.removeArchivedProject(db,p,pack);
-  assert.ok(!docs.has('projects/a'));assert.ok(docs.has('projects/copy/plans/'+prepared.chunks[0].id));
+  assert.equal(docs.get('projects/a').status,'purged');assert.ok(![...docs.keys()].some(k=>k.startsWith('projects/a/')));assert.ok(docs.has('projects/copy/plans/'+prepared.chunks[0].id));
   await assert.rejects(c.prepareWorkPlanAttachments([Object.assign(new Blob(['not a pdf'],{type:'application/pdf'}),{name:'bad.pdf'})],[],false,{email:'owner'},'plan'),/格式/);
   await assert.rejects(c.prepareWorkPlanAttachments([Object.assign(new Blob([Buffer.alloc(5*1024*1024+1)],{type:'application/pdf'}),{name:'too-big.pdf'})],[],false,{email:'owner'},'plan'),/5 MB/);
   await assert.rejects(c.prepareWorkPlanAttachments([Object.assign(new Blob(['not an image'],{type:'text/plain'}),{name:'bad.txt'})],[],false,{email:'owner'},'plan'),/照片或 PDF/);
@@ -426,7 +426,7 @@ test('deletion verifies backup and all collections, stops on error, resumes afte
   assert.equal(docs.size,2);
   c.late=false;
   await c.removeArchivedProject(db,p,pack);
-  assert.equal(docs.size,0);
+  assert.equal(docs.size,1);assert.equal(docs.get('projects/a').status,'purged');
 });
 
 test('enterprise workspace renders stop days, conflict choices, deletion and restore controls',()=>{

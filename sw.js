@@ -1,4 +1,4 @@
-const CACHE_NAME = 'safesite-tbm-v3';
+const CACHE_NAME = 'safesite-tbm-v4-security';
 const APP_SHELL = [
   './',
   './index.html',

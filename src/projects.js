@@ -105,7 +105,7 @@
             : typeof data.expiresAt.toMillis === 'function'
               ? data.expiresAt.toMillis()
               : Date.parse(data.expiresAt);
-      if (exp && Number.isFinite(exp) && exp < Date.now()) { ent.plan = 'free'; return 'free'; }
+      if (data.expiresAt != null && data.expiresAt!==0 && (!Number.isFinite(exp) || exp <= Date.now())) { ent.plan = 'free'; return 'free'; }
       ent.plan = rawPlan === 'pro' || rawPlan === 'enterprise' ? rawPlan : 'free';
       return ent.plan;
     } catch (_) {
@@ -189,14 +189,40 @@
     return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
   };
 
+  const sdkScripts=new Map();
   function loadJs(src) {
-    return new Promise((res, rej) => {
-      if (document.querySelector(`script[src="${src}"]`)) return res();
-      const s = document.createElement('script');
-      s.src = src; s.async = false; s.onload = res; s.onerror = () => rej(new Error('Firebase SDK 載入失敗'));
-      document.head.appendChild(s);
-    });
+    if (sdkScripts.has(src)) return sdkScripts.get(src);
+    const job=new Promise((res,rej)=>{
+      const s=document.createElement('script');s.src=src;s.async=false;s.onload=res;s.onerror=()=>{s.remove();rej(Error('Firebase SDK 載入失敗'))};document.head.appendChild(s);
+    }).catch(e=>{sdkScripts.delete(src);throw e});
+    sdkScripts.set(src,job);return job;
   }
+  let relayAuthJob=null;
+  // A separate anonymous identity preserves the no-login worker experience without
+  // making it an enterprise account. A signed-in Google host uses their stable UID.
+  window.relayIdentity=async function(host=false,expectedUid=''){
+    const b='https://www.gstatic.com/firebasejs/10.12.5/';
+    await loadJs(b+'firebase-app-compat.js');await loadJs(b+'firebase-auth-compat.js');
+    if(host){
+      const ready=await ensureFb();
+      if(ready){
+        const auth=window.firebase.auth();
+        const user=await new Promise((resolve,reject)=>{const unsub=auth.onAuthStateChanged(u=>{unsub();resolve(u)},reject)});
+        if(user && !user.isAnonymous && (!expectedUid || user.uid===expectedUid))return {uid:user.uid,token:await user.getIdToken()};
+      }
+    }
+    if(!relayAuthJob)relayAuthJob=(async()=>{
+      const fb=window.firebase;
+      const app=fb.apps.find(a=>a.name==='tbm-relay') || fb.initializeApp(FB_CFG,'tbm-relay');
+      const auth=app.auth();
+      await auth.setPersistence(fb.auth.Auth.Persistence.LOCAL);
+      const user=await new Promise((resolve,reject)=>{const unsub=auth.onAuthStateChanged(u=>{unsub();resolve(u)},reject)});
+      return user || (await auth.signInAnonymously()).user;
+    })().finally(()=>{relayAuthJob=null});
+    const user=await relayAuthJob;
+    if(!user || (expectedUid && user.uid!==expectedUid))throw Error('請使用原主持帳號或裝置');
+    return {uid:user.uid,token:await user.getIdToken()};
+  };
 
   async function ensureFb() {
     if (ent.sdkReady) return true;
@@ -215,7 +241,7 @@
           loadJs(b + 'firebase-auth-compat.js'),
           loadJs(b + 'firebase-firestore-compat.js'),
         ]);
-        if (!window.firebase.apps.length) window.firebase.initializeApp(FB_CFG);
+        if (!window.firebase.apps.some(a=>a.name==='[DEFAULT]')) window.firebase.initializeApp(FB_CFG);
         const auth = window.firebase.auth();
         try { await auth.setPersistence(window.firebase.auth.Auth.Persistence.LOCAL); } catch (_) {}
         auth.getRedirectResult().then((res) => {
@@ -421,6 +447,7 @@
       if (snap.metadata?.fromCache || snap.metadata?.hasPendingWrites) throw Error('請等候專案權限同步完成');
       for (const doc of snap.docs) {
         const p = doc.data(), admins = normalizedEmails(p.adminEmails);
+        if (p.status === 'purged') continue;
         const role = admins.includes(email) ? (admins.length===1 ? '唯一管理員' : '管理員') : '負責人';
         blockers.set(doc.id, (p.name || doc.id) + '（' + role + (isArchived(p)?'，已封存':'') + '）');
       }
@@ -586,7 +613,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const ref = db.collection('projects').doc(p.id);
     return db.runTransaction(async tx => {
       const live = (await tx.get(ref)).data();
-      if (!live || live.deleting || (!allowArchived && isArchived(live))) throw new Error('專案已封存或正在清除');
+      if (!live || live.deleting || live.status === 'purged' || (!allowArchived && (isArchived(live) || live.restoreInProgress))) throw new Error('專案已封存或正在清除');
       return write(tx, ref, live);
     });
   }
@@ -614,7 +641,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if (request !== projectRequest) return;
       const m = new Map();
       snaps.forEach((s) => s.forEach((d) => m.set(d.id, { id: d.id, ...d.data() })));
-      ent.projects = [...m.values()].sort((a, b) => {
+      ent.projects = [...m.values()].filter(p=>p.status!=='purged').sort((a, b) => {
         const aArch = a.status === 'archived' ? 1 : 0;
         const bArch = b.status === 'archived' ? 1 : 0;
         if (aArch !== bArch) return aArch - bArch;
@@ -717,7 +744,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         if (owned.metadata?.fromCache || owned.metadata?.hasPendingWrites) throw Error('請等候伺服器同步完成');
         completed=owned.docs.some(d=>d.id===pending.id);
       } else {
-        pending={id:projects.doc().id,code,inviteCode:'TBM-'+crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase(),ts:nowStr()};
+        pending={id:projects.doc().id,code,inviteCode:'TBM-'+crypto.randomUUID().replaceAll('-','').toUpperCase(),ts:nowStr()};
         pendingProjectCreates.set(key,pending);
         try {sessionStorage.setItem(slot,JSON.stringify(pending));} catch {}
       }
@@ -797,6 +824,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       } catch (_) {}
       if (!alreadyMember) {
         await projRef.update({
+          joinProof: code,
           memberEmails: window.firebase.firestore.FieldValue.arrayUnion(ent.user.email),
           members: window.firebase.firestore.FieldValue.arrayUnion({ email: ent.user.email, name: ent.user.name, title: '現場工程師', role: 'member', joinedAt: nowStr() }),
         });
@@ -835,7 +863,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     try {
       const recRef = db.collection('projects').doc(p.id).collection('records').doc(m.docNo);
       const snap = JSON.parse(JSON.stringify(m));
-      for (const k of ['relayKey', 'relayRevision', 'relayBasis', 'relayExpiresAt', 'relayIssuedAt', 'relayPublished', 'relayCleaned']) {
+      for (const k of ['relayKey', 'relayRevision', 'relayBasis', 'relayExpiresAt', 'relayIssuedAt', 'relayPublished', 'relayCleaned', 'relayProtocol', 'relayOwnerUid']) {
         delete snap[k];
       }
       const byteSize = (obj) => new TextEncoder().encode(JSON.stringify(obj)).byteLength;
@@ -959,7 +987,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       return showToast('請確認接任者信箱正確，且與原負責人不同。','error');
     if (!['keep','remove','retain'].includes(action) || (action==='retain' && !oldAdmin)) return;
     const transfer = oldAdmin && action!=='retain';
-    if (transfer && !normalizedEmails(p.memberEmails).includes(next))
+    if (!normalizedEmails(p.memberEmails).includes(next))
       return showToast('管理權只能交給已加入專案的成員。請先邀請對方加入並重新整理。','warning');
     const result = action==='retain' ? '保留管理權' : action==='remove' ? '移除全部專案權限' : '保留為一般成員';
     const summary = (adminOnly ? '移交管理權並退出' : transfer ? '移交負責人及管理權' : '移交負責人') + '，原任' + result;
@@ -1205,11 +1233,11 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const rows = {plans:[], permits:[], ...pack.rows};
     const name = '【還原副本】' + project.name;
     const ref = db.collection('projects').doc();
-    const inviteCode = 'TBM-' + crypto.randomUUID().replaceAll('-','').slice(0,12).toUpperCase();
+    const inviteCode = 'TBM-' + crypto.randomUUID().replaceAll('-','').toUpperCase();
     const email = user.email;
     // A backup is not authority to grant anyone access or reuse an invitation.
     await ref.set({
-      name:'【還原未完成】' + project.name, status:'active', code:project.code || '', client:project.client || '',
+      name:'【還原未完成】' + project.name, status:'active', restoreInProgress:true, code:project.code || '', client:project.client || '',
       contractors:project.contractors || [], createdAt:ts, updatedAt:ts, inviteCode,
       ...(project.article213NoticeNo ? { article213NoticeNo: normalizeArticle213NoticeNo(project.article213NoticeNo) } : {}),
       adminEmails:[email], memberEmails:[email], pmEmail:email, pmName:user.name,
@@ -1229,7 +1257,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         throw Error('還原資料比對不符');
     }
     const finish = db.batch();
-    finish.update(ref, {name,updatedAt:nowStr()});
+    finish.update(ref, {name,restoreInProgress:false,updatedAt:nowStr()});
     finish.set(db.collection('inviteCodes').doc(inviteCode), {projectId:ref.id,projectName:name,createdAt:ts});
     await finish.commit();
     return ref.id;
@@ -1305,7 +1333,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         const snap = await tx.get(invite);
         if (snap.exists && snap.data().projectId === p.id) tx.delete(invite);
       }
-      tx.delete(ref);
+      // Keep a minimal tombstone so this project ID cannot be reused to expose orphaned data.
+      const email = ent.user?.email || p.pmEmail || 'deleted';
+      tx.set(ref,{status:'purged',purgedAt:nowStr(),pmEmail:email,adminEmails:[email],memberEmails:[email]});
     });
   }
 
