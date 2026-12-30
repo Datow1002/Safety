@@ -291,7 +291,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const method=previous ? (previous.riskMethod==='matrix'?'matrix':'manual'):'matrix';
     const risks = previous ? previous.risks.map(r=>method==='matrix'?[r[0],r[1],'',r[3],'',r[5]]:r) : preset.hazards.map((hazard,i)=>['',hazard,'',preset.measures[i] || '','','']);
     const labels = [...PERMIT_TYPES[type].fields,...specific];
-    const equipment=hasWorkEquipment(type)?workEquipmentEditor(type,labels,'detail',previous?.details,field):null;
+    const equipment=hasWorkEquipment(type)?workTransportEditor(type,labels,'detail',previous?.details,field):null;
     const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="650" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       <div class="permit-grid">${field('task','作業名稱',previous?.task)}

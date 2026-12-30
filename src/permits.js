@@ -108,6 +108,190 @@ function workEquipmentEditor(type,labels,prefix,details,field,locked=false){
   };
 }
 
+
+// A signed flat details list remains the source of truth. Each row also carries its
+// stable group/id/key so later revisions and permits can reconstruct relationships.
+function workTransportLayout(type,labels) {
+  const machine=type==='lifting'?[2,8,9,10]:[2,3];
+  return {machine, cargo:[0,1], op:labels.map((_,i)=>i).filter(i=>!machine.includes(i)&&i!==0&&i!==1)};
+}
+function workTransportInitial(type,labels,details=[]) {
+  const layout=workTransportLayout(type,labels),groups={machines:[],cargo:[],operations:[]};
+  const blank=(section,id)=>({id,values:{},links:[],name:'',qty:'1',kind:'設備',dimensions:'',machine:''});
+  if(details.some(x=>x.section)) {
+    for(const row of details){
+      if(!Object.hasOwn(groups,row.section)||!new RegExp('^'+({machines:'M',cargo:'L',operations:'W'})[row.section]+'[0-9]{2,4}$').test(row.id))throw Error('機具關聯資料格式不完整，請核對原單');
+      let item=groups[row.section].find(x=>x.id===row.id);
+      if(!item){item=blank(row.section,row.id);groups[row.section].push(item);}
+      if(row.key==='name')item.name=row.value;
+      else if(row.key==='quantity')item.qty=row.value;
+      else if(row.key==='kind')item.kind=row.value;
+      else if(row.key==='dimensions')item.dimensions=row.value;
+      else if(row.key==='machineRef')item.machine=row.ref;
+      else if(row.key==='cargoRef')item.links.push({cargo:row.ref,qty:row.qty});
+      else item.values[row.key]=row.value;
+    }
+    if(Object.values(groups).some(g=>!g.length||g.length>WORK_EQUIPMENT_MAX)||groups.operations.some(o=>!groups.machines.some(m=>m.id===o.machine)||!o.links.length||o.links.some(l=>!groups.cargo.some(c=>c.id===l.cargo))))throw Error('原單機具與物件關聯不完整，請核對資料');
+    return groups;
+  }
+  const old=workEquipmentGroups(details,labels);
+  for(const [index,values] of old.entries()){
+    const suffix=String(index+1).padStart(2,'0'),m=blank('machines','M'+suffix),c=blank('cargo','L'+suffix),o=blank('operations','W'+suffix);
+    const hasOld=details.length>0;
+    m.name=hasOld?'原設備 '+(index+1)+' 機具':'';
+    c.name=values[0]||'';c.dimensions=hasOld?values[0]||'':'';
+    c.values[labels[1]]=values[1]||'';
+    for(const i of layout.machine)m.values[labels[i]]=values[i]||'';
+    for(const i of layout.op)o.values[labels[i]]=values[i]||'';
+    o.name=hasOld?'原設備 '+(index+1)+' 工況':'';
+    o.machine=m.id;o.links=[{cargo:c.id,qty:'1'}];
+    groups.machines.push(m);groups.cargo.push(c);groups.operations.push(o);
+  }
+  return groups;
+}
+function workTransportEditor(type,labels,prefix,details,field,locked=false) {
+  const esc=escapeHtml, layout=workTransportLayout(type,labels), initial=workTransportInitial(type,labels,details||[]);
+  const names={machines:type==='lifting'?'吊運機具':'搬運機具',cargo:type==='lifting'?'吊運物件':'搬運物件',operations:type==='lifting'?'吊運工況':'搬運工況'};
+  const stems={machines:'M',cargo:'L',operations:'W'};
+  const counters=Object.fromEntries(Object.keys(initial).map(k=>[k,Math.max(...initial[k].map(o=>Number(o.id.slice(1))))]));
+  const extra=(id,name)=>prefix+'Transport'+id+name;
+  const detailName=(id,i)=>prefix+((Number(id.slice(1))-1)*labels.length+i);
+  const fieldAt=(item,i)=>field(detailName(item.id,i),labels[i],item.values[labels[i]]||'',/（kg|（m）/.test(labels[i])?'number':'text');
+  const idLabel=x=>x.id+'｜'+(x.name||'尚未命名');
+  const qty=(name,label,value)=>'<label>'+esc(label)+'<input required type="number" min="1" step="1" inputmode="numeric" data-transport-quantity name="'+name+'" value="'+esc(value||'1')+'"></label>';
+  const select=(name,label,group,wanted,options,lock=false)=>'<label>'+esc(label)+'<select required name="'+name+'" data-transport-ref="'+group+'" '+(lock?'disabled':'')+'><option value="">請選擇</option>'+options.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===wanted?'selected':'')+'>'+esc(idLabel(x))+'</option>').join('')+'</select>'+(lock?'<input type="hidden" name="'+name+'" value="'+esc(wanted)+'">':'')+'</label>';
+  const link=(item,i,entry,options)=>'<div class="work-transport-link" data-transport-link="'+i+'"><div class="permit-grid">'+select(extra(item.id,'Cargo'+i),'選擇已建立的物件','cargo',entry.cargo,options,locked)+qty(extra(item.id,'Qty'+i),'單次實際數量（件）',entry.qty)+'</div>'+(!locked?'<button type="button" class="permit-action" data-transport-unlink>移除此關聯</button>':'')+'</div>';
+  const nameField=(item,label)=>field(extra(item.id,'Name'),label,item.name||'','text');
+  const card=(group,item,options,open=true)=>{
+    let content='';
+    if(group==='machines')content=nameField(item,'機具名稱／識別')+layout.machine.map(i=>fieldAt(item,i)).join('');
+    else if(group==='cargo')content=field(detailName(item.id,0),'物件名稱／設備編號',item.name||'','text')+
+      '<label>物件種類<select name="'+extra(item.id,'Kind')+'" required>'+['設備','物料','其他'].map(k=>'<option '+(item.kind===k?'selected':'')+'>'+k+'</option>').join('')+'</select></label>'+
+      qty(extra(item.id,'PlannedQty'),'預計數量（件）',item.qty)+fieldAt(item,1)+
+      workGuidedLabel('尺寸與重心資料','<textarea required name="'+extra(item.id,'Dimensions')+'" maxlength="650" rows="2" placeholder="依實際設備圖填尺寸、單位與重心資料">'+esc(item.dimensions||'')+'</textarea>',true);
+    else content=nameField(item,'工況名稱／識別')+select(extra(item.id,'Machine'),'選擇已建立的機具','machines',item.machine,options.machines,locked)+
+      '<div class="work-transport-links work-field-long"><strong>單次實際作業物件</strong><p class="text-xs">分次作業請建立各工況；同次多物件須核對實際總重及適用安全條件。</p><div data-transport-link-list>'+item.links.map((x,i)=>link(item,i,x,options.cargo)).join('')+'</div>'+(!locked?'<button type="button" class="permit-action" data-transport-link-add>＋ 新增關聯物件</button>':'')+'</div>'+layout.op.map(i=>fieldAt(item,i)).join('');
+    return '<details class="work-transport-card" data-transport-card="'+group+'" data-transport-id="'+item.id+'" '+(open?'open':'')+'><summary><strong data-transport-heading>'+esc(idLabel(item))+'</strong><span>填寫／收合</span></summary><div class="work-transport-body"><div class="permit-grid">'+content+'</div>'+(!locked?'<button type="button" class="permit-action work-transport-remove" data-transport-remove>移除此項</button>':'')+'</div></details>';
+  };
+  const groupHtml=(key,index)=>'<section class="work-transport-section" data-transport-section="'+key+'"><div class="work-transport-bar"><strong>'+index+' '+names[key]+' <span data-transport-count></span></strong>'+(!locked?'<button type="button" class="permit-action primary" data-transport-add="'+key+'">＋ 新增'+names[key]+'</button>':'')+'</div><p class="text-xs">'+({machines:'同一台機具及其人員資料只填一次。',cargo:'設備、物料分項登錄；重量填單件重量（kg），每次實際數量另於工況確認。',operations:'每項工況選擇已建立的機具及實際物件，不需重複登錄機具規格。'})[key]+'</p><div data-transport-list>'+initial[key].map(x=>card(key,x,initial)).join('')+'</div></section>';
+  let editor,form;
+  const cards=k=>[...editor.querySelectorAll('[data-transport-card="'+k+'"]')];
+  const getName=(k,c)=>form.elements[k==='cargo'?detailName(c.dataset.transportId,0):extra(c.dataset.transportId,'Name')]?.value.trim()||'';
+  const options=k=>cards(k).map(c=>({id:c.dataset.transportId,name:getName(k,c)}));
+  const sync=()=>{
+    for(const key of Object.keys(initial)){
+      for(const c of cards(key))c.querySelector('[data-transport-heading]').textContent=c.dataset.transportId+'｜'+(getName(key,c)||'尚未命名');
+      const sec=editor.querySelector('[data-transport-section="'+key+'"]');
+      sec.querySelector('[data-transport-count]').textContent='（'+cards(key).length+' 項）';
+      const add=sec.querySelector('[data-transport-add]');if(add)add.disabled=cards(key).length>=WORK_EQUIPMENT_MAX;
+      sec.querySelectorAll('[data-transport-remove]').forEach(b=>b.disabled=cards(key).length<=1);
+    }
+    for(const s of editor.querySelectorAll('select[data-transport-ref]')){
+      const val=s.value,opts=options(s.dataset.transportRef);
+      s.replaceChildren(new Option('請選擇',''),...opts.map(o=>new Option(idLabel(o),o.id)));
+      s.value=opts.some(o=>o.id===val)?val:'';
+    }
+    for(const o of cards('operations')){
+      const rows=o.querySelectorAll('[data-transport-link]');
+      o.querySelectorAll('[data-transport-unlink]').forEach(b=>b.disabled=rows.length<=1);
+      const add=o.querySelector('[data-transport-link-add]');if(add)add.disabled=rows.length>=WORK_EQUIPMENT_MAX;
+    }
+  };
+  const dataRows=(data,strict)=>{
+    const out=[],objects=new Map(),machineNames=new Map(),used=new Set();
+    const val=n=>String(data.get(n)??'').trim(),nval=n=>Number(val(n));
+    const add=(section,id,key,label,value,extraData={})=>out.push({section,id,key,label:id+'｜'+label,value:String(value),...extraData});
+    const positive=(v)=>Number.isFinite(v)&&v>0;
+    const integer=(v)=>Number.isSafeInteger(v)&&v>0;
+    for(const c of cards('machines')){
+      const id=c.dataset.transportId,m=val(extra(id,'Name'));
+      if(strict&&!m)throw Error(id+'：請填寫機具識別');
+      machineNames.set(id,m);add('machines',id,'name','機具名稱／識別',m);
+      for(const i of layout.machine)add('machines',id,labels[i],labels[i],val(detailName(id,i)));
+    }
+    for(const c of cards('cargo')){
+      const id=c.dataset.transportId,name=val(detailName(id,0)),kind=val(extra(id,'Kind')),q=nval(extra(id,'PlannedQty')),w=nval(detailName(id,1)),size=val(extra(id,'Dimensions'));
+      if(strict&&(!name||!size||!integer(q)||!positive(w)||!['設備','物料','其他'].includes(kind)))throw Error(id+'：請核對物件名稱、數量、單件重量及尺寸');
+      objects.set(id,{name,q,w});
+      add('cargo',id,'name','物件名稱／設備編號',name);
+      add('cargo',id,'kind','物件種類',kind);add('cargo',id,'quantity','預計數量（件）',q);
+      add('cargo',id,labels[1],'單件重量（kg）',val(detailName(id,1)));add('cargo',id,'dimensions','尺寸與重心資料',size);
+    }
+    for(const c of cards('operations')){
+      const id=c.dataset.transportId,name=val(extra(id,'Name')),machine=val(extra(id,'Machine'));
+      if(strict&&(!name||!machineNames.has(machine)))throw Error(id+'：請填工況名稱並選擇機具');
+      add('operations',id,'name','工況名稱／識別',name);add('operations',id,'machineRef','選用機具',machine+'｜'+(machineNames.get(machine)||''),{ref:machine});
+      let weight=0;const linked=new Set();
+      for(const row of c.querySelectorAll('[data-transport-link]')){
+        const j=row.dataset.transportLink,ref=val(extra(id,'Cargo'+j)),q=nval(extra(id,'Qty'+j)),object=objects.get(ref);
+        if(strict&&(!object||!integer(q)||q>object.q||linked.has(ref)))throw Error(id+'：請確認單次物件、不重複選擇及數量不超過預計數量');
+        if(object&&integer(q)){weight+=object.w*q;used.add(ref);}
+        linked.add(ref);add('operations',id,'cargoRef','單次作業物件',ref+'｜'+(object?.name||'')+'｜'+q+' 件',{ref,qty:String(q)});
+      }
+      if(type==='lifting'){
+        const rated=nval(detailName(id,5)),combined=nval(detailName(id,6));
+        if(strict&&(!positive(rated)||!positive(combined)||!positive(weight)||combined+Math.max(1,weight)*1e-9<weight||combined>rated))
+          throw Error(id+'：請核對本次物件重量、含吊具總吊重與該工況額定荷重');
+      }
+      for(const i of layout.op)add('operations',id,labels[i],labels[i],val(detailName(id,i)));
+    }
+    if(strict&&[...objects.keys()].some(id=>!used.has(id)))throw Error('有物件尚未關聯至作業工況，請先確認各物件的作業安排');
+    if(strict&&out.some(x=>!x.value.trim()))throw Error('請完整填寫機具、物件與工況明細');
+    return out;
+  };
+  return {
+    html:'<section class="work-transport-editor" data-work-transport-type="'+type+'"><div class="work-transport-guide"><strong>機具、物件、工況分開填寫</strong><p>同一台機具可供多項工況選用；逐次確認實際載重，不將分次作業重量相加。'+(locked?'沿用核准計畫的關聯；增減機具或物件、變更核准範圍請先修訂計畫。':details?.length&&!details.some(x=>x.section)?'舊資料按原設備項保留，預設數量 1；請重新核對每項資料及關聯。':'初始項目為單件及單次關聯，請按現場實況調整。')+'</p></div>'+Object.keys(initial).map((key,i)=>groupHtml(key,['①','②','③'][i])).join('')+'</section>',
+    bind(f){
+      form=f;editor=form.querySelector('[data-work-transport-type]');
+      editor.addEventListener('input',e=>{if(e.target.matches('input,textarea'))sync();});
+      editor.addEventListener('change',sync);
+      form.addEventListener('invalid',e=>{const card=e.target.closest('[data-transport-card]');if(card)card.open=true;},true);
+      editor.addEventListener('click',e=>{
+        const add=e.target.closest('[data-transport-add]'),remove=e.target.closest('[data-transport-remove]'),addLink=e.target.closest('[data-transport-link-add]'),unlink=e.target.closest('[data-transport-unlink]');
+        if(locked)return;
+        if(add){
+          const key=add.dataset.transportAdd;if(cards(key).length>=WORK_EQUIPMENT_MAX)return;
+          const item={id:stems[key]+String(++counters[key]).padStart(2,'0'),name:'',kind:'設備',qty:'1',dimensions:'',values:{},machine:'',links:[{cargo:'',qty:'1'}]};
+          const list=editor.querySelector('[data-transport-section="'+key+'"] [data-transport-list]');
+          list.insertAdjacentHTML('beforeend',card(key,item,{machines:options('machines'),cargo:options('cargo')}));
+          form.dispatchEvent(new Event('work-equipment-added'));sync();
+          list.lastElementChild.querySelector('input:not([type=hidden]),textarea')?.focus();
+        }else if(remove){
+          const c=remove.closest('[data-transport-card]'),key=c.dataset.transportCard,id=c.dataset.transportId;
+          if(cards(key).length<=1)return;
+          if([...editor.querySelectorAll('select[data-transport-ref]')].some(s=>s.value===id)){showToast('已有工況關聯此項，請先調整工況','warning');return;}
+          if(!confirm('移除此項及已填資料？'))return;c.remove();sync();
+        }else if(addLink){
+          const c=addLink.closest('[data-transport-card]'),list=c.querySelector('[data-transport-link-list]');
+          if(list.children.length>=WORK_EQUIPMENT_MAX)return;
+          const next=Math.max(...[...list.children].map(x=>Number(x.dataset.transportLink)))+1;
+          list.insertAdjacentHTML('beforeend',link({id:c.dataset.transportId},next,{cargo:'',qty:'1'},options('cargo')));sync();
+        }else if(unlink){
+          const row=unlink.closest('[data-transport-link]');if(row.parentElement.children.length<=1)return;row.remove();sync();
+        }
+      });
+      form.workTransportWarnings=()=>{
+        if(type!=='lifting')return [];
+        const data=new FormData(form),warnings=[],num=n=>Number(data.get(n)||0);
+        for(const c of cards('operations')){
+          const id=c.dataset.transportId,rated=num(detailName(id,5)),combined=num(detailName(id,6));
+          let total=0,complete=true;
+          for(const row of c.querySelectorAll('[data-transport-link]')){
+            const i=row.dataset.transportLink,ref=String(data.get(extra(id,'Cargo'+i))||''),q=num(extra(id,'Qty'+i));
+            if(!cards('cargo').some(x=>x.dataset.transportId===ref)||q<=0){complete=false;break;}
+            const w=num(detailName(ref,1));if(w<=0){complete=false;break;}total+=q*w;
+          }
+          if(complete&&total>0&&rated>0&&combined>0&&(combined+Math.max(1,total)*1e-9<total||combined>rated))
+            warnings.push(id+'：請核對本次物件重量、含吊具總吊重及該工況額定荷重。');
+        }
+        return warnings;
+      };
+      sync();
+    },
+    read(data){return dataRows(data,true);}
+  };
+}
+
 // Guidance is display-only, never a value or a completed safety check.
 const WORK_FIELD_GUIDANCE = {
   "作業內容": "例：空調箱吊運與機房定位；填本次實際作業。",
@@ -460,7 +644,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         if(fileList && fileList.textContent!==description)fileList.textContent=description;
       }
       const required=[...form.querySelectorAll('input[required],textarea[required],select[required]')]
-        .filter(el=>!el.disabled && el.getClientRects().length);
+        .filter(el=>!el.disabled && (el.getClientRects().length||el.closest('[data-transport-card]')));
       const signatures=[...form.querySelectorAll('canvas')];
       missing=required.filter(el=>!el.validity.valid || (!['file','checkbox','radio'].includes(el.type)&&!el.value.trim()));
       missing.push(...signatures.filter(el=>el.dataset.ink!=='true'));
@@ -482,6 +666,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
           if(combined<object || combined>rated)warnings.push('設備 '+(index+1)+'：請先核對吊物重量、含吊具總吊重及該工況額定荷重。');
         }
       }
+      if(form.workTransportWarnings)warnings.push(...form.workTransportWarnings());
       const residual=form.querySelectorAll('[data-stage=risk4] output[data-risk-level="中"],[data-stage=risk4] output[data-risk-level="高"]');
       if(form.elements.riskMethod?.value==='matrix' && residual.length)warnings.push('仍有 '+residual.length+' 項中高殘餘風險，須依現場改善及複核。');
       const message=warnings.join(' ');
@@ -494,6 +679,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     form.addEventListener('input',schedule);form.addEventListener('change',schedule);
     next.onclick=()=>{
       update();const target=missing[0];if(!target)return;
+      const card=target.closest('[data-transport-card]');if(card)card.open=true;
       target.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'});
       if(target.tagName!=='CANVAS' && target.type!=='file')target.focus({preventScroll:true});
     };
@@ -664,7 +850,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     const spec = PERMIT_TYPES[type];
     const id = (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
     const fields = spec.fields.map((label,i)=>field('item'+i,label,plan?.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
-    const equipment=hasWorkEquipment(type)?workEquipmentEditor(type,spec.fields,'item',plan?.details,field,!!plan):null;
+    const equipment=hasWorkEquipment(type)?(plan?.details?.length&&!plan.details.some(x=>x.section)?workEquipmentEditor(type,spec.fields,'item',plan.details,field,true):workTransportEditor(type,spec.fields,'item',plan?.details,field,!!plan)):null;
     const form=dialog(spec.title, `
       <p>${esc(p.name)} ｜ ${esc(id)}</p>
       ${plan ? `<strong>依據核准計畫 ${esc(plan.id)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
