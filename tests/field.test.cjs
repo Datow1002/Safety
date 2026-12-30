@@ -806,6 +806,10 @@ test('enterprise Article 21-3 template opens a fresh meeting and preserves its n
     window.enterpriseState.plan = 'enterprise';
     window.setEnterpriseSubTab('archive');
   });
+  const bank=host.locator('section').filter({has:host.getByRole('heading',{name:'第 21-3 條法定危險作業題庫',exact:true})});
+  assert.equal(await bank.locator('details').count(),5);
+  assert.equal(await bank.locator('details[open]').count(),0,'all statutory hazard groups start collapsed');
+  await bank.locator('summary').filter({hasText:/^墜落$/}).click();
   host.once('dialog', dialog => dialog.accept());
   await template.click();
   await host.waitForFunction(docNo => window.currentMeeting.docNo !== docNo, previous);
