@@ -14340,6 +14340,7 @@ if (await copyTextSafe(byId('guestOfflineCodeText').value))
 showToast('已複製回傳碼。請只交給本場主持人。', 'success');
 }
 const RELAY_TTL_MS = 12 * 60 * 60 * 1000;
+const LEGACY_RELAY_READ_END = 1798682400000;
 function bytesToBase64Url(bytes) {
 let bin = '';
 for (let i = 0; i < bytes.length; i += 8192) {
@@ -14547,6 +14548,7 @@ return error?.name === 'AbortError' ? 'QR 連線逾時，請確認網路後按�
 async function preflightNewRelayKey(relayUrl, docNo) {
 const url = normalizeRemoteRelayUrl(relayUrl);
 if (detectRemoteRelayType(url) !== 'firebase') return '未設定可用的 QR Realtime Database。';
+if(Date.now()>=LEGACY_RELAY_READ_END)return '';
 const suffix = encodeURIComponent(sanitizeRemoteDocKey(docNo));
 const t = createFetchTimeoutSignal(9000);
 try {
