@@ -1468,7 +1468,7 @@ test('phone work-plan entry keeps large editable controls and scrolls within the
   assert.ok(snapshot.fontSizes.every(size=>size>=17));
   assert.equal(snapshot.columns,1);
   assert.equal(snapshot.header,'sticky');
-  assert.equal(snapshot.firstHint,'absolute');
+  assert.equal(snapshot.firstHint,'static');
   assert.ok(snapshot.maxOverflow<=2);
   assert.doesNotMatch(snapshot.viewport,/user-scalable=no|maximum-scale=1(?:[ ,]|$)/i);
   assert.equal(await modal.locator('[name=detail1]').getAttribute('inputmode'),'decimal');
@@ -1514,7 +1514,7 @@ test('phone work-plan entry keeps large editable controls and scrolls within the
   snapshot=await check();
   assert.equal(snapshot.columns,2);
   assert.equal(snapshot.header,'static');
-  assert.equal(snapshot.firstHint,'absolute');
+  assert.equal(snapshot.firstHint,'static');
   const spans=await longField.evaluate(el=>getComputedStyle(el.closest('label')).gridColumn);
   assert.equal(spans,'1 / -1');
   assert.equal(await modal.locator('[name=procedure]').inputValue(),'手機輸入測試');
@@ -2863,6 +2863,7 @@ test('all field library templates have read-only contextual examples and no auto
   assert.equal(await inputs.count(),template.count);
   assert.ok((await inputs.evaluateAll(list=>list.map(el=>el.value))).every(v=>v===''));
   assert.equal(await editor.locator('.field-form-fields .field-form-guide').count(),template.count);
+  await guidanceGeometry(editor,template.title);
   assert.ok(await inputs.evaluateAll(list=>list.every(el=>document.getElementById(el.getAttribute('aria-describedby'))?.textContent.trim())));
   if(index===0)await editor.locator('[name=v0]').fill('實際已有施工架資料');
   const before=await getFields();
@@ -3947,4 +3948,137 @@ test('six non-lifting plan editors and A4 use workflow-first order without weake
     await modal.getByRole('button',{name:'關閉',exact:true}).click();
     await modal.waitFor({state:'hidden'});
   }
+});
+
+// Real editor DOM, not a CSS-only assertion: the compact desktop dialog used to
+// position an absolute hint against a fragmented inline label, causing a one-character
+// column across the next input. The same shared guidance is used throughout the app.
+async function guidanceGeometry(modal,kind) {
+  const result=await modal.evaluate(el=>{
+    const issues=[];
+    const tips=[...el.querySelectorAll('.work-field-help,.field-form-guide')].filter(n=>n.getClientRects().length&&n.getBoundingClientRect().height>0);
+    for(const tip of tips){
+      const label=tip.closest('label'),control=label?.querySelector('input:not([type=hidden]),textarea,select');
+      if(!control||!control.getClientRects().length)continue;
+      const r=tip.getBoundingClientRect(),c=control.getBoundingClientRect(),l=label.getBoundingClientRect(),style=getComputedStyle(tip);
+      const name=control.name||label.textContent.slice(0,20);
+      if(style.position!=='static'||style.writingMode!=='horizontal-tb'||r.width<Math.min(110,c.width-2)||r.top<c.bottom-1||r.bottom>l.bottom+1||r.left<l.left-1||r.right>l.right+1||tip.scrollWidth>tip.clientWidth+2){
+        issues.push({name,position:style.position,width:r.width,fieldWidth:c.width,top:r.top,fieldBottom:c.bottom,labelBottom:l.bottom});
+      }
+      if(tip.classList.contains('work-field-help')&&getComputedStyle(label).display!=='block')issues.push({name,labelDisplay:getComputedStyle(label).display});
+    }
+    return {count:tips.length,issues};
+  });
+  assert.ok(result.count>0,kind+' has visible tips');
+  assert.deepEqual(result.issues,[],kind+' contains misplaced or overflowing hints');
+}
+test('all plan and permit editors keep hints horizontal, inside their own fields and stable across focus at desktop and phone widths',async t=>{
+  const p=await permitFixture(t,{desktop:true});
+  const modal=p.locator('dialog.permit-dialog[open]');
+  const kinds=await p.evaluate(()=>Object.keys(PERMIT_TYPES));
+  for(const width of [960,1500,390,320]){
+    await p.setViewportSize({width,height:900});
+    for(const mode of ['plan','permit']){
+      await p.evaluate(mode=>openProfessionalShortcut(mode==='plan'?'plans':'permits'),mode);
+      for(const type of kinds){
+        await p.evaluate(({mode,type})=>mode==='plan'?workPermits.plans.edit(type):workPermits.open(type),{mode,type});
+        await modal.waitFor();
+        await modal.evaluate(el=>{
+          for(const card of el.querySelectorAll('details.work-transport-card'))card.open=true;
+        });
+        await guidanceGeometry(modal,mode+'/'+type+'/'+width);
+        const controls=modal.locator('.work-guided-label :is(input,textarea,select):visible');
+        const first=controls.first();
+        await first.evaluate(e=>e.focus({preventScroll:true}));
+        const positions=await first.evaluate(e=>{
+          const label=e.closest('label'),tip=label.querySelector('.work-field-help');
+          if(!tip)return null;
+          const snapshot=()=>[label.offsetHeight,tip.offsetWidth,tip.offsetHeight,tip.offsetTop];
+          const active=snapshot();
+          e.blur();
+          return {active,blurred:snapshot()};
+        });
+        if(positions)assert.deepEqual(positions.active,positions.blurred,mode+'/'+type+'/'+width+' focus must not shift fields');
+        await modal.getByRole('button',{name:'關閉',exact:true}).click();
+        await modal.waitFor({state:'hidden'});
+      }
+    }
+    await p.evaluate(()=>openProfessionalShortcut('plans'));
+    await p.getByText('第 21-3 條｜自主風險評估快填').click();
+    await p.locator('summary').filter({hasText:/^墜落$/}).click();
+    await p.locator('[name=quickRiskPreset][value=fragile-roof]').check();
+    await p.getByText('開始自主風險評估',{exact:true}).click();
+    await guidanceGeometry(modal,'article213/'+width);
+    await modal.getByRole('button',{name:'關閉',exact:true}).click();
+    await modal.waitFor({state:'hidden'});
+  }
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0,'layout checks must never write records');
+});
+
+test('full workbench layout with populated long records, maximum font and document dialogs stays inside the viewport',async t=>{
+ const p=await permitFixture(t,{desktop:true});
+ await p.evaluate(()=>{const item=enterpriseState.projects[0]; item.name='中央空調設備改造及機電消防監控系統安裝與測試工程ProjectNameWithoutSpacesABCDEFGHIJKLMNOPQRSTUVWXYZ12345678901234567890';item.code='LONG-PROJECT-CODE-12345678901234567890';item.client='業主單位長名稱工程專案管理組ABCDEFGHIJKLMNOPQRSTUVWXYZ123456789012';item.contractors=['承攬商長名稱ABCDEFGHIJKLMNOPQRSTUVWXYZ12345678901234567890'];enterpriseState.user.name='測試工程負責人ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+ const long='MEP-TEST-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.repeat(3);
+ const today=getLocalDateString(), email='long-engineer-account-'+long+'@example.test';
+ Object.assign(item,{pmName:long,inviteCode:long,members:[{name:long,email,title:long}],adminEmails:[email]});
+ Object.assign(enterpriseState,{
+  records:[{id:'r1',docNo:long,displayDocNo:long,date:today,time:'08:00',status:'pending',workSummary:long,submittedBy:email,contractor:long,signersCount:3}],
+  plans:[{id:'PL-'+long,type:'hotwork',status:'pending',task:long,contractor:long,location:long,period:long,details:[],risks:[],submittedBy:email},
+         {id:'CN-'+'a'.repeat(32),kind:CONTRACTOR_NOTICE_KIND,type:CONTRACTOR_NOTICE_TYPE,status:'signed',task:long,contractor:long,recipientName:long,location:long,scope:long}],
+  permits:[{id:'WP-'+long,type:'hotwork',status:'approved',task:long,date:today,start:'08:00',end:'23:59',contractor:long,location:long,details:[],checks:[]}],
+  inspections:[{id:'i1',status:'open',description:long,contractor:long,location:long,regulation:long,createdBy:email,createdAt:today,dueDate:today,severity:'major'}],
+  qualifications:[{id:'QL-'+'a'.repeat(32),kind:QUALIFICATION_KIND,type:QUALIFICATION_TYPE,status:'qualification',category:'person',name:long,company:long,detail:long,cert1No:long,cert1Ref:long,cert1Expiry:'2030-12-31',version:1}],
+  handoverLogs:[{at:today,operator:email,fromName:long,toName:long,note:long}],
+  ownerSubmissions:[{id:'OS-'+'a'.repeat(32),kind:OWNER_SUBMISSION_KIND,type:'owner-submission',status:'submission-tracking',state:'returned',title:long,version:1,eventDate:today,sourceRef:long,reason:long,dueDate:today,trackingAt:1}]
+ }); renderProfessionalWorkbench();});
+ const modules=['home','plans','permits','notices','ownerSubmissions','dailylog','inspections','coordination','formLibrary','archive','team','qualifications','handover','settings','create'];
+ const audit=async label=>{
+  await p.waitForTimeout(100);
+  const issues=await p.evaluate(()=>{
+    const root=document.querySelector('dialog[open]') || document.querySelector('#tabPanel-'+window.activeTab);
+    const els=[...root.querySelectorAll('*')].filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible'&&!el.closest('.work-live-pages,.work-live-editor-preview,.sr-only,[hidden],svg');});
+    const issues=[];
+    const vw=document.documentElement.clientWidth;
+    for(const el of els) {
+      const r=el.getBoundingClientRect(),cs=getComputedStyle(el),name=el.id||el.className.toString().slice(0,80)||el.tagName,txt=(el.innerText||'').trim().replace(/\s+/g,' ').slice(0,55);
+      if(r.left < -2 || r.right>vw+2) issues.push({kind:'viewport',name,tag:el.tagName,left:Math.round(r.left),right:Math.round(r.right),vw,txt});
+      // Keep the deliberately scaled A4 paper and the trade strip's decorative bleed out of the overflow check. Their interactive controls are checked independently.
+      if(el.id==='a4ReportScaleWrapper'||el.querySelector(':scope > #hazardTradeTabs'))continue;
+      if(el.clientWidth>0&&el.scrollWidth>el.clientWidth+3&&['hidden','clip','visible'].includes(cs.overflowX) && !['INPUT','TEXTAREA','SELECT','OPTION'].includes(el.tagName)&&!cs.textOverflow.includes('ellipsis')&& !el.closest('.workbench-subnav'))issues.push({kind:'overflow',name,tag:el.tagName,sw:el.scrollWidth,cw:el.clientWidth,txt});
+    }
+    return {visible:els.length,root:root.id||root.className,issues:[...new Map(issues.map(x=>[JSON.stringify(x),x])).values()].slice(0,25)};
+  });
+  assert.ok(issues.visible>1,label+' must render real content');
+  assert.deepEqual(issues.issues,[],label+' clipped or overflowing content');
+ };
+ for(const font of ['auto','xxl']){await p.evaluate(f=>applyUserFontScale(f),font);
+ for(const width of font==='auto'?[320,390,768,960,1280,1500]:[320,390,960,1500]){
+  await p.setViewportSize({width,height:900});
+  for(const module of modules){
+   await p.evaluate(module=>module==='home'?openProfessionalWorkbenchHome():openProfessionalShortcut(module),module);
+   await p.evaluate(()=>{for(const d of document.querySelectorAll('#tabPanel-5 details'))d.open=true;});
+   await audit(font+'/'+width+'/'+module);
+  }
+  for(const tab of [1,2,3,4]){
+   await p.evaluate(tab=>switchTab(tab),tab);await audit(font+'/'+width+'/tab'+tab);
+  }
+ }
+ }
+ await p.evaluate(()=>applyUserFontScale('auto'));
+ for(const width of [320,390,960,1500]){
+  await p.setViewportSize({width,height:900});
+  const modal=p.locator('dialog.permit-dialog[open]');
+  for(const [module,button,second] of [
+   ['plans','建立整合送審文件包',null],['notices','建立承攬商告知單',null],
+   ['coordination','建立共同作業協調會議','建立空白會議'],['qualifications','新增人員資格',null],
+   ['qualifications','新增機具／證明',null],['formLibrary','填寫',null],['ownerSubmissions','登錄實際送件',null]
+  ]){
+   await p.evaluate(module=>openProfessionalShortcut(module),module);
+   await p.getByRole('button',{name:button,exact:true}).first().click();
+   if(second)await p.getByRole('button',{name:second,exact:true}).click();
+   await modal.waitFor();await audit(width+'/dialog/'+module+'/'+button);
+   await modal.evaluate(el=>el.close());await modal.waitFor({state:'hidden'});
+  }
+ }
+ assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });

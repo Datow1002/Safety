@@ -3995,9 +3995,17 @@ body > div > span + img[width='1'][height='1']{
 .work-guided-label input::placeholder,.work-guided-label textarea::placeholder{
   color:#64748b; opacity:1; font-size:13px; font-weight:normal;
 }
-.work-guided-label{ position:relative; min-width:0; }
-.work-field-help{ display:none; position:absolute; z-index:3; left:0; right:0; top:100%; pointer-events:none; font-size:12px; line-height:1.5; color:#315b70; font-weight:400; padding:6px 8px; background:#edf7f6; border:1px solid #b4d8d4; border-radius:5px; box-shadow:0 3px 8px #10283c1a; }
-.work-guided-label:focus-within .work-field-help{ display:block; }
+.work-guided-label{ display:block; width:100%; min-width:0; max-width:100%; }
+.work-field-help{
+  display:block; position:static; box-sizing:border-box; width:100%; min-width:0; max-width:100%;
+  margin-top:4px; padding:3px 7px; border:1px solid transparent; border-radius:5px;
+  color:#50677b; font-size:12px; line-height:1.45; font-weight:400;
+  writing-mode:horizontal-tb; white-space:normal; overflow-wrap:anywhere; word-break:normal;
+}
+.work-guided-label:focus-within .work-field-help{ color:#315b70; background:#edf7f6; border-color:#b4d8d4; }
+@media (max-width:760px), (pointer:coarse) and (max-width:960px) and (max-height:560px){
+  .work-field-help{ font-size:max(13px,.8rem); }
+}
 .work-guide-banner{ color:#315b70; padding:8px 10px; background:#edf7f6; border-left:3px solid #0f766e; font-size:12px; }
 
 .risk-matrix-guide{ background:#f4f8fa; border:1px solid #c5d7e2; border-radius:8px; padding:8px 10px; font-size:13px; }
@@ -4051,10 +4059,6 @@ body > div > span + img[width='1'][height='1']{
   }
   .work-plan-dialog .work-guided-label input::placeholder,.work-plan-dialog .work-guided-label textarea::placeholder{font-size:15px}
   .work-plan-dialog textarea{min-height:92px; resize:vertical}
-  .work-plan-dialog .work-field-help{
-    position:absolute; top:auto; bottom:100%; margin-bottom:4px;
-    font-size:max(13px,.8rem); line-height:1.45;
-  }
   .work-plan-dialog .permit-action,.work-plan-dialog .permit-panel > button{
     min-height:44px; touch-action:manipulation;
   }
@@ -4096,7 +4100,7 @@ body > div > span + img[width='1'][height='1']{
 .work-completeness-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .work-completeness-bar strong{color:#0f6158}
 .work-completeness-bar [data-work-progress]{font-weight:700;color:#315b70}
-.work-plan-completeness small,.work-attachment-hint,.work-attachment-list{display:block;margin-top:5px;line-height:1.5;color:#50677b}
+.work-plan-completeness small,.work-attachment-hint,.work-attachment-list{display:block;min-width:0;max-width:100%;margin-top:5px;line-height:1.5;color:#50677b;overflow-wrap:anywhere}
 .work-review-warning{margin-top:6px;color:#92400e;font-weight:600}
 .work-pdf-downloads{display:flex;flex-wrap:wrap;gap:8px}
 .work-pdf-downloads button{text-align:left;overflow-wrap:anywhere}
@@ -4345,6 +4349,7 @@ main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px}
 @media (max-width:480px){.field-form-modal .field-schema-row{grid-template-columns:minmax(0,1fr)}.field-form-modal input,.field-form-modal select,.field-form-modal textarea{font-size:16px}}
 .field-form-modal .field-form-guide{display:block;color:#50677b;font-size:max(12px,.75rem);line-height:1.45;font-weight:400;overflow-wrap:anywhere;margin-top:4px}
 .field-form-modal .field-form-fields label{min-width:0}
+.field-form-modal label:has(> .field-form-guide){display:block; min-width:0; max-width:100%}
 .field-form-modal .work-plan-toolbar{display:flex;align-items:center;flex-shrink:0;gap:6px}
 @media (max-width:480px){.field-form-modal .field-form-guide{font-size:13px}.field-form-modal .work-plan-toolbar .permit-action{font-size:13px;min-height:44px}}
 .workbench-key-actions .workbench-action{min-height:52px;font-size:max(16px,1rem);line-height:1.4}
@@ -21366,7 +21371,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     modal.className = workPlan ? 'permit-dialog work-plan-dialog' : 'permit-dialog';
     modal.setAttribute('aria-label', title);
     modal.innerHTML = `<form class="permit-panel"><div class="permit-bar"><h3>${esc(title)}</h3>
-      ${action('關閉',"this.closest('dialog').close()")}</div>${save ? '<p class="work-guide-banner">灰字為填寫提示；點選欄位會顯示完整說明，不會自動帶入資料或判定合格。</p>' : ''}${content}
+      ${action('關閉',"this.closest('dialog').close()")}</div>${save ? '<p class="work-guide-banner">欄位下方灰字為填寫提示；選取欄位時加亮顯示，不會自動帶入資料或判定合格。</p>' : ''}${content}
       <p role="alert" class="text-rose-700"></p>
       ${save ? `<button type="submit" class="permit-action primary">${submitLabel}</button>` : ''}</form>`;
     document.body.appendChild(modal);
