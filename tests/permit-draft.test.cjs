@@ -215,6 +215,29 @@ test('incomplete permit saves cloud draft and restores person rows; owner alone 
   await people.locator('[data-person-part=credential]').last().fill('待確認資格B');
   await modal.locator('[data-permit-check="0"]').check();
   await expandedInk(p,'permit-applicant');
+  // Observe the actual PDF rasterization while leaving the renderer and download intact.
+  await p.evaluate(()=>{
+    window.qaDraftPrintPages=[];
+    const render=window.html2canvas;
+    window.html2canvas=(el,opts)=>{
+      if(el.closest('.plan-print'))qaDraftPrintPages.push({text:el.innerText,images:[...el.querySelectorAll('img')].map(x=>x.alt)});
+      return render(el,opts);
+    };
+  });
+  const unsavedDownload=p.waitForEvent('download',{timeout:60000});
+  await modal.getByRole('button',{name:'下載待紙本簽核 A4'}).click();
+  const unsaved=await unsavedDownload;
+  assert.match(unsaved.suggestedFilename(),/未儲存草稿-待紙本簽核\.pdf$/);
+  const unsavedBytes=require('node:fs').readFileSync(await unsaved.path(),'latin1');
+  assert.match(unsavedBytes,/^%PDF-/);assert.match(unsavedBytes,/SafeSite Permit DRAFT:/);
+  const a4=unsavedBytes.match(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/);
+  assert.ok(a4&&Math.abs(Number(a4[1])-595.28)<.1&&Math.abs(Number(a4[2])-841.89)<.1);
+  const pages=await p.evaluate(()=>qaDraftPrintPages);
+  assert.ok(pages.length>0&&pages.every(page=>page.text.includes('未送審草稿／待紙本簽核')));
+  assert.ok(pages.every(page=>page.images.length===0),'drawn applicant signature must not be exported');
+  assert.match(pages.map(page=>page.text).join(' '),/待確認資格B/);
+  assert.match(pages.map(page=>page.text).join(' '),/監火人簽名（留白）/);
+  assert.equal(await p.evaluate(()=>enterpriseState.permits.length),0);
   await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();
   await modal.waitFor({state:'hidden'});
   const saved=await p.evaluate(()=>enterpriseState.permits[0]);
@@ -227,6 +250,9 @@ test('incomplete permit saves cloud draft and restores person rows; owner alone 
   assert.equal(await p.getByText('A4 PDF',{exact:true}).count(),0);
   const stale=await p.evaluate(()=>{enterpriseState.user={uid:'peer',email:'peer@example.test',name:'其他人'};renderEnterpriseWorkspace();return enterpriseState.permits[0].id;});
   assert.equal(await p.getByRole('button',{name:'續填草稿'}).count(),0);
+  assert.equal(await p.getByRole('button',{name:'下載 A4（草稿紙本）'}).count(),0);
+  await p.evaluate(async id=>{window.qaDraftPrintPages=[];await workPermits.draftPdf(id);},stale);
+  assert.equal(await p.evaluate(()=>qaDraftPrintPages.length),0,'another member cannot export via the owner-only draft route');
   await p.evaluate(id=>workPermits.resume(id),stale);
   assert.equal(await modal.count(),0);
   await p.evaluate(()=>{enterpriseState.user={uid:'pm',email:'lead@example.test',name:'王工'};renderEnterpriseWorkspace();});
@@ -307,6 +333,26 @@ test('lifting permit draft preserves unfinished multi-machine links, empty numer
   await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
   const draft=await p.evaluate(()=>enterpriseState.permits[0]);
   assert.match(draft.diagram,/^data:image\/jpeg;base64,/);
+  await p.evaluate(()=>{
+    window.qaDraftPrintPages=[];
+    const render=window.html2canvas;
+    window.html2canvas=(el,opts)=>{
+      if(el.closest('.plan-print'))qaDraftPrintPages.push({text:el.innerText,images:[...el.querySelectorAll('img')].map(x=>x.alt)});
+      return render(el,opts);
+    };
+  });
+  const savedDownload=p.waitForEvent('download',{timeout:60000});
+  await p.getByRole('button',{name:'下載 A4（草稿紙本）'}).click();
+  const savedPdf=await savedDownload;
+  assert.equal(savedPdf.suggestedFilename(),draft.id+'-未送審草稿-待紙本簽核.pdf');
+  const savedBytes=require('node:fs').readFileSync(await savedPdf.path(),'latin1');
+  assert.match(savedBytes,/^%PDF-/);assert.match(savedBytes,/SafeSite Permit DRAFT:/);
+  const draftPages=await p.evaluate(()=>qaDraftPrintPages);
+  assert.ok(draftPages.length>1&&draftPages.every(page=>page.text.includes('未送審草稿／待紙本簽核')));
+  assert.ok(draftPages.some(page=>page.images.includes('草稿配置圖')));
+  assert.match(draftPages.map(page=>page.text).join(' '),/第二台機具/);
+  assert.match(draftPages.map(page=>page.text).join(' '),/申請人簽名（留白）/);
+  assert.equal(await p.evaluate(()=>enterpriseState.permits[0].status),'draft');
   await p.getByRole('button',{name:'續填草稿'}).click();await modal.waitFor({state:'visible'});
   assert.equal(await modal.locator('[data-transport-card=machines]').count(),2);
   assert.equal(await modal.locator('[name=itemTransportM02Name]').inputValue(),'第二台機具');
