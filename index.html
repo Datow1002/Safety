@@ -19189,7 +19189,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       <section class="work-guide-banner"><h3>未送審草稿（我的草稿 ${own.length}）</h3>
         <p>草稿隸屬此工程專案，成員具有專案讀取權限；只有原建立人可續填及送審。草稿不代表已查驗、不進入待審核或作業許可紀錄。</p>
         ${own.map(row=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(permitTitle(row))+'｜'+esc(row.task||'尚未填寫作業內容')+'</strong><small>'+esc(row.id)+' ｜ 草稿未送審</small></div>'+
-          (writable(p)?action('續填草稿',"workPermits.resume('"+eventArg(row.id)+"')",true):'<small>專案已封存／唯讀</small>')+'</div>').join('')||'<p>尚無我的許可草稿。</p>'}
+          (writable(p)?action('續填草稿',"workPermits.resume('"+eventArg(row.id)+"')",true):'<small>專案已封存／唯讀</small>')+action('下載 A4（草稿紙本）',"workPermits.draftPdf('"+eventArg(row.id)+"')")+'</div>').join('')||'<p>尚無我的許可草稿。</p>'}
         ${ent.partialDetails?.includes('permits')?action('載入完整許可及草稿','loadAllProjectDetails()'):''}</section>
       <div class="permit-bar"><h3>許可紀錄</h3>
         <p class="text-xs">A4 PDF 可列印，文件末尾預留業主／監造紙本簽核欄。</p>
@@ -19641,7 +19641,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       ${spec.checks.map((check,i)=>`<label class="permit-check"><input required type="checkbox" data-permit-check="${i}"><span>${esc(check)}${draft?.draftChecks?.includes(i)?'<small class="block">草稿曾勾選；本次須重新確認</small>':''}</span></label>`).join('')}
       <div class="permit-grid">${signature('applicant','申請人簽名')}${type==='hotwork'?signature('watch','監火人簽名'):''}</div>
       <p>可在資料未填完整或未簽名時先儲存。草稿會保留欄位、配置圖及先前檢點參考，簽名不儲存。</p>
-      <button type="button" class="permit-action" data-permit-save-draft>儲存草稿</button>`, '送交主管審核',
+      <div class="permit-bar"><button type="button" class="permit-action" data-permit-save-draft>儲存草稿</button><button type="button" class="permit-action" data-permit-paper>下載待紙本簽核 A4</button></div>`, '送交主管審核',
       async (data, ink) => {
         if(stalePlan)throw Error('原核准計畫尚未確認，請重新整理或從最新版本另開許可。');
         const {diagram,...v} = Object.fromEntries(data);
@@ -19661,24 +19661,105 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     equipment?.bind(form);
     if(draft)restorePermitDraftPeople(form,draft.people);
     bindQualificationReuse(form,ent,getProj);
-    const save=form.querySelector('[data-permit-save-draft]');
+    const save=form.querySelector('[data-permit-save-draft]'),paper=form.querySelector('[data-permit-paper]');
+    async function captureDraft(){
+      syncWorkPeople(form,false);const data=new FormData(form);
+      const values=Object.fromEntries(permitDraftFields.map(key=>[key,String(data.get(key)||'').trim()]));
+      const diagram=data.get('diagram'),image=planId?originalDiagram:(diagram?.size?await compressInspectionPhoto(diagram):originalDiagram);
+      if(image&&!imageSource(image))throw Error('配置圖格式錯誤，請重新上傳。');
+      const row={kind:PERMIT_DRAFT_KIND,status:'draft',type,title:spec.title,project:p.name,author:user.uid,submittedBy:user.email,
+        draftCreatedAt:prior?.draftCreatedAt||new Date().toISOString(),planId,...values,details:permitDetails(data,form,spec,equipment,false),
+        people:capturePermitDraftPeople(form),draftChecks:[...form.querySelectorAll('[data-permit-check]:checked')].map(el=>Number(el.dataset.permitCheck)),diagram:image};
+      if(row.details.length>420||row.people.length>100)throw Error('草稿明細過多，請分單後再儲存。');
+      return row;
+    }
     save.onclick=async()=>{
       if(form.inert||save.disabled||!samePermitAccount(p,user))return;
       form.inert=true;save.disabled=true;const alert=form.querySelector('[role=alert]');alert.textContent='';
       try{
-        syncWorkPeople(form,false);const data=new FormData(form);
-        const values=Object.fromEntries(permitDraftFields.map(key=>[key,String(data.get(key)||'').trim()]));
-        const diagram=data.get('diagram'),image=planId?originalDiagram:(diagram?.size?await compressInspectionPhoto(diagram):originalDiagram);
-        if(image&&!imageSource(image))throw Error('配置圖格式錯誤，請重新上傳。');
-        const row={kind:PERMIT_DRAFT_KIND,status:'draft',type,title:spec.title,project:p.name,author:user.uid,submittedBy:user.email,
-          draftCreatedAt:prior?.draftCreatedAt||new Date().toISOString(),planId,...values,details:permitDetails(data,form,spec,equipment,false),
-          people:capturePermitDraftPeople(form),draftChecks:[...form.querySelectorAll('[data-permit-check]:checked')].map(el=>Number(el.dataset.permitCheck)),diagram:image};
-        if(row.details.length>420||row.people.length>100)throw Error('草稿明細過多，請分單後再儲存。');
-        await write(p,user,id,prior,row);
+        await write(p,user,id,prior,await captureDraft());
         form.closest('dialog').close();
       }catch(e){alert.textContent='草稿未儲存：'+e.message;}
       finally{form.inert=false;save.disabled=false;}
     };
+    paper.onclick=async()=>{
+      const current=()=>samePermitAccount(p,user)&&form.isConnected&&form.closest('dialog')?.open;
+      if(form.inert||paper.disabled||!current())return;
+      form.inert=true;paper.disabled=true;const alert=form.querySelector('[role=alert]');alert.textContent='';
+      try{
+        const row={...await captureDraft(),id,unsaved:true};
+        const blob=await buildPermitDraftPdfBlob(row,current);
+        if(current())triggerBlobDownload(blob,id+'-未儲存草稿-待紙本簽核.pdf');
+      }catch(e){alert.textContent='草稿 A4 匯出失敗：'+e.message;}
+      finally{form.inert=false;paper.disabled=false;}
+    };
+  }
+
+  
+  function draftPaperLines(row){
+    const spec=PERMIT_TYPES[row.type],blank='＿＿＿＿＿＿＿＿';
+    const rows=[];
+    const line=(key,value)=>{const raw=String(value??'').trim()||blank;let part='',newlines=0,parts=0;
+      const flush=()=>{rows.push('<div><strong>'+esc(key+(parts++?'（續）':''))+'</strong><span>'+esc(part)+'</span></div>');part='';newlines=0;};
+      for(const ch of raw){if(part.length>=350||newlines>=14)flush();part+=ch;if(ch==='\n')newlines++;}
+      if(part)flush();};
+    line('工程專案',row.project);line('草稿識別',row.id);
+    line('版本',row.unsaved?'本次未儲存編輯內容，非雲端版本':'已儲存草稿 v'+row.version+' ｜ '+new Date(row.updatedAt).toISOString());
+    if(row.planId)line('參考計畫單號（須重新查核）',row.planId);
+    for(const [k,label] of Object.entries({task:'作業內容',location:'作業地點',contractor:'承攬廠商',applicant:'申請人',date:'作業日期',start:'有效起始時間',end:'有效截止時間（同日）'}))line(label,row[k]);
+    for(const d of workEquipmentDisplayDetails(Array.isArray(row.details)?row.details:[],row.type)){
+      const value=d.key==='machineRef'&&!d.ref?'':d.key==='cargoRef'?(d.ref?String(d.value).split('｜').slice(0,2).join('｜'):blank)+'｜數量：'+(d.qty||blank):d.value;
+      line(d.label,value);
+    }
+    line('現場防護措施與停工條件',row.controls);
+    if(row.type==='lifting'){
+      if(imageSource(row.diagram))rows.push('<div><strong>吊掛配置圖（待現場核對）</strong><img alt="草稿配置圖" style="max-height:380px;max-width:100%;object-fit:contain" src="'+imageSource(row.diagram)+'"></div>');
+      else line('吊掛配置圖','尚未附圖，請補附並查核。');
+    }
+    line('作業前檢點','下列各項須依現況重新查核並於紙本勾選，草稿勾選僅供參考。');
+    spec.checks.forEach((item,i)=>line('□ '+item,row.draftChecks?.includes(i)?'先前草稿曾勾選／本次待確認':'待確認'));
+    line('注意','未送審草稿，不能作為系統核准許可或直接開工依據。列印後須實際查核、補全資料，按工程規定審查及本人親簽，另行保存紙本正本；系統狀態不會因匯出改變。');
+    const sign=label=>rows.push('<div><strong>'+esc(label)+'</strong><span style="display:block;min-height:90px">本人親簽：________________　日期／時間：________________</span></div>');
+    sign('申請人簽名（留白）');if(row.type==='hotwork')sign('監火人簽名（留白）');
+    line('主管紙本審查（留白）','審查結果：□ 同意　□ 補正　□ 退回\n審查意見：_______________________________');sign('主管簽名（留白）');
+    rows.push(workPaperReviewHtml());
+    return rows;
+  }
+  async function buildPermitDraftPdfBlob(row,current){
+    if(!current()||!isPermitDraft(row)||row.kind!==PERMIT_DRAFT_KIND||row.status!=='draft'||!Object.hasOwn(PERMIT_TYPES,row.type))throw Error('無法取得待列印草稿。');
+    const stage=document.createElement('div');stage.className='plan-print';document.body.appendChild(stage);
+    const pages=[],heading='未送審草稿／待紙本簽核';
+    const addPage=()=>{const page=document.createElement('section');page.innerHTML='<header>'+esc(permitTitle(row))+'｜'+esc(row.id)+'</header><h2 style="color:#9f1239">'+heading+'</h2><article class="permit-sheet"></article><footer></footer>';stage.append(page);pages.push(page);return page.querySelector('article');};
+    try{
+      await document.fonts.ready;let sheet=addPage();
+      for(const html of draftPaperLines(row)){
+        if(!current())throw Error('帳號或專案已切換。');
+        const temp=document.createElement('template');temp.innerHTML=html;const el=temp.content.firstElementChild;
+        sheet.append(el);await Promise.all([...el.querySelectorAll('img')].map(img=>img.decode()));
+        if(sheet.offsetHeight>870){el.remove();sheet=addPage();sheet.append(el);if(sheet.offsetHeight>870)throw Error('單項內容過長，請分段填寫。');}
+      }
+      const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+      pdf.setProperties({title:row.id+' draft',subject:'SafeSite Permit DRAFT: '+row.id});
+      for(const [i,page] of pages.entries()){
+        if(!current())throw Error('帳號或專案已切換。');
+        page.querySelector('footer').textContent=heading+' ｜ '+(i+1)+' / '+pages.length;
+        const canvas=await html2canvas(page,{scale:1.6,backgroundColor:'#fff',logging:false});
+        try{if(i)pdf.addPage();pdf.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);}finally{canvas.width=canvas.height=0;}
+      }
+      if(!current())throw Error('帳號或專案已切換。');
+      return pdf.output('blob');
+    }finally{stage.remove();}
+  }
+  async function draftPdf(id){
+    const p=getProj(),u=ent.user;
+    const current=()=>!!p&&!!u&&getProj()?.id===p.id&&ent.user?.uid===u.uid&&ent.user?.email===u.email&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&!window.__tbmWipingLocalData;
+    if(!current())return;
+    try{
+      const snap=await getDb().collection('projects').doc(p.id).collection('permits').doc(id).get({source:'server'}),row=snap.data();
+      if(!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!ownDraft(row,u)||!current())throw Error('未取得原建立人最新草稿。');
+      const blob=await buildPermitDraftPdfBlob({...row,id},current);
+      if(current())triggerBlobDownload(blob,id+'-未送審草稿-待紙本簽核.pdf');
+    }catch(e){showToast('草稿 A4 匯出失敗：'+e.message,'error');}
   }
 
   function documentHtml(row) {
@@ -19789,7 +19870,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
   const coordination=createCoordinationMeetings({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
   const submission=createEnterpriseSubmissionPack({ent,getProj,getDb,dialog:(title,content)=>dialog(title,content),plans,notices,buildPermitPdfBlob});
-  return {panel,open,resume,fromPlan,view,pdf,start,plans,notices,coordination,submission,filter(value){filter=value;renderEnterpriseWorkspace();}};
+  return {panel,open,resume,fromPlan,view,pdf,draftPdf,start,plans,notices,coordination,submission,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }
 
 
