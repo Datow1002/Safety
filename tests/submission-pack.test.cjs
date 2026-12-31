@@ -66,6 +66,15 @@ test('enterprise integrated submission ZIP includes A4 cover, selected snapshots
   await modal.locator('[name=packChecklist]').fill('業主指定表單\n確認告知日期');
   await modal.locator('[name=packNote]').fill('業主補充附件為原始照片');
   await modal.locator('[name=packFiles]').setInputFiles({name:'業主要求照片.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  let previewDownloads=0;const countPreview=()=>previewDownloads++;p.on('download',countPreview);
+  await modal.getByRole('button',{name:'預覽整包 A4'}).click();
+  const pv=p.locator('dialog.work-paper-preview-dialog[open]');
+  await pv.locator('.work-live-paper').first().waitFor({timeout:60000});
+  const text=await pv.locator('.work-live-pages').innerText();
+  for(const target of ['QA 專業送審包','業主指定表單','送審文件清單','資格台帳摘要','承攬商行前危害告知','未生成 PDF／ZIP'])assert.ok(text.includes(target),target);
+  assert.equal(previewDownloads,0);assert.equal(await p.evaluate(()=>qaWrites.length),0);
+  await pv.getByRole('button',{name:'關閉',exact:true}).click();
+  p.off('download',countPreview);
   const dl=p.waitForEvent('download',{timeout:90000});
   await modal.getByRole('button',{name:'下載整合送審包 ZIP'}).click();
   const bundle=await dl;

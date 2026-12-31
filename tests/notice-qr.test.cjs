@@ -355,6 +355,13 @@ test('recipient PDF is generated only after confirmed return; failure retries lo
   const box=/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(bytes.toString('latin1'));assert.ok(box);assert.ok(Math.abs(Number(box[1])-595.28)<.1);assert.ok(Math.abs(Number(box[2])-841.89)<.1);
   assert.equal(bytes.includes(Buffer.from(key)),false);
   assert.equal(bytes.includes(Buffer.from(id)),false);
+  await guest.locator('[data-cn-receipt-preview]').click();
+  const receiptPreview=guest.locator('dialog.work-paper-preview-dialog[open]');
+  await receiptPreview.locator('.work-live-paper').first().waitFor();
+  assert.match(await receiptPreview.locator('.work-live-pages').innerText(),/非正式核備/);
+  assert.deepEqual(await receiptPreview.locator('.work-live-pages img').evaluateAll(img=>img.map(x=>x.getAttribute('src'))),[plain.ink]);
+  assert.equal(putCount(),1);assert.equal((await guest.evaluate(()=>qaReceiptPrint)).length,rendered.length);
+  await receiptPreview.getByRole('button',{name:'關閉',exact:true}).click();
   const wait=guest.waitForEvent('download');await download.click();const result=await wait;
   assert.match(result.suggestedFilename(),/回簽副本\.pdf$/);
   assert.equal(putCount(),1);

@@ -64,7 +64,7 @@ function noticeQrDetails(content){
 }
 // A local recipient copy, deliberately distinct from the issuer's archived notice.
 // The only inputs are the disclosed brief and precisely the recipient ink accepted by the server.
-async function buildNoticeQrRecipientPdf(brief,ink,returnedAt){
+async function buildNoticeQrRecipientPdf(brief,ink,returnedAt,preview=false){
   if(!window.jspdf?.jsPDF||typeof html2canvas!=='function')throw Error('PDF 元件尚未就緒');
   const label='回簽副本／待告知人核對歸檔（非正式核備）';
   const code=noticeDisplayCode(brief.id),stamp=new Date(returnedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
@@ -96,6 +96,7 @@ async function buildNoticeQrRecipientPdf(brief,ink,returnedAt){
         if(sheet.offsetHeight>900){item.remove();sheet=addPage();sheet.append(item);if(sheet.offsetHeight>900)throw Error('副本內容過長，無法完整排版');}
       }
     }
+    if(preview){pages.forEach((p,i)=>p.querySelector('footer').textContent=code+' ｜ 回簽副本（非正式核備） ｜ '+(i+1)+' / '+pages.length);return livePreviewPaperPages(pages);}
     const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
     pdf.setProperties({title:code+' - recipient return copy',subject:'Recipient copy - pending issuer review; not formally archived'});
     for(const [i,p] of pages.entries()){
@@ -108,24 +109,26 @@ async function buildNoticeQrRecipientPdf(brief,ink,returnedAt){
 }
 function showNoticeQrRecipientReceipt(mount,brief,ink,returnedAt){
   const receipt=document.createElement('section');receipt.className='work-guide-banner cn-receipt-result';
-  receipt.innerHTML='<h2 class="font-bold text-lg">保留您的回簽副本</h2><p>已回傳成功，尚待告知人核對歸檔。請下載 A4 PDF 留存；離開此頁後無法用同一連結重新取得副本。</p><p role="status" data-cn-receipt-status>正在產生 A4 PDF…</p><button type="button" class="permit-action" data-cn-receipt-retry hidden>重新產生 PDF</button><a class="permit-action primary" data-cn-receipt-download hidden>下載 A4 回簽副本</a>';
+  receipt.innerHTML='<h2 class="font-bold text-lg">保留您的回簽副本</h2><p>已回傳成功，尚待告知人核對歸檔。請下載 A4 PDF 留存；離開此頁後無法用同一連結重新取得副本。</p><p role="status" data-cn-receipt-status>正在產生 A4 PDF…</p><button type="button" class="permit-action" data-cn-receipt-retry hidden>重新產生 PDF</button><button type="button" class="permit-action" data-cn-receipt-preview hidden>預覽 A4 回簽副本</button><a class="permit-action primary" data-cn-receipt-download hidden>下載 A4 回簽副本</a>';
   mount.append(receipt);
   const status=receipt.querySelector('[data-cn-receipt-status]'),retry=receipt.querySelector('[data-cn-receipt-retry]'),download=receipt.querySelector('[data-cn-receipt-download]');
-  let objectUrl='',busy=false,visible=true,autoAttempted=false;
-  const release=()=>{if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';download.removeAttribute('href');download.hidden=true;};
+  const previewButton=receipt.querySelector('[data-cn-receipt-preview]');
+  let objectUrl='',busy=false,visible=true,autoAttempted=false,previewDialog=null;
+  previewButton.onclick=()=>{if(visible&&receipt.isConnected&&objectUrl)previewDialog=openWorkPaperPreview('承攬商回簽副本',()=>buildNoticeQrRecipientPdf(brief,ink,returnedAt,true),()=>visible&&receipt.isConnected&&!!objectUrl,()=>download.click());};
+  const release=()=>{if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';download.removeAttribute('href');download.hidden=true;previewButton.hidden=true;};
   const generate=async()=>{
     if(busy||!receipt.isConnected)return;busy=true;release();retry.hidden=true;status.textContent='正在產生 A4 PDF…';
     try{
       const blob=await buildNoticeQrRecipientPdf(brief,ink,returnedAt);
       if(!receipt.isConnected||!visible)return;
-      objectUrl=URL.createObjectURL(blob);download.href=objectUrl;download.download=noticeDisplayCode(brief.id)+'-回簽副本.pdf';download.hidden=false;
+      objectUrl=URL.createObjectURL(blob);download.href=objectUrl;download.download=noticeDisplayCode(brief.id)+'-回簽副本.pdf';download.hidden=false;previewButton.hidden=false;
       status.textContent='A4 PDF 已產生，請確認下載是否完成；若瀏覽器未自動下載，請點選下方按鈕。';
       if(!autoAttempted){autoAttempted=true;try{download.click();}catch{}}
     }catch{status.textContent='已回傳成功，但 PDF 產生失敗。請重新產生副本（不會再次送出簽名）。';retry.hidden=false;}
     finally{busy=false;}
   };
   retry.onclick=generate;
-  window.addEventListener('pagehide',()=>{visible=false;release();});
+  window.addEventListener('pagehide',()=>{visible=false;if(previewDialog?.open)previewDialog.close();release();});
   window.addEventListener('pageshow',e=>{visible=true;if(e.persisted&&!objectUrl){status.textContent='請重新產生副本。';retry.hidden=false;}});
   void generate();
 }

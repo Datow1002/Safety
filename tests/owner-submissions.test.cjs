@@ -84,6 +84,12 @@ test('manual owner delivery, immutable return and revision, manager-only accepta
  assert.equal(await p.getByRole('button',{name:'登錄業主回覆'}).count(),0);
  await p.getByRole('button',{name:'歷程／追蹤'}).click();
  const history=await dialog.innerText();for(const target of ['PL-QA-R01.pdf','PL-QA-R02.pdf','缺吊掛荷重表','業主同意函 Q004','非電子業主簽章'])assert.ok(history.includes(target));
+ await dialog.getByRole('button',{name:'預覽 A4 送審追蹤歷程'}).click();
+ const preview=p.locator('dialog.work-paper-preview-dialog[open]');
+ await preview.locator('.work-live-paper').first().waitFor();
+ assert.match(await preview.locator('.work-live-pages').innerText(),/人工登錄追蹤／非業主簽章、非開工許可/);
+ assert.match(await preview.locator('.work-live-pages').innerText(),/業主同意函 Q004/);
+ await preview.getByRole('button',{name:'關閉',exact:true}).click();
  await p.evaluate(()=>{
    window.qaOsPrintPages=[];const original=window.html2canvas;
    window.html2canvas=(el,opts)=>{if(el.closest('.plan-print'))qaOsPrintPages.push({text:el.innerText,h:el.querySelector('article').offsetHeight});return original(el,opts);};

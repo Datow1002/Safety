@@ -788,6 +788,8 @@ function switchTab(tabNum) {
     window.renderProfessionalWorkbench?.();
   }
 
+  if(window.isPcSplitMode)renderA4Report();
+  refreshAllLiveWorkPreviews();
   saveDraftUiState();
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -810,6 +812,7 @@ function togglePcSplitMode() {
     if (label) label.textContent = '單欄檢視';
     renderA4Report();
   } else {
+    resetWorkbenchDocumentPreview();
     main.classList.add('max-w-5xl');
     main.classList.remove('max-w-[1440px]');
     grid.classList.add('grid-cols-1');

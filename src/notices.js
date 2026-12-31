@@ -91,7 +91,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,isPmOrA
         let localQr=false;try{localQr=row.author===ent.user?.uid&&!!sessionStorage.getItem('safesite-cn-qr-v1:'+ent.user.uid+':'+project.id+':'+row.id);}catch{}
         return '<div class="permit-row'+(writable(project)&&own?' draft-delete-card':'')+'" data-notice-id="'+esc(row.id)+'">'+(writable(project)&&own?draftDeleteButton('notice',row.id,row.status==='waiting-recipient'?'作廢待簽單':'刪除草稿'):'')+'<div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(row.recipientName||'負責人未填')+'</strong><small>'+esc(row.task||'作業名稱未填')+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>'+esc(stateLabel(row))+'・<span title="'+esc(row.id)+'">'+esc(noticeDisplayCode(row.id))+'</span></small>'+(codeCounts.get(noticeDisplayCode(row.id))>1?'<small>短碼相同，請核對承攬商、日期及完整識別碼。</small>':'')+'</div>'+
           action('檢視',"workPermits.notices.view('"+id+"')")+
-          action(signed?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+id+"')")+
+          action('預覽 A4',"workPermits.notices.pdf('"+id+"',true)")+action(signed?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+id+"')")+
           (writable(project)&&signed?action('依此重開新版',"workPermits.notices.edit('"+id+"')")+action('建立共同作業協調',"workPermits.coordination.start('"+id+"')")+action('帶入 TBM',"startWorkDay('project','',[],'',true,'"+id+"')",true):'')+
           (writable(project)&&own?action('續填／簽認',"workPermits.notices.resume('"+id+"')",true):'')+
           (writable(project)&&((own&&row.status==='waiting-recipient')||localQr)?action(own&&row.status==='waiting-recipient'?'QR 遠端回簽':'QR 暫存清理',"workPermits.notices.qrReturn('"+id+"')",true):'')+
@@ -102,7 +102,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,isPmOrA
         return '<div class="permit-row'+(canPurge?' draft-delete-card':'')+'" data-notice-id="'+esc(row.id)+'">'+
           (canPurge?draftDeleteButton('voided-notice',row.id,'永久刪除作廢測試單'):'')+
           '<div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(noticeDisplayCode(row.id))+'</strong><small>已作廢・非正式雙方告知</small></div>'+
-          action('檢視',"workPermits.notices.view('"+eventArg(row.id)+"')")+'</div>';
+          action('檢視',"workPermits.notices.view('"+eventArg(row.id)+"')")+action('預覽 A4',"workPermits.notices.pdf('"+eventArg(row.id)+"',true)")+'</div>';
       }).join('')+'</details>':'')+
       (ent.partialDetails?.includes('plans')?action('載入完整紀錄','loadAllProjectDetails()'):'')+'</div>';
   }
@@ -280,6 +280,14 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,isPmOrA
       }catch(e){form.querySelector('[role=alert]').textContent=e.message;}
       finally{form.inert=false;endSave();}
     };
+    bindLiveWorkDocumentPreview(form,CONTRACTOR_NOTICE_TITLE,async currentPreview=>{
+      const row=read(new FormData(form));row.status='draft';row.recipientInk='';row.issuerInk='';
+      if(complete(row)&&(savedInk||issuerCanvas.dataset.ink==='true')){
+        row.issuerInk=issuerInk(row,()=>cropSignatureCanvasToDataUrl(issuerCanvas)||'');
+        if(row.issuerInk)row.status='waiting-recipient';
+      }
+      return buildPdf(row,currentPreview,true);
+    },()=>current(project,user)&&writable(getProj()));
     const paper=form.querySelector('[data-notice-paper]');
     paper.onclick=async()=>{if(form.inert||paper.disabled)return;paper.disabled=true;try{
       const imported=source();
@@ -303,7 +311,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,isPmOrA
   function view(id){const row=find(id),project=getProj(),user=ent.user;if(!row||!current(project,user))return;dialog(CONTRACTOR_NOTICE_TITLE,'<p>告知單號：<strong>'+esc(noticeDisplayCode(id))+'</strong> ｜ '+esc(stateLabel(row))+'</p><details><summary>查看完整識別碼（追溯用）</summary><p>'+esc(id)+'</p>'+ (row.previousId?'<p>前版：'+esc(row.previousId)+'</p>':'')+'</details>'+
     (row.status==='voided'?'<p class="work-guide-banner">已作廢，不得續簽或作為開工依據；保留原始告知人簽認。</p>':row.status!=='signed'?'<p class="work-guide-banner">未完成雙方簽認；不是正式告知紀錄。</p>':'')+'<article class="permit-sheet">'+sections(row).join('')+'</article>'+
     (action(row.status==='voided'?'下載作廢 A4':row.status==='signed'?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+eventArg(id)+"')")));}
-  async function buildPdf(row,stillCurrent){
+  async function buildPdf(row,stillCurrent,preview=false){
     const stage=document.createElement('div');stage.className='plan-print';document.body.appendChild(stage);
     const pages=[];const addPage=()=>{const p=document.createElement('section');p.innerHTML='<header>'+CONTRACTOR_NOTICE_TITLE+'｜'+esc(noticeDisplayCode(row.id))+'</header><h2>'+CONTRACTOR_NOTICE_TITLE+'（'+esc(pdfState(row))+'）</h2><article class="permit-sheet"></article><footer></footer>';stage.append(p);pages.push(p);return p.querySelector('article');};
     try{
@@ -314,15 +322,21 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,isPmOrA
         const parts=[];if(span&&(span.textContent.length>350||(span.textContent.match(/\n/g)||[]).length>14)){let part='',lines=0;const flush=()=>{const b=el.cloneNode(true);b.querySelector('span').textContent=part;if(parts.length)b.querySelector('strong').textContent+='（續）';parts.push(b);part='';lines=0;};for(const ch of span.textContent){if(part.length>=350||lines>=14)flush();part+=ch;if(ch==='\n')lines++;}if(part)flush();}else parts.push(el);
         for(const part of parts){if(!stillCurrent())throw Error('帳號或專案已切換。');sheet.append(part);await Promise.all([...part.querySelectorAll('img')].map(img=>img.decode()));if(sheet.offsetHeight>900){part.remove();sheet=addPage();sheet.append(part);if(sheet.offsetHeight>900)throw Error('單項內容過長，請分段填寫。');}}
       }
+      if(preview){
+        if(!stillCurrent())throw Error('帳號或專案已切換。');
+        pages.forEach((p,i)=>p.querySelector('footer').textContent=noticeDisplayCode(row.id)+' ｜ 編輯預覽 ｜ '+(i+1)+' / '+pages.length);
+        return livePreviewPaperPages(pages);
+      }
       const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
       pdf.setProperties({title:noticeDisplayCode(row.id),subject:'SafeSite Notice ID: '+row.id+(row.previousId?' | Previous ID: '+row.previousId:'')});
       for(const [i,p] of pages.entries()){if(!stillCurrent())throw Error('帳號或專案已切換。');p.querySelector('footer').textContent=noticeDisplayCode(row.id)+'　｜　'+(row.updatedAt||'')+'　｜　'+(i+1)+' / '+pages.length;const canvas=await html2canvas(p,{scale:1.6,backgroundColor:'#fff',logging:false});if(i)pdf.addPage();pdf.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
       if(!stillCurrent())throw Error('帳號或專案已切換。');return pdf.output('blob');
     }finally{stage.remove();}
   }
-  async function pdf(id){const p=getProj(),u=ent.user;if(!current(p,u))return;try{
+  async function pdf(id,preview=false){const p=getProj(),u=ent.user;if(!current(p,u))return;try{
     const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'});
     const row=snap.data();if(!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!isContractorNotice(row)||!['draft','waiting-recipient','signed','voided'].includes(row.status)||!current(p,u))throw Error('未取得最新告知紀錄。');
+    if(preview)return openWorkPaperPreview(CONTRACTOR_NOTICE_TITLE,valid=>buildPdf(row,valid,true),()=>current(p,u),()=>pdf(id));
     const blob=await buildPdf(row,()=>current(p,u));if(current(p,u))triggerBlobDownload(blob,pdfName(row));
   }catch(e){showToast('告知單匯出失敗：'+e.message,'error');}}
   // The QR receipt module performs the explicit host review and authenticates

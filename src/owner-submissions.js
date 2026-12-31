@@ -119,7 +119,7 @@ function createOwnerSubmissions({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
     if(!rows.length||rows.at(-1).previousId||rows.at(-1).version!==1||rows.at(-1).rootId!==rows.at(-1).id)throw Error('歷程超出100筆或連結不完整，請先核對原始紀錄。');
     return rows;
   }
-  async function buildHistoryPdf(p,u,rows,stillCurrent){
+  async function buildHistoryPdf(p,u,rows,stillCurrent,preview=false){
     const stage=document.createElement('div');stage.className='plan-print';document.body.append(stage);
     const pages=[],root=rows[0].rootId;
     const addPage=()=>{const page=document.createElement('section');page.innerHTML='<header>業主送審追蹤歷程｜'+esc(p.code||'')+' '+esc(p.name)+'</header><h2 style="font-size:20px;color:#9f1239">'+caution+'</h2><article class="permit-sheet"></article><footer></footer>';stage.append(page);pages.push(page);return page.querySelector('article');};
@@ -136,6 +136,7 @@ function createOwnerSubmissions({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
         if(!stillCurrent())throw Error('帳號或專案已切換。');
         sheet.append(el);if(!fits()){el.remove();sheet=addPage();sheet.append(el);if(!fits())throw Error('單項過長，無法安全分頁。');}
       }
+      if(preview){if(!stillCurrent())throw Error('帳號或專案已切換。');pages.forEach((page,i)=>page.querySelector('footer').textContent='人工登錄，非核准 ｜ '+root+' ｜ '+(i+1)+' / '+pages.length);return livePreviewPaperPages(pages);}
       const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
       pdf.setProperties({title:'SafeSite owner submission history '+root,subject:'Manual tracking only - NOT an owner signature or work permit'});
       for(const [i,page] of pages.entries()){
@@ -153,9 +154,14 @@ function createOwnerSubmissions({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
       const rows=await loadHistory(p,u,id);
       if(!current(p,u))return;
       const d=showDialog('業主送審歷程','<p class="work-guide-banner">顯示選定紀錄及其前版（最多100筆）。所有業主回覆由人工據實登錄，非電子業主簽章，非開工許可。</p>'+
-        '<button type="button" class="permit-action primary" data-os-pdf>下載 A4 送審追蹤歷程</button>'+
+        '<button type="button" class="permit-action" data-os-preview>預覽 A4 送審追蹤歷程</button> <button type="button" class="permit-action primary" data-os-pdf>下載 A4 送審追蹤歷程</button>'+ 
         rows.map(r=>'<article class="permit-sheet">'+historyRows(r).map(([label,value])=>'<div><strong>'+esc(label)+'</strong><span>'+esc(value)+'</span></div>').join('')+'</article>').join(''));
       const button=d.querySelector('[data-os-pdf]');
+      d.querySelector('[data-os-preview]').onclick=()=>openWorkPaperPreview('業主送審追蹤歷程',async valid=>{
+        const freshRows=await loadHistory(p,u,id,true);
+        return buildHistoryPdf(p,u,freshRows,valid,true);
+      },()=>d.isConnected&&d.open&&current(p,u),()=>button.onclick());
+
       button.onclick=async()=>{
         const stillCurrent=()=>d.isConnected&&d.open&&current(p,u);
         if(button.disabled||!stillCurrent())return;button.disabled=true;

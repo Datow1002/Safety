@@ -1944,7 +1944,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       [...monthHead,'工項','備註'],...report.rows.map(d=>[...monthCells(d),d.work,d.notes])];
     return new Blob(['\uFEFF'+lines.map(line=>line.map(escape).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
   }
-  function monthPdf(name, report) {
+  function monthPdf(name, report,preview=false) {
     const sheet=document.createElement('canvas');
     sheet.width=1588; sheet.height=2246;
     const ctx=sheet.getContext('2d');
@@ -1978,6 +1978,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     label('期末待改含前期未結案，當月以產出時為準。缺少結案日期者另計。簽到人次可能重複。',36,1061,721,12);
     label('產出時間  '+nowStr(),36,1091,410,12,'#516577');
     label('專案負責人 ____________________',523,1091,230,13);
+    if(preview)return ['<img class="work-live-paper" alt="施工與職安月報 A4 預覽" style="width:794px;height:1123px;max-width:none;background:white" src="'+sheet.toDataURL('image/jpeg',.94)+'">'];
     if (!window.jspdf?.jsPDF) throw Error('PDF 元件尚未就緒，請稍後再試');
     const pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
     pdf.addImage(sheet.toDataURL('image/jpeg',.94),'JPEG',0,0,210,297);
@@ -2015,6 +2016,10 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if (uid!==ent.user?.uid || p.id!==ent.selectedProjectId) return;
       const report=monthReport(month,records,logs,inspections);
       if (!report.hasData) throw Error('本月沒有紀錄或前期待改缺失');
+      if(format==='preview'){
+        const current=()=>uid===ent.user?.uid&&p.id===ent.selectedProjectId&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&byId('entReportMonth')?.value===month;
+        return openWorkPaperPreview('施工與職安月報｜'+month,()=>monthPdf(p.name,report,true),current,()=>window.exportWorkMonth('pdf'));
+      }
       const file=format==='csv' ? monthCsv(p.name,report) : monthPdf(p.name,report);
       triggerBlobDownload(file,`${p.code||'TBM'}_${month}_施工與職安月報.${format}`);
       showToast('月報已產生。' + report.stats.slice(3,7).map(([k,v])=>k+' '+v).join('、'),'success');
@@ -2334,7 +2339,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             <div class="flex flex-wrap items-center gap-2">
               <label class="text-[0.72rem] text-slate-600 flex items-center gap-1.5 enterprise-date-field">限期改善日：<input id="entInspDueDate" type="date" value="${escapeHtml(idraft.dueDate || defDue)}" onchange="saveInspectionDraftField('dueDate', this.value)" class="h-8 px-2 text-xs border border-slate-300 rounded-lg"></label>
               <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍攝／上傳缺失照</span><input id="entInspPhotoInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onInspectionPhotoSelected(this)"></label>
-              <button type="button" onclick="saveInspectionDraft()" class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300">儲存草稿</button><button type="button" onclick="createInspectionRecord()" ${ent.busy ? 'disabled' : ''} class="ml-auto px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">建立缺失單並歸檔</button>
+              <button type="button" onclick="previewInspectionDraftA4()" class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300">預覽 A4</button><button type="button" onclick="saveInspectionDraft()" class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300">儲存草稿</button><button type="button" onclick="createInspectionRecord()" ${ent.busy ? 'disabled' : ''} class="ml-auto px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">建立缺失單並歸檔</button>
             </div>
             <p id="entInspectionDraftStatus" role="status" class="text-xs text-slate-600">${fieldDraftStatus('inspection',ent.inspectionDraftScope,idraft)}</p>
             ${cloudDraftControls('inspection',ent.inspectionDraftScope,idraft)}
@@ -2351,7 +2356,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
               ${closed ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-emerald-100 text-emerald-800">已複查結案</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-rose-50 text-rose-700 border border-rose-200">待改善</span>'}
               <span class="text-[0.72rem] text-slate-500">${escapeHtml(it.createdAt || '')}</span>
             </div>
-            <div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="downloadInspectionA4Pdf('${safeId}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[0.72rem] font-bold bg-white hover:bg-slate-50 text-rose-700 border border-rose-300"><i class="fa-solid fa-file-pdf"></i><span>A4 通知單</span></button>${!closed && !arch ? `<label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[0.72rem] font-bold bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"><i class="fa-solid fa-check"></i><span>補改善照並結案</span><input type="file" accept="image/*" capture="environment" class="hidden" onchange="closeInspectionRecord('${safeId}', this)"></label><button type="button" onclick="closeInspectionRecord('${safeId}', null)" class="px-2.5 py-1 rounded-lg text-[0.72rem] font-bold border border-slate-300 text-slate-700">直接結案</button>` : ''}</div>
+            <div class="flex flex-wrap items-center gap-1.5"><button type="button" onclick="downloadInspectionA4Pdf('${safeId}',true)" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">預覽 A4</button><button type="button" onclick="downloadInspectionA4Pdf('${safeId}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[0.72rem] font-bold bg-white hover:bg-slate-50 text-rose-700 border border-rose-300"><i class="fa-solid fa-file-pdf"></i><span>A4 通知單</span></button>${!closed && !arch ? `<label class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[0.72rem] font-bold bg-teal-600 hover:bg-teal-700 text-white cursor-pointer"><i class="fa-solid fa-check"></i><span>補改善照並結案</span><input type="file" accept="image/*" capture="environment" class="hidden" onchange="closeInspectionRecord('${safeId}', this)"></label><button type="button" onclick="closeInspectionRecord('${safeId}', null)" class="px-2.5 py-1 rounded-lg text-[0.72rem] font-bold border border-slate-300 text-slate-700">直接結案</button>` : ''}</div>
           </div>
           <div class="text-xs font-bold text-slate-900">${escapeHtml(it.description || '')}</div>
           <div class="text-[0.72rem] text-slate-600 flex flex-wrap gap-x-3 gap-y-0.5">
@@ -2377,7 +2382,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         : '<span class="text-[0.72rem] text-slate-400">當日尚無 TBM 簽到紀錄</span>';
       const phHtml = (ent.dailyLogPhotos || []).map((ph, idx) => `<div class="border border-slate-200 rounded-lg p-1.5 bg-white space-y-1"><img src="${imageSource(ph.dataUrl)}" alt="" class="w-full h-24 object-cover rounded"><div class="flex gap-1"><input value="${escapeHtml(ph.caption || '')}" oninput="updateDailyLogPhotoCaption(${idx}, this.value)" placeholder="圖說（選填）" class="flex-1 min-w-0 h-7 px-2 text-[0.68rem] border border-slate-200 rounded"><button type="button" onclick="removeDailyLogPhoto(${idx})" class="px-2 h-7 text-[0.68rem] text-rose-600 bg-rose-50 rounded">刪</button></div></div>`).join('');
       const savedRows = (ent.dailyLogs || []).length
-        ? ent.dailyLogs.map((dl) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 record-card-copy"><div class="text-xs font-bold text-slate-900">${escapeHtml(dl.date)} ｜ ${escapeHtml(dl.workState || '狀態未記錄')} ｜ 天氣：${escapeHtml(dl.weather || '-')} ｜ 簽到 ${Number(dl.summary?.totalHeadcount) || 0} 人次 ｜ 實際出工 ${attendanceText(dl.summary)}</div><div class="text-[0.72rem] text-slate-500 record-card-title">${escapeHtml(dl.workItems || '（未填寫施工項目）')}</div></div><button type="button" onclick="downloadDailyLogA4Pdf('${typeof eventArg === 'function' ? eventArg(dl.date) : escapeHtml(dl.date)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-teal-800 border border-teal-300"><i class="fa-solid fa-file-pdf mr-1"></i>A4 PDF</button></div>`).join('')
+        ? ent.dailyLogs.map((dl) => `<div class="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2"><div class="min-w-0 record-card-copy"><div class="text-xs font-bold text-slate-900">${escapeHtml(dl.date)} ｜ ${escapeHtml(dl.workState || '狀態未記錄')} ｜ 天氣：${escapeHtml(dl.weather || '-')} ｜ 簽到 ${Number(dl.summary?.totalHeadcount) || 0} 人次 ｜ 實際出工 ${attendanceText(dl.summary)}</div><div class="text-[0.72rem] text-slate-500 record-card-title">${escapeHtml(dl.workItems || '（未填寫施工項目）')}</div></div><div class="flex gap-1"><button type="button" onclick="downloadDailyLogA4Pdf('${typeof eventArg === 'function' ? eventArg(dl.date) : escapeHtml(dl.date)}',true)" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300">預覽 A4</button><button type="button" onclick="downloadDailyLogA4Pdf('${typeof eventArg === 'function' ? eventArg(dl.date) : escapeHtml(dl.date)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-teal-800 border border-teal-300"><i class="fa-solid fa-file-pdf mr-1"></i>A4 PDF</button></div></div>`).join('')
         : '<div class="text-center py-5 text-xs text-slate-500 bg-white rounded-xl border border-dashed border-slate-300">尚無已歸檔施工日誌（上方仍可直接產生當日 A4 PDF）。</div>';
       body = `<div class="p-4 space-y-3 bg-slate-50/50">
         <div class="bg-white rounded-xl border border-teal-200 p-4 space-y-2.5">
@@ -2401,7 +2406,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
           <div class="flex flex-wrap items-center gap-2">
             <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍照／加入施工照（${(ent.dailyLogPhotos || []).length}/4）</span><input type="file" accept="image/*" multiple class="hidden" onchange="onDailyLogPhotosSelected(this)"></label>
             <div class="ml-auto flex flex-wrap gap-1.5">
-              <button type="button" onclick="downloadDailyLogA4Pdf()" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white"><i class="fa-solid fa-file-pdf mr-1"></i>輸出 A4 日誌 PDF</button>
+              <button type="button" onclick="downloadDailyLogA4Pdf(undefined,true)" class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300">預覽 A4 日誌</button><button type="button" onclick="downloadDailyLogA4Pdf()" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white"><i class="fa-solid fa-file-pdf mr-1"></i>輸出 A4 日誌 PDF</button>
               <button type="button" onclick="saveDailyLogDraft()" ${arch?'disabled':''} class="px-3.5 py-2 rounded-lg text-xs font-bold border border-slate-300 disabled:opacity-60">儲存草稿</button><button type="button" onclick="saveDailyLogRecord()" ${ent.busy || arch ? 'disabled' : ''} class="px-3.5 py-2 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-60">儲存歸檔</button>
             </div>
           </div>
@@ -2412,7 +2417,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
           <div class="flex flex-wrap gap-2 items-center text-xs font-bold">
             <label class="enterprise-date-field">施工與職安月報 <input type="month" id="entReportMonth" max="${getTodayLocalIso().slice(0,7)}" value="${escapeHtml(dateStr.slice(0,7))}" class="p-2 rounded-lg border border-slate-300"></label>
-            <button type="button" class="bg-teal-700 text-white rounded-lg px-3 py-2" onclick="exportWorkMonth('pdf')">A4 月報 PDF</button>
+            <button type="button" class="border border-teal-700 text-teal-800 rounded-lg px-3 py-2" onclick="exportWorkMonth('preview')">預覽 A4 月報</button><button type="button" class="bg-teal-700 text-white rounded-lg px-3 py-2" onclick="exportWorkMonth('pdf')">A4 月報 PDF</button>
             <button type="button" class="border border-teal-700 text-teal-800 rounded-lg px-3 py-2" onclick="exportWorkMonth('csv')">明細 CSV</button>
           </div>
           <p class="text-xs text-slate-600">按月自動彙整雲端已送交會議、已歸檔日誌及巡檢，未儲存草稿不計入。</p>
@@ -2452,6 +2457,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     mount.innerHTML = '<section class="saas-card workbench-module-body" data-workbench-module="'+escapeHtml(ent.activeSubTab)+'">'+body+'</section>';
     if(ent.activeSubTab==='qualifications')window.workQualification?.bindPanel();
     window.renderAccountPlanBadges();
+    window.refreshAllLiveWorkPreviews?.();
   }
   const INSPECTION_PRESETS = [
     { top: true, label: '未繫安全帶', desc: '高處作業人員未確實佩帶安全帶或未確實掛鉤於安全母索。', reg: '營造安全衛生設施標準 §19', kw: '高處 安全帶 母索 墜落 屋頂 鋼梁 掛鉤' },
@@ -2557,6 +2563,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       window.saveInspectionDraftField('reg', item.reg);
     }
     showToast(`已帶入法規：${item.reg}`, 'info');
+    window.refreshWorkbenchDocumentPreview?.();
   };
 
   window.updateInspectionRegSuggestions = function () {
@@ -2595,6 +2602,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if (pv) {
         pv.innerHTML = `<img src="${ent.inspDraftPhoto}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain"><button type="button" onclick="clearInspectionDraftPhoto()" class="mt-1 text-[0.7rem] text-rose-600 underline block">移除照片</button>`;
       }
+      window.refreshWorkbenchDocumentPreview?.();
       showToast(saved?'照片已壓縮並儲存本機草稿':'照片已壓縮，但本機草稿未保存，請勿關閉網頁。', saved?'success':'warning');
     } catch (e) {
       input.value = '';
@@ -2609,6 +2617,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const inp = byId('entInspPhotoInput');
     if (inp) inp.value = '';
     persistInspectionDraft(getProj());
+    window.refreshWorkbenchDocumentPreview?.();
   };
 
   window.createInspectionRecord = async function () {
@@ -3332,20 +3341,39 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }
   }
 
-  window.downloadDailyLogA4Pdf = async function (savedDate) {
-    if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
-    const p = getProj();
-    if (!p) return;
-    if (typeof html2canvas !== 'function' || !window.jspdf?.jsPDF) {
-      showToast('PDF 元件尚未就緒，請稍後再試。', 'error');
-      return;
-    }
-    const dateStr = savedDate || byId('entDailyDate')?.value || ent.dailyLogDate || getTodayLocalIso();
-    const saved = savedDate ? (ent.dailyLogs || []).find((x) => x.date === savedDate) : null;
-    if (savedDate && !saved) return showToast('找不到已歸檔日誌，請重新載入。', 'error');
-    if (!saved && !requireDetails('records', 'inspections')) return;
-    const summary = saved?.summary || buildDailyLogSummary(dateStr);
-    if (!saved && !readAttendance(summary)) return;
+  window.getWorkbenchDocumentPreviewSource=()=>{
+    if(!workbenchDocumentPreviewActive()||ent.workbenchView!=='module'||ent.workbenchProjectForm)return null;
+    const p=getProj(),u=ent.user,kind=ent.activeSubTab;
+    if(!p||!u||isArchived(p)||p.deleting||p.restoreInProgress||!['dailylog','inspections'].includes(kind))return null;
+    const date=kind==='dailylog'?(byId('entDailyDate')?.value||ent.dailyLogDate||getTodayLocalIso()):'';
+    const current=()=>workbenchDocumentPreviewActive()&&ent.workbenchView==='module'&&!ent.workbenchProjectForm&&ent.activeSubTab===kind&&
+      ent.user?.uid===u.uid&&ent.user?.email===u.email&&getProj()?.id===p.id&&!isArchived(getProj())&&!getProj()?.deleting&&!getProj()?.restoreInProgress&&
+      (kind!=='dailylog'||date===(byId('entDailyDate')?.value||ent.dailyLogDate||getTodayLocalIso()));
+    const val=id=>String(byId(id)?.value||'');
+    return {key:[u.uid,p.id,kind,date].join('|'),title:kind==='dailylog'?'每日施工日誌':'工安稽查缺失改善通知單',current,build:async valid=>{
+      if(!valid())return [];
+      let stage;
+      if(kind==='dailylog'){
+        if(!byId('entDailyDate'))return [];
+        const summary=buildDailyLogSummary(date),workers=val('entActualWorkers').trim();
+        summary.actualWorkers=workers&&/^[0-9]{1,5}$/.test(workers)?Number(workers):null;
+        stage=buildDailyLogPaper(p,date,null,summary);
+      }else{
+        if(!byId('entInspDesc'))return [];
+        const it={description:val('entInspDesc'),regulation:val('entInspReg'),contractor:val('entInspContractor'),location:val('entInspLocation'),
+          severity:val('entInspSeverity'),dueDate:val('entInspDueDate'),beforePhoto:ent.inspDraftPhoto||'',afterPhoto:'',status:'draft',createdAt:'尚未歸檔',createdBy:u.name||''};
+        stage=buildInspectionPaper(p,it,true).stage;
+      }
+      if(!valid())return [];
+      for(const page of stage.children){
+        const note=document.createElement('p');note.className='work-live-paper-note';
+        note.textContent='編輯預覽・尚未正式歸檔｜正式 PDF 以實際匯出分頁為準'+(kind==='dailylog'&&(ent.loadingDetails||ent.detailErrors?.length||ent.partialDetails?.length)?'｜彙整資料可能不完整':'');
+        page.prepend(note);
+      }
+      return livePreviewPaperPages([...stage.children],false);
+    }};
+  };
+  function buildDailyLogPaper(p,dateStr,saved,summary){
     const workState = saved ? saved.workState || '狀態未記錄' : byId('entWorkState')?.value || workStates[0];
     const weather = saved ? (saved.weather || '') : ((byId('entDailyWeather')?.value || '').trim() || summary.weather || '');
     const workItems = saved ? (saved.workItems || '') : (byId('entDailyWorkItems')?.value || '').trim();
@@ -3354,7 +3382,6 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const photos = saved ? (saved.photos || []) : (ent.dailyLogPhotos || []);
     const author = saved ? (saved.createdBy || ent.user?.name || '') : (ent.user?.name || '');
 
-    showToast(`正在產生 ${dateStr} 每日施工日誌 A4 PDF…`, 'info');
     const bp = window.brandProfile || {};
     const company = escapeHtml(bp.name || '工安簽TBM');
     const logoSrc = typeof imageSource === 'function' ? imageSource(bp.logoDataUrl) : (bp.logoDataUrl || '');
@@ -3469,6 +3496,32 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       </div>
     </div>` : ''}`;
 
+    return stage;
+  }
+  window.downloadDailyLogA4Pdf = async function (savedDate,preview=false) {
+    if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
+    const p = getProj();
+    if (!p) return;
+    if (typeof html2canvas !== 'function' || !window.jspdf?.jsPDF) {
+      showToast('PDF 元件尚未就緒，請稍後再試。', 'error');
+      return;
+    }
+    const dateStr = savedDate || byId('entDailyDate')?.value || ent.dailyLogDate || getTodayLocalIso();
+    const saved = savedDate ? (ent.dailyLogs || []).find((x) => x.date === savedDate) : null;
+    if (savedDate && !saved) return showToast('找不到已歸檔日誌，請重新載入。', 'error');
+    if (!saved && !requireDetails('records', 'inspections')) return;
+    const summary = saved?.summary || buildDailyLogSummary(dateStr);
+    if (!saved && !readAttendance(summary)) return;
+    if(preview){
+      const uid=ent.user?.uid,email=ent.user?.email,current=()=>uid===ent.user?.uid&&email===ent.user?.email&&p.id===getProj()?.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&(!!savedDate||dateStr===(byId('entDailyDate')?.value||ent.dailyLogDate||getTodayLocalIso()));
+      return openWorkPaperPreview('每日施工日誌｜'+dateStr,()=>{
+        const stage=buildDailyLogPaper(p,dateStr,saved,summary);
+        if(!saved)for(const page of stage.children){const note=document.createElement('p');note.className='work-live-paper-note';note.textContent='編輯預覽・尚未正式歸檔';page.prepend(note);}
+        return livePreviewPaperPages([...stage.children],false);
+      },current,()=>window.downloadDailyLogA4Pdf(savedDate));
+    }
+    showToast(`正在產生 ${dateStr} 每日施工日誌 A4 PDF…`, 'info');
+    const stage=buildDailyLogPaper(p,dateStr,saved,summary);
     document.body.appendChild(stage);
     try {
       const pages = [...stage.querySelectorAll('.dl-pdf-page')];
@@ -3498,7 +3551,30 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }
   };
 
-  window.downloadInspectionA4Pdf = async function (inspId) {
+  function buildInspectionPaper(p,it,preview=false){
+    const bp = window.brandProfile || {};
+    const company = escapeHtml(bp.name || '工安簽TBM');
+    const logoSrc = typeof imageSource === 'function' ? imageSource(bp.logoDataUrl) : (bp.logoDataUrl || '');
+    const logoHtml = logoSrc ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:110px; object-fit:contain; display:block; margin:0 auto;">` : `<div style="font-size:12px; font-weight:900; color:#0f172a;">${company}</div>`;
+    const sevText = it.severity === 'critical' ? '重大（立即停工）' : it.severity === 'minor' ? '輕微（勸導改善）' : '一般（限期改善）';
+    const sevColor = it.severity === 'critical' ? '#be123c' : it.severity === 'minor' ? '#475569' : '#b45309';
+    const closed = it.status === 'closed';
+    const statusText = preview?'編輯預覽・尚未歸檔':closed ? '已複查結案' : '待改善';
+    const statusColor = closed ? '#047857' : '#be123c';
+    const now = new Date(), z = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
+    const noticeNo = preview?'尚未建立':`INSP-${String(it.id || '').slice(0, 6).toUpperCase()}`;
+    const stage = document.createElement('div');
+    stage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#fff; z-index:-1;';
+    stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:28px 32px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;"><div style="display:flex; flex-direction:column; gap:10px;"><table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;"><colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup><tr><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">${logoHtml}</td><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:8px;"><div style="font-size:19px; font-weight:900; letter-spacing:1.2px;">工安稽查缺失改善通知單</div><div style="font-size:10.5px; color:#475569; margin-top:3px;">${company} ｜ 承攬商安全衛生改善通知</div></td><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-INSP</td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>通知單號：</strong><span style="font-family:monospace;">${escapeHtml(noticeNo)}</span></td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>目前狀態：</strong><span style="font-weight:900; color:${statusColor};">${statusText}</span></td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11px;"><colgroup><col style="width:16%;"><col style="width:34%;"><col style="width:16%;"><col style="width:34%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">專案名稱</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(p.name || '')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查時間</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.createdAt || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">責任承攬商</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(it.contractor || '-')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查位置</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.location || '-')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">嚴重等級</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:900; color:${sevColor};">${sevText}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">限期改善日</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700; color:#be123c;">${escapeHtml(it.dueDate || '立即改善')}</td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11.5px;"><tr><th style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:6px 10px; text-align:left; font-size:11px;">一、現場稽查缺失內容</th></tr><tr><td style="border:1px solid #0f172a; padding:10px 12px; min-height:70px; line-height:1.7; white-space:pre-line;">${escapeHtml(it.description || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; color:#0f172a; padding:6px 10px; text-align:left; font-size:11px;">二、違反職業安全衛生法規依據</th></tr><tr><td style="border:1px solid #0f172a; padding:8px 12px; font-weight:700; color:#9f1239;">${escapeHtml(it.regulation || '（未指定條號，請依現場危害與相關法規辦理改善）')}</td></tr></table><table style="width:100%; border-collapse:collapse;"><colgroup><col style="width:50%;"><col style="width:50%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#fff1f2; color:#9f1239; padding:6px; font-size:11px;">改善前照片（稽查採證）</th><th style="border:1px solid #0f172a; background:#ecfdf5; color:#065f46; padding:6px; font-size:11px;">改善後照片（覆核佐證）</th></tr><tr><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.beforePhoto ? `<img src="${imageSource(it.beforePhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<span style="font-size:11px; color:#94a3b8;">（無現場照片）</span>'}</td><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.afterPhoto ? `<img src="${imageSource(it.afterPhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<div style="border:1.5px dashed #cbd5e1; padding:36px 14px; border-radius:8px; font-size:11px; color:#64748b;">待承攬商完成改善後<br>補附改善後佐證照片</div>'}</td></tr></table><div style="font-size:9.5px; color:#475569; line-height:1.55; padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>注意事項：</strong>請責任承攬商於限期改善日前確實完成改善，並將改善後照片回傳現場職安／工地主任覆核；如屬「重大（立即停工）」項目，未經複查合格前禁止復工。</div></div><div><table style="width:100%; border-collapse:collapse; font-size:10.5px;"><colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">稽查人員</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">承攬商／責任人簽認</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">工地主任／複查結案</th></tr><tr><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700;">${escapeHtml(it.createdBy || '')}</span><span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span></div></td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700; color:#047857;">${closed ? escapeHtml(it.closedBy || '') : ''}</span><span style="font-size:8.5px; color:#94a3b8;">${closed ? escapeHtml(it.closedAt || '') : '簽章／日期'}</span></div></td></tr></table><div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:4px; font-family:monospace;"><span>單號：${escapeHtml(noticeNo)} ｜ ${escapeHtml(p.name || '')}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div></div></div>`;
+    return {stage,noticeNo};
+  }
+  window.previewInspectionDraftA4=()=>{
+    const source=window.getWorkbenchDocumentPreviewSource?.();
+    if(!source||source.title!=='工安稽查缺失改善通知單')return;
+    return openWorkPaperPreview(source.title,source.build,source.current);
+  };
+  window.downloadInspectionA4Pdf = async function (inspId,preview=false) {
     if (!window.isEnterprisePlanActive()) { showToast('此功能為企業版專屬。', 'warning'); return; }
     const p = getProj();
     const it = (ent.inspections || []).find((x) => x.id === inspId);
@@ -3507,22 +3583,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       showToast('PDF 元件尚未就緒，請稍後再試。', 'error');
       return;
     }
+    if(preview){
+      const uid=ent.user?.uid,email=ent.user?.email,current=()=>uid===ent.user?.uid&&email===ent.user?.email&&p.id===getProj()?.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace;
+      return openWorkPaperPreview('工安稽查缺失改善通知單',()=>livePreviewPaperPages([...buildInspectionPaper(p,it).stage.children],false),current,()=>window.downloadInspectionA4Pdf(inspId));
+    }
     showToast('正在產生 A4 缺失改善通知單 PDF…', 'info');
-    const bp = window.brandProfile || {};
-    const company = escapeHtml(bp.name || '工安簽TBM');
-    const logoSrc = typeof imageSource === 'function' ? imageSource(bp.logoDataUrl) : (bp.logoDataUrl || '');
-    const logoHtml = logoSrc ? `<img src="${logoSrc}" alt="" style="max-height:42px; max-width:110px; object-fit:contain; display:block; margin:0 auto;">` : `<div style="font-size:12px; font-weight:900; color:#0f172a;">${company}</div>`;
-    const sevText = it.severity === 'critical' ? '重大（立即停工）' : it.severity === 'minor' ? '輕微（勸導改善）' : '一般（限期改善）';
-    const sevColor = it.severity === 'critical' ? '#be123c' : it.severity === 'minor' ? '#475569' : '#b45309';
-    const closed = it.status === 'closed';
-    const statusText = closed ? '已複查結案' : '待改善';
-    const statusColor = closed ? '#047857' : '#be123c';
-    const now = new Date(), z = (n) => String(n).padStart(2, '0');
-    const stamp = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}`;
-    const noticeNo = `INSP-${String(it.id || '').slice(0, 6).toUpperCase()}`;
-    const stage = document.createElement('div');
-    stage.style.cssText = 'position:fixed; left:-99999px; top:0; width:794px; background:#fff; z-index:-1;';
-    stage.innerHTML = `<div style="width:794px; min-height:1123px; padding:28px 32px; box-sizing:border-box; background:#fff; color:#0f172a; font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif; display:flex; flex-direction:column; justify-content:space-between;"><div style="display:flex; flex-direction:column; gap:10px;"><table style="width:100%; border-collapse:collapse; border:2px solid #0f172a;"><colgroup><col style="width:20%;"><col style="width:52%;"><col style="width:28%;"></colgroup><tr><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:6px;">${logoHtml}</td><td rowspan="3" style="border:1px solid #0f172a; text-align:center; vertical-align:middle; padding:8px;"><div style="font-size:19px; font-weight:900; letter-spacing:1.2px;">工安稽查缺失改善通知單</div><div style="font-size:10.5px; color:#475569; margin-top:3px;">${company} ｜ 承攬商安全衛生改善通知</div></td><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>表單編號：</strong>ISO-45001-INSP</td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>通知單號：</strong><span style="font-family:monospace;">${escapeHtml(noticeNo)}</span></td></tr><tr><td style="border:1px solid #0f172a; font-size:9.5px; padding:4px 8px; background:#f8fafc;"><strong>目前狀態：</strong><span style="font-weight:900; color:${statusColor};">${statusText}</span></td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11px;"><colgroup><col style="width:16%;"><col style="width:34%;"><col style="width:16%;"><col style="width:34%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">專案名稱</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(p.name || '')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查時間</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.createdAt || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">責任承攬商</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700;">${escapeHtml(it.contractor || '-')}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">稽查位置</th><td style="border:1px solid #0f172a; padding:7px 8px;">${escapeHtml(it.location || '-')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">嚴重等級</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:900; color:${sevColor};">${sevText}</td><th style="border:1px solid #0f172a; background:#f1f5f9; padding:7px 8px; text-align:left;">限期改善日</th><td style="border:1px solid #0f172a; padding:7px 8px; font-weight:700; color:#be123c;">${escapeHtml(it.dueDate || '立即改善')}</td></tr></table><table style="width:100%; border-collapse:collapse; font-size:11.5px;"><tr><th style="border:1px solid #0f172a; background:#0f2933; color:#fff; padding:6px 10px; text-align:left; font-size:11px;">一、現場稽查缺失內容</th></tr><tr><td style="border:1px solid #0f172a; padding:10px 12px; min-height:70px; line-height:1.7; white-space:pre-line;">${escapeHtml(it.description || '')}</td></tr><tr><th style="border:1px solid #0f172a; background:#f1f5f9; color:#0f172a; padding:6px 10px; text-align:left; font-size:11px;">二、違反職業安全衛生法規依據</th></tr><tr><td style="border:1px solid #0f172a; padding:8px 12px; font-weight:700; color:#9f1239;">${escapeHtml(it.regulation || '（未指定條號，請依現場危害與相關法規辦理改善）')}</td></tr></table><table style="width:100%; border-collapse:collapse;"><colgroup><col style="width:50%;"><col style="width:50%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#fff1f2; color:#9f1239; padding:6px; font-size:11px;">改善前照片（稽查採證）</th><th style="border:1px solid #0f172a; background:#ecfdf5; color:#065f46; padding:6px; font-size:11px;">改善後照片（覆核佐證）</th></tr><tr><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.beforePhoto ? `<img src="${imageSource(it.beforePhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<span style="font-size:11px; color:#94a3b8;">（無現場照片）</span>'}</td><td style="border:1px solid #0f172a; height:360px; text-align:center; vertical-align:middle; padding:10px; background:#fafafa;">${it.afterPhoto ? `<img src="${imageSource(it.afterPhoto)}" alt="" style="max-width:100%; max-height:336px; object-fit:contain; display:block; margin:0 auto;">` : '<div style="border:1.5px dashed #cbd5e1; padding:36px 14px; border-radius:8px; font-size:11px; color:#64748b;">待承攬商完成改善後<br>補附改善後佐證照片</div>'}</td></tr></table><div style="font-size:9.5px; color:#475569; line-height:1.55; padding:6px 8px; background:#f8fafc; border:1px solid #cbd5e1;"><strong>注意事項：</strong>請責任承攬商於限期改善日前確實完成改善，並將改善後照片回傳現場職安／工地主任覆核；如屬「重大（立即停工）」項目，未經複查合格前禁止復工。</div></div><div><table style="width:100%; border-collapse:collapse; font-size:10.5px;"><colgroup><col style="width:33.3%;"><col style="width:33.3%;"><col style="width:33.4%;"></colgroup><tr><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">稽查人員</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">承攬商／責任人簽認</th><th style="border:1px solid #0f172a; background:#f1f5f9; padding:5px 8px;">工地主任／複查結案</th></tr><tr><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700;">${escapeHtml(it.createdBy || '')}</span><span style="font-size:8.5px; color:#94a3b8;">簽章／日期</span></div></td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px; text-align:right; font-size:8.5px; color:#94a3b8;">簽章／日期</td><td style="border:1px solid #0f172a; height:72px; vertical-align:bottom; padding:6px 10px;"><div style="display:flex; justify-content:space-between; align-items:flex-end;"><span style="font-weight:700; color:#047857;">${closed ? escapeHtml(it.closedBy || '') : ''}</span><span style="font-size:8.5px; color:#94a3b8;">${closed ? escapeHtml(it.closedAt || '') : '簽章／日期'}</span></div></td></tr></table><div style="display:flex; justify-content:space-between; font-size:8px; color:#64748b; margin-top:4px; font-family:monospace;"><span>單號：${escapeHtml(noticeNo)} ｜ ${escapeHtml(p.name || '')}</span><span>產出 ${stamp} ｜ 工安簽TBM</span></div></div></div>`;
+    const {stage,noticeNo}=buildInspectionPaper(p,it);
     document.body.appendChild(stage);
     try {
       const sheet = stage.firstElementChild;

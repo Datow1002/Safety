@@ -9,7 +9,11 @@ function renderA4PagesIntoMount(mountEl, plan) {
 function renderA4Report() {
   const plan = buildA4PagesPlan();
   renderA4PagesIntoMount(document.getElementById('a4ReportSheet'), plan);
-  if (window.isPcSplitMode) renderA4PagesIntoMount(document.getElementById('pcSplitPreviewMount'), plan);
+  if(window.isPcSplitMode){
+    if(workbenchDocumentPreviewActive())refreshWorkbenchDocumentPreview();
+    else if(window.activeTab===5){resetWorkbenchDocumentPreview();byId('pcSplitPreviewMount')?.replaceChildren();if(byId('btnPcSplitUploadDrivePdf'))byId('btnPcSplitUploadDrivePdf').style.display='none';}
+    else {resetWorkbenchDocumentPreview();renderA4PagesIntoMount(document.getElementById('pcSplitPreviewMount'),plan);}
+  }
   renderAuditChecklist();
   requestAnimationFrame(fitA4PreviewToScreen);
 }
@@ -29,7 +33,7 @@ function fitA4PreviewToScreen() {
   };
   scaleTarget('a4ReportScaleWrapper', 'a4ReportSheet');
   if (byId('archiveViewer')?.open) scaleTarget('archiveScale', 'archiveSheet');
-  if (window.isPcSplitMode) scaleTarget('pcSplitScaleWrapper', 'pcSplitPreviewMount');
+  if(window.isPcSplitMode){if(workbenchDocumentPreviewActive())fitLivePreviewMount(byId('pcSplitPreviewMount'));else scaleTarget('pcSplitScaleWrapper','pcSplitPreviewMount');}
 }
 
 async function exportAndUploadPdfToDrive() {

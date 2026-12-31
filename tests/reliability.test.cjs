@@ -544,6 +544,7 @@ test('31 activity dates fit on one A4 canvas without hitting the footer',()=>{
   c.jspdf={jsPDF:class{addImage(img,fmt,x,y,w,h){assert.deepEqual([w,h],[210,297])}output(){return 'pdf'}}};
   const logs=Array.from({length:31},(_,i)=>({date:'2026-12-'+String(i+1).padStart(2,'0')}));
   assert.equal(c.monthPdf('測試',c.monthReport('2026-12',[],logs,[])),'pdf');
+  const preview=c.monthPdf('測試',c.monthReport('2026-12',[],logs,[]),true);assert.equal(preview.length,1);assert.match(preview[0],/施工與職安月報 A4 預覽/);
   assert.ok(labels.some(([text,y])=>text==='2026-12-31'&&y<1020));
 });
 test('enterprise dashboard highlights unresolved critical items and provides both monthly downloads',()=>{

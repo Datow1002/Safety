@@ -311,6 +311,7 @@ async function build() {
     'pads',
     'reports',
     'report-view',
+    'live-doc-preview',
     'relay',
     'guest',
     'crypto',
