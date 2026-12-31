@@ -3751,3 +3751,61 @@ test('mobile document preview is explicit single-column, daily and inspection pa
   await preview.getByRole('button',{name:'關閉',exact:true}).click();
   assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
+
+test('weather form location reference is opt-in, preserves actual notes, handles stale/error and persists into A4 draft',async t=>{
+ const p=await permitFixture(t,{desktop:true});
+ const ctx=p.context();await ctx.grantPermissions(['geolocation'],{origin:'https://tbm.invalid'});await ctx.setGeolocation({latitude:24.12345,longitude:120.65432,accuracy:30});
+ const now=await p.evaluate(()=>new Date(Date.now()+8*3600000).toISOString().slice(0,16));
+ let hits=0,mode='ok',release;
+ await p.route('https://api.open-meteo.com/v1/forecast?*',async route=>{
+   hits++;
+   const query=new URL(route.request().url()).searchParams;
+   assert.equal(query.get('latitude'),'24.12');assert.equal(query.get('longitude'),'120.65');
+   assert.equal(query.get('wind_speed_unit'),'ms');
+   if(mode==='delay')await new Promise(r=>release=r);
+   if(mode==='error')return route.fulfill({status:503,body:'unavailable',headers:{'access-control-allow-origin':'*'}});
+   const data={utc_offset_seconds:28800,current_units:{temperature_2m:'°C',relative_humidity_2m:'%',wind_speed_10m:'m/s',wind_gusts_10m:'m/s',precipitation:'mm'},current:{time:mode==='stale'?'2000-01-01T00:00':now,interval:900,temperature_2m:21.3,relative_humidity_2m:70,weather_code:3,wind_speed_10m:1.9,wind_gusts_10m:4.2,precipitation:0}};
+   return route.fulfill({json:data,headers:{'access-control-allow-origin':'*'}});
+ });
+ await p.evaluate(()=>openProfessionalShortcut('formLibrary'));
+ const lib=p.locator('[data-workbench-module=formLibrary]');
+ await lib.locator('.field-form-cards .permit-row').filter({hasText:'高溫及不良天候作業前檢視'}).getByRole('button',{name:'填寫',exact:true}).click();
+ const modal=p.locator('dialog.field-form-modal[open]'),field=modal.locator('[name=v1]'),btn=modal.getByRole('button',{name:'定位取得氣象資料'}),state=modal.locator('[data-field-weather-state]');
+ await modal.waitFor();assert.equal(hits,0);
+ await modal.locator('[name=date]').fill('2000-01-01');await btn.click();assert.match(await state.innerText(),/僅限今日/);assert.equal(hits,0);
+ await modal.locator('[name=date]').fill(now.slice(0,10));await field.fill('現場實測 WBGT：25℃');
+ mode='stale';await btn.click();await p.waitForFunction(()=>document.querySelector('[data-field-weather-state]')?.textContent.includes('無法取得'));assert.equal(await field.inputValue(),'現場實測 WBGT：25℃');
+ mode='error';await btn.click();await p.waitForFunction(()=>document.querySelector('[data-field-weather-state]')?.textContent.includes('無法取得'));assert.equal(await field.inputValue(),'現場實測 WBGT：25℃');
+ mode='delay';await btn.click();await p.waitForFunction(()=>document.querySelector('[data-field-weather-state]')?.textContent.includes('取得氣象資料中'));while(!release)await new Promise(r=>setTimeout(r,10));await field.fill('修正後現場實測 WBGT：26℃');release();await p.waitForFunction(()=>document.querySelector('[data-field-weather-state]')?.textContent.includes('未帶入'));assert.equal(await field.inputValue(),'修正後現場實測 WBGT：26℃');
+ await modal.locator('[name=confirmed]').check();const beforeHits=hits;await btn.click();assert.match(await state.innerText(),/清除簽名及核對/);assert.equal(hits,beforeHits);await modal.locator('[name=confirmed]').uncheck();
+ mode='ok';await btn.click();await p.waitForFunction(()=>document.querySelector('[data-field-weather-state]')?.textContent.includes('已加入'));
+ const value=await field.inputValue();
+ assert.match(value,/修正後現場實測 WBGT：26℃/);assert.match(value,/Open-Meteo 戶外氣象模式參考，非現場實測/);assert.match(value,/21\.3°C/);assert.match(value,/70\.0%/);assert.match(value,/前15分鐘降水 0\.0mm/);assert.match(value,/4\.2m\/s/);assert.doesNotMatch(value,/24\.12|120\.65/);
+ assert.equal(await modal.locator('[name=v2]').inputValue(),'');assert.equal(await modal.locator('[name=confirmed]').isChecked(),false);
+ await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+ const saved=await p.evaluate(()=>[...qaPlanRows.values()].find(x=>x.templateId==='builtin-weather'));
+ assert.equal(saved.values[1],value);assert.equal(saved.status,'draft');assert.equal(saved.ink,'');
+ await lib.locator('.field-library-drafts').getByRole('button',{name:'繼續編輯'}).click();await modal.waitFor();assert.equal(await field.inputValue(),value);await modal.getByRole('button',{name:'關閉',exact:true}).click();await modal.waitFor({state:'hidden'});
+ await lib.locator('.field-library-drafts').getByRole('button',{name:'預覽 A4'}).click();await p.waitForFunction(()=>[...document.querySelectorAll('dialog[open]')].some(x=>x.textContent.includes('Open-Meteo')&&x.textContent.includes('21.3°C')));
+ await p.locator('dialog.work-paper-preview-dialog').getByRole('button',{name:'關閉'}).click();
+ const download=p.waitForEvent('download');await lib.locator('.field-library-drafts').getByRole('button',{name:'A4 PDF',exact:true}).click();const pdf=await download;
+ assert.equal(require('fs').readFileSync(await pdf.path()).subarray(0,5).toString(),'%PDF-');
+});
+
+
+test('weather form mobile denied location leaves original values editable and other templates unchanged',async t=>{
+ const p=await permitFixture(t);let requests=0;
+ await p.route('https://api.open-meteo.com/**',async route=>{requests++;await route.abort();});
+ await p.evaluate(()=>{Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(_,reject)=>reject({code:1})}});openProfessionalShortcut('formLibrary');});
+ const library=p.locator('[data-workbench-module=formLibrary]');
+ await library.locator('.field-form-cards .permit-row').filter({hasText:'高溫及不良天候作業前檢視'}).getByRole('button',{name:'填寫',exact:true}).click();
+ const d=p.locator('dialog.field-form-modal[open]');
+ await d.locator('[name=date]').fill(await p.evaluate(()=>taiwanDate()));
+ await d.getByRole('button',{name:'定位取得氣象資料'}).click();
+ await p.waitForFunction(()=>document.querySelector('[data-field-weather-state]')?.textContent.includes('未授權定位'));
+ assert.equal(requests,0);assert.equal(await d.locator('[name=v1]').inputValue(),'');
+ await d.locator('[name=v1]').fill('現場手動填寫');assert.equal(await d.locator('[name=v1]').inputValue(),'現場手動填寫');
+ const confirm=dialog=>dialog.accept();p.on('dialog',confirm);await d.getByRole('button',{name:'關閉',exact:true}).click();await d.waitFor({state:'hidden'});p.off('dialog',confirm);
+ await library.locator('.field-form-cards .permit-row').filter({hasText:'施工架及作業平台使用前檢點'}).getByRole('button',{name:'填寫',exact:true}).click();
+ assert.equal(await d.locator('[data-field-weather]').count(),0);
+});
