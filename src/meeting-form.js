@@ -648,43 +648,6 @@ function removePpeItem(idx) {
   persistAllStateImmediately(true);
 }
 
-function initMobileKeyboardUx() {
-  if (typeof document === 'undefined' || window.__tbmKbUxBound) return;
-  window.__tbmKbUxBound = true;
-  let blurTimer = null;
-  document.addEventListener('focusin', (e) => {
-    if (window.innerWidth >= 1024) return;
-    const el = e.target;
-    if (!el || !el.matches || !el.matches('input, textarea, select')) return;
-    if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
-    if (document.body.classList.contains('lock-scroll') || el.closest('#soloFullscreenModal, #guestFullscreenModal')) return;
-    // The work-plan dialog tracks the visual viewport itself. A second delayed,
-    // smooth scroll can move an Add button between pointer-down and pointer-up.
-    if (el.closest('.work-plan-dialog')) {
-      clearTimeout(blurTimer);
-      document.body.classList.remove('kb-open');
-      return;
-    }
-    clearTimeout(blurTimer);
-    document.body.classList.add('kb-open');
-    setTimeout(() => {
-      if (document.activeElement === el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 180);
-  });
-  document.addEventListener('focusout', () => {
-    clearTimeout(blurTimer);
-    blurTimer = setTimeout(() => {
-      const a = document.activeElement;
-      if (!a || !a.matches || !a.matches('input, textarea, select')) {
-        document.body.classList.remove('kb-open');
-      }
-    }, 120);
-  });
-}
-if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMobileKeyboardUx);
-  else initMobileKeyboardUx();
-}
-
+// Let the browser reveal a focused field naturally. A delayed smooth scroll
+// fights the iOS keyboard's native viewport adjustment, and can leave the page
+// panned after editing. Long document dialogs manage their own visible height.

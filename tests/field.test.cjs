@@ -2843,15 +2843,21 @@ test('novice workbench and guided form offer big controls, scoped draft recovery
  await mount.getByRole('button',{name:'收合全部功能',exact:true}).click();
  assert.equal(await mount.locator('#workbenchAllActions').getAttribute('open'),null);
  assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_workbench_all_actions')),'0');
- await mount.getByRole('button',{name:'放大文字',exact:true}).click();
+ assert.equal(await mount.locator('#workbenchFontToggle').count(),0,'no font toggle in workbench');
+ await p.locator('#hostMainHeader button[title="公司品牌與偏好設定"]').click();
+ await p.locator('#fontOpt-lg').click();
  assert.equal(await p.evaluate(()=>document.documentElement.dataset.fontScale),'lg');
+ await p.locator('#brandSettingsModal button[onclick="closeBrandSettingsModal()"]').first().click();
  for(const width of [320,390,1280]){
    await p.setViewportSize({width,height:844});
    assert.ok(await mount.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
    assert.ok(await keys.evaluateAll(bs=>bs.every(b=>b.getBoundingClientRect().height>=44)));
  }
  await p.setViewportSize({width:390,height:844});
- await mount.getByRole('button',{name:'恢復標準字',exact:true}).click();
+ await p.locator('#hostMainHeader button[title="公司品牌與偏好設定"]').click();
+ await p.locator('#fontOpt-auto').click();
+ await p.locator('#brandSettingsModal button[onclick="closeBrandSettingsModal()"]').first().click();
+ assert.equal(await p.evaluate(()=>document.documentElement.dataset.fontScale),'auto');
  await mount.getByRole('button',{name:'開工前準備',exact:true}).click();
  await p.locator('#professionalWorkflowGuide').waitFor();
  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
@@ -2925,4 +2931,93 @@ test('long paper-compatible plan editors offer section navigation without modify
  assert.equal(await p.evaluate(()=>document.activeElement.type),'submit');
  assert.deepEqual(await modal.evaluate(el=>[...new FormData(el.querySelector('form'))].map(([k,v])=>[k,typeof v==='string'?v:v.name])),before);
  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+});
+
+test('mobile work navigation is a normal-flow footer, scrolls with content and keeps all five entrances',async t=>{
+ const p=await permitFixture(t);
+ await p.setViewportSize({width:390,height:844});
+ await p.evaluate(()=>openProfessionalWorkbenchHome());
+ const nav=p.locator('#hostMobileBottomNav');
+ const metrics=()=>nav.evaluate(el=>({position:getComputedStyle(el).position,transform:getComputedStyle(el).transform,opacity:getComputedStyle(el).opacity,pointer:getComputedStyle(el).pointerEvents,top:el.getBoundingClientRect().top,mainBottom:document.querySelector('#mainWorkspace').getBoundingClientRect().bottom,scrollY:window.scrollY,height:innerHeight}));
+ for(const width of [320,390,768]){
+  await p.setViewportSize({width,height:844});
+  await p.waitForTimeout(250); // allow the responsive workspace width transition to settle
+  await p.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
+  const start=await metrics();
+  assert.equal(start.position,'static');
+  assert.ok(start.top>=start.mainBottom-1,'footer follows main content');
+  assert.ok(start.top>start.height,'long workbench content is not obscured by footer');
+  // Measure an instant scroll in one browser task, independent of async font/layout updates.
+  const movement=await nav.evaluate(el=>{
+    const y=scrollY,top=el.getBoundingClientRect().top;
+    window.scrollBy({top:120,behavior:'instant'});
+    return {scroll:scrollY-y,shift:top-el.getBoundingClientRect().top};
+  });
+  assert.ok(movement.scroll>0&&Math.abs(movement.shift-movement.scroll)<2,'footer moves with page scroll');
+  await nav.scrollIntoViewIfNeeded();
+  await p.waitForFunction(()=>document.querySelector('#hostMobileBottomNav').getBoundingClientRect().top<innerHeight);
+  const end=await metrics();assert.ok(end.scrollY>start.scrollY);
+  assert.equal(await nav.locator('button:visible').count(),5);
+  await p.evaluate(()=>document.body.classList.add('kb-open'));
+  const keyboard=await metrics();assert.equal(keyboard.transform,'none');assert.equal(keyboard.opacity,'1');assert.equal(keyboard.pointer,'auto');
+  await p.evaluate(()=>document.body.classList.remove('kb-open'));
+ }
+ await p.setViewportSize({width:390,height:844});
+ for(const id of [1,2,3,4,5]){
+  await p.locator('#mobNav-'+id).click();
+  assert.equal(await p.evaluate(()=>window.activeTab),id);
+  assert.equal(await p.locator('#mobNav-'+id).getAttribute('aria-current'),'page');
+  assert.equal(await p.locator('#tabPanel-'+id).isVisible(),true);
+ }
+ await p.setViewportSize({width:1280,height:844});
+ assert.equal(await nav.isVisible(),false);
+ assert.equal(await p.locator('#tabBtn-5').isVisible(),true);
+});
+
+test('mobile input fonts prevent focus magnification across host modules and native keyboard does not force a delayed scroll',async t=>{
+ const p=await permitFixture(t);
+ const audit=async label=>{
+  const small=await p.evaluate(()=>[...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=reset]):not([type=submit]):not([type=image]),textarea,select,[contenteditable]:not([contenteditable=false])')]
+   .filter(n=>n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden')
+   .map(n=>({field:n.id||n.name||n.getAttribute('aria-label')||n.type,size:parseFloat(getComputedStyle(n).fontSize)})).filter(n=>n.size<16));
+  assert.deepEqual(small,[],label);
+ };
+ await p.evaluate(()=>applyUserFontScale('auto'));
+ for(const width of [320,390,768,844]){
+  await p.setViewportSize({width,height:844});
+  for(const tab of [1,2,3,4,5]){
+   await p.evaluate(tab=>switchTab(tab),tab);
+   await audit(`${width}px tab ${tab}`);
+  }
+ }
+ await p.setViewportSize({width:390,height:844});
+ for(const module of ['dailylog','inspections','archive','team','handover','settings','qualifications','formLibrary','plans','permits','notices','coordination']){
+  await p.evaluate(module=>setEnterpriseSubTab(module),module);
+  await audit(`module ${module}`);
+ }
+ const modal=p.locator('dialog.permit-dialog[open]');
+ for(const [module,button,second] of [
+   ['plans',null,null],['permits',null,null],['notices','建立承攬商告知單',null],
+   ['coordination','建立共同作業協調會議','建立空白會議'],['qualifications','新增人員資格',null],['formLibrary',null,null]
+ ]){
+  await p.evaluate(module=>setEnterpriseSubTab(module),module);
+  if(module==='plans')await p.locator('.plan-types button').first().click();
+  else if(module==='permits')await p.locator('.permit-types button').first().click();
+  else if(module==='formLibrary')await p.locator('.field-form-cards button').first().click();
+  else await p.getByRole('button',{name:button,exact:true}).click();
+  if(second)await p.getByRole('button',{name:second,exact:true}).click();
+  await modal.waitFor();await audit(`editor ${module}`);
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();await modal.waitFor({state:'hidden'});
+ }
+ await p.evaluate(()=>switchTab(1));
+ const field=p.locator('#inputProjectName');
+ await field.evaluate(el=>{el.dataset.delayedScrollCalls='0';const original=el.scrollIntoView.bind(el);el.scrollIntoView=(opts)=>{el.dataset.delayedScrollCalls=String(Number(el.dataset.delayedScrollCalls)+1);return original(opts);};});
+ const snap=()=>p.evaluate(()=>({scale:visualViewport.scale,width:visualViewport.width,meta:document.querySelector('meta[name=viewport]').content}));
+ const before=await snap();await field.fill('手機鍵盤輸入測試');await p.waitForTimeout(300);
+ assert.equal(await field.getAttribute('data-delayed-scroll-calls'),'0');
+ await p.setViewportSize({width:390,height:380});await field.blur();await p.setViewportSize({width:390,height:844});
+ assert.deepEqual(await snap(),before);
+ assert.equal(await field.inputValue(),'手機鍵盤輸入測試');
+ assert.doesNotMatch(before.meta,/user-scalable=no|maximum-scale=1(?:[ ,]|$)/i);
+ assert.equal(await p.evaluate(()=>document.body.classList.contains('kb-open')),false);
 });

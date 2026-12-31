@@ -416,18 +416,11 @@ img,video{
 .inset-0{
   inset:0px;
 }
-.inset-x-0{
-  left:0px;
-  right:0px;
-}
 .-right-3{
   right:-0.75rem;
 }
 .-top-1\.5{
   top:-0.375rem;
-}
-.bottom-0{
-  bottom:0px;
 }
 .left-1\/2{
   left:50%;
@@ -1344,9 +1337,6 @@ img,video{
 .bg-white\/15{
   background-color:rgb(255 255 255 / 0.15);
 }
-.bg-white\/95{
-  background-color:rgb(255 255 255 / 0.95);
-}
 .object-contain{
   object-fit:contain;
 }
@@ -1809,11 +1799,6 @@ img,video{
   --tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);
   box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
-.shadow-\[0_-4px_20px_rgba\(15\2c 23\2c 42\2c 0\.06\)\]{
-  --tw-shadow:0 -4px 20px rgba(15,23,42,0.06);
-  --tw-shadow-colored:0 -4px 20px var(--tw-shadow-color);
-  box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-}
 .shadow-md{
   --tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);
@@ -1843,11 +1828,6 @@ img,video{
 }
 .filter{
   filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow);
-}
-.backdrop-blur{
-  --tw-backdrop-blur:blur(8px);
-  -webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
-  backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);
 }
 .backdrop-blur-sm{
   --tw-backdrop-blur:blur(4px);
@@ -3108,7 +3088,7 @@ input[type='checkbox']{
   color:#7b4404;
 }
 #hostMobileBottomNav{
-  padding-bottom:env(safe-area-inset-bottom);
+  padding-bottom:var(--safe-bottom);
   background:white;
 }
 #hostMobileBottomNav > div{
@@ -3851,14 +3831,6 @@ body > div > span + img[width='1'][height='1']{
 .field-focus-flash{
   animation:tbmFocusPulse 1.25s ease-out 1;
 }
-#hostMobileBottomNav{
-  transition:transform 180ms ease, opacity 150ms ease;
-}
-body.kb-open #hostMobileBottomNav{
-  transform:translateY(120%);
-  opacity:0;
-  pointer-events:none;
-}
 @media (min-width: 640px){
   #formSave:not(.save-error){
     display:none!important;
@@ -4377,7 +4349,6 @@ main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px}
 .workbench-more summary,.workbench-drafts summary{min-height:44px;display:list-item;padding:8px 0;font-size:max(15px,.95rem)}
 .workbench-drafts{margin-top:0;padding:12px;scroll-margin-top:110px}
 #workbenchPending{scroll-margin-top:110px}
-.workbench-font-toggle{min-height:44px;font-size:max(14px,.875rem)}
 #professionalWorkflowGuide .workflow-guide-mode{font-size:max(15px,.94rem);min-height:48px}
 #professionalWorkflowGuide .workflow-guide-step-copy p{font-size:max(14px,.88rem)}
 .field-library-drafts{display:grid;gap:8px;padding:12px;border-radius:12px;border:1px solid #b9d8d3;background:#edf8f5}
@@ -4420,8 +4391,6 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .long-doc-navigation summary{cursor:pointer;min-height:40px;padding:8px 0;font-weight:750;font-size:max(14px,.9rem)}
 .long-doc-navigation nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:6px}
 .long-doc-navigation button{min-height:44px;text-align:left;overflow-wrap:anywhere}
-.workbench-project-meta{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.workbench-project-meta .workbench-font-toggle{padding:7px 10px}
 .workbench-key-actions [data-workbench-target=drafts],.workbench-key-actions [data-workbench-target=newDay],.workbench-key-actions [data-workbench-target=continue]{grid-column:1/-1}
 @media (max-width:760px){
   .workbench-subnav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;gap:3px;padding:4px}
@@ -4431,6 +4400,20 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .workbench-start-heading h3{margin:0}
 .workbench-start-heading .workbench-action{min-height:44px;flex-shrink:0;font-size:max(14px,.875rem);border-color:#8cbdb8;color:#006b61}
 .workbench-more-hint{font-size:max(13px,.82rem);line-height:1.45}
+@media (max-width:1023px), (pointer:coarse){
+  :where(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=reset]):not([type=submit]):not([type=image]),textarea,select,[contenteditable]:not([contenteditable=false])){
+    font-size:16px!important;
+    font-size:max(16px,1rem)!important;
+  }
+  #mainWorkspace #quickHistorySelect{
+    font-size:16px!important;
+    font-size:max(16px,1rem)!important;
+  }
+  .work-plan-dialog input:not([type=checkbox]):not([type=radio]),.work-plan-dialog select,.work-plan-dialog textarea{
+    font-size:max(17px,1rem)!important;
+  }
+  input::placeholder,textarea::placeholder{font-size:inherit!important}
+}
 .a4-paper{
   justify-content:space-between;
   padding:24px 28px;
@@ -4506,7 +4489,7 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
         });
     </script>
 </head>
-<body class="min-h-screen flex flex-col pb-24 lg:pb-10">
+<body class="min-h-screen flex flex-col lg:pb-10">
 
     <!-- ==================== CLEAN TOAST NOTIFICATION ==================== -->
     <div id="toastContainer" role="status" aria-live="polite" style="display: none;" class="fixed top-16 left-1/2 -translate-x-1/2 z-[150] w-[92vw] max-w-md pointer-events-auto">
@@ -5263,7 +5246,7 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
     </main>
 
     <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
-    <nav id="hostMobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]" style="padding-bottom: var(--safe-bottom);">
+    <nav id="hostMobileBottomNav" class="lg:hidden w-full shrink-0 bg-white border-t border-slate-200" aria-label="主要工作分頁">
         <div id="hostMobileTabGrid" class="grid grid-cols-4 items-center min-h-[4rem] py-1 px-1">
             <button hidden type="button" onclick="openProfessionalWorkbenchHome()" id="mobNav-5" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium"><i class="fa-solid fa-briefcase text-base" aria-hidden="true"></i><span class="text-[0.72rem]">專業工作台</span></button>
             <button type="button" onclick="switchTab(1)" id="mobNav-1" class="flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold">
@@ -12093,45 +12076,8 @@ function removePpeItem(idx) {
   persistAllStateImmediately(true);
 }
 
-function initMobileKeyboardUx() {
-  if (typeof document === 'undefined' || window.__tbmKbUxBound) return;
-  window.__tbmKbUxBound = true;
-  let blurTimer = null;
-  document.addEventListener('focusin', (e) => {
-    if (window.innerWidth >= 1024) return;
-    const el = e.target;
-    if (!el || !el.matches || !el.matches('input, textarea, select')) return;
-    if (el.type === 'checkbox' || el.type === 'radio' || el.type === 'file') return;
-    if (document.body.classList.contains('lock-scroll') || el.closest('#soloFullscreenModal, #guestFullscreenModal')) return;
-    
-    
-    if (el.closest('.work-plan-dialog')) {
-      clearTimeout(blurTimer);
-      document.body.classList.remove('kb-open');
-      return;
-    }
-    clearTimeout(blurTimer);
-    document.body.classList.add('kb-open');
-    setTimeout(() => {
-      if (document.activeElement === el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }, 180);
-  });
-  document.addEventListener('focusout', () => {
-    clearTimeout(blurTimer);
-    blurTimer = setTimeout(() => {
-      const a = document.activeElement;
-      if (!a || !a.matches || !a.matches('input, textarea, select')) {
-        document.body.classList.remove('kb-open');
-      }
-    }, 120);
-  });
-}
-if (typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initMobileKeyboardUx);
-  else initMobileKeyboardUx();
-}
+
+
 
 
 
@@ -22126,12 +22072,6 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
     window.setDailyLogDate(date);
     window.openProfessionalShortcut('dailylog');
   };
-  window.toggleWorkbenchLargeText=function(){
-    const mode=document.documentElement.dataset.fontScale||'auto';
-    applyUserFontScale(mode==='auto'?'lg':'auto');
-    renderProfessionalWorkbench();
-    byId('workbenchFontToggle')?.focus({preventScroll:true});
-  };
   const WORKBENCH_GROUPS = [
     ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
     ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失'],['coordination','共同作業協調'],['formLibrary','工安表單範本庫']]],
@@ -22223,9 +22163,7 @@ if(a.right>r.right)nav.scrollLeft+=a.right-r.right+5;
 else if(a.left<r.left)nav.scrollLeft-=r.left-a.left+5;
 });
 const subnav='<nav class="workbench-subnav" aria-label="專案功能">'+WORKBENCH_GROUPS.map(x=>'<button type="button" aria-current="'+(x[0]===currentGroup[0]?'page':'false')+'" onclick="openProfessionalGroup(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</nav>';
-const fontLarge=document.documentElement.dataset.fontScale!=='auto'&&!!document.documentElement.dataset.fontScale;
-const fontToggle='<button id="workbenchFontToggle" type="button" class="workbench-action workbench-font-toggle" aria-pressed="'+fontLarge+'" onclick="toggleWorkbenchLargeText()">'+(fontLarge?'恢復標準字':'放大文字')+'</button>';
-const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><div class="workbench-project-meta"><p class="workbench-muted">目前專案</p>'+fontToggle+'</div><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
+const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><p class="workbench-muted">目前專案</p><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
 if(ent.workbenchView==='module'){
 if(ent.workbenchProjectForm){mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>建立或加入工程專案</h2><button type="button" class="workbench-link" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div>'+guide.moduleBar('projectForm')+'</section>';revealSelectedGroup();return;}
 mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>'+esc(currentGroup[1])+'</h2><button class="workbench-link" type="button" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div><div class="workbench-module-links">'+currentGroup[2].map(x=>'<button type="button" aria-current="'+(x[0]===ent.activeSubTab?'page':'false')+'" class="workbench-action" onclick="setEnterpriseSubTab(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>'+guide.moduleBar(ent.activeSubTab)+'</section>';
