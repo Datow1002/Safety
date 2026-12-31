@@ -179,7 +179,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       if(!active())return;
       // Store only references and supplemental files, not snapshots/signatures or authentication keys.
       await draftStore(key,'put',{uid:user.uid,projectId:project.id,version:1,fields:Object.fromEntries(fields.map(f=>[f,String(values.get(f)||'')])),selected:refs,files:prepared,savedAt:Date.now()});
-      if(active()){progress.textContent='本機草稿已儲存（未送審）';showToast('本機草稿已儲存','success');}
+      if(active()){progress.textContent='本機草稿已儲存（僅本裝置、同帳號與專案；未送審）';showToast('本機草稿已儲存，尚未送審或同步','success');}
     });
     form.querySelector('[data-pack-load-draft]').onclick=()=>{if(confirm('載入將取代目前未儲存的表單及附件，確定？'))void loadDraft();};
     form.querySelector('[data-pack-clear-draft]').onclick=()=>{if(confirm('確定刪除本機儲存的送審包草稿？目前表單與正式文件不受影響。'))void withLocalDraft(async()=>{await draftStore(key,'delete');if(active())progress.textContent='已刪除本機草稿；目前表單仍保留。';});};
