@@ -434,6 +434,7 @@ test('enterprise workspace renders stop days, conflict choices, deletion and res
     localStorage:{getItem:()=>null}, imageSource:x=>x};
   c.window=c;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/workflow-guide.js'),'utf8') +
     fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
   const p={id:'a',name:'工程',adminEmails:['pm'],members:[],contractors:[]};
@@ -543,6 +544,7 @@ test('enterprise dashboard highlights unresolved critical items and provides bot
     byId:id=>({enterpriseProjectsMount:mount,yesterdayShortcut:box})[id],localStorage:{getItem:()=>null}};
   c.window=c;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/workflow-guide.js'),'utf8') +
     fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.isEnterprisePlanActive=()=>true;c.renderAccountPlanBadges=noop;
   const e=c.enterpriseState;
@@ -581,10 +583,11 @@ function roleFixture(){
       if(db.denied)throw Error('denied');
       for(const write of writes)write();
     }};
-  const c={addEventListener:noop,byId:key=>key in fields?{value:fields[key]}:null,showToast:v=>messages.push(v),
+  const c={addEventListener:noop,escapeHtml:v=>String(v??""),byId:key=>key in fields?{value:fields[key]}:null,showToast:v=>messages.push(v),
     openConfirmDialog:(t,m,fn)=>{messages.push(t+' '+m);callback=fn},firebase:{apps:[{}],auth:()=>auth,firestore:()=>db}};
   c.window=c;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/presets.js'),'utf8') +
+    fs.readFileSync(path.join(__dirname,'../src/workflow-guide.js'),'utf8') +
     fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),c);
   c.refreshEnterpriseProjects=async()=>{};
   Object.assign(c.enterpriseState,{user:{uid:'u',email:old,name:'甲'},projects:[project],selectedProjectId:'p'});

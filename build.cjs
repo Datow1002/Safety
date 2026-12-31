@@ -318,9 +318,11 @@ async function build() {
     'plans',
     'qualifications',
     'notices',
+    'coordination',
     'notice-qr',
     'submission-pack',
     'permits',
+    'workflow-guide',
     'projects',
   ]
     .map((name) => read('src/' + name + '.js'))

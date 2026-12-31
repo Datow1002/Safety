@@ -179,9 +179,68 @@ service cloud.firestore {
           || (parent.attachments.size() > 1 && manifestMatches(parent.attachments[1],d))
           || (parent.attachments.size() > 2 && manifestMatches(parent.attachments[2],d)));
     }
-    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d) && !qualificationDoc(d); }
+    // Same enterprise/member/active gate as writeProject(), with cached project
+    // and normalized email so larger coordination records remain within the
+    // Firestore rules expression budget.
+    function coordinationAccess() {
+      let project=p();
+      let principal=email();
+      return enterprise() && active(project)
+        && (principal==project.pmEmail || principal in project.adminEmails || principal in project.memberEmails);
+    }
+    function coordinationDoc(d) { return d.get('kind','') == 'contractor-coordination-v1' || d.get('type','') == 'coordination-meeting'; }
+    function coordinationRef(s) {
+      let n = get(planPath(s.id)).data;
+      return s.keys().size()==2 && s.keys().hasOnly(['id','updatedAt']) && s.id.matches('CN-[a-f0-9]{32}') && n.kind == 'contractor-prework-notice-v1' && n.type == 'contractor-notice' && n.status == 'signed' && n.updatedAt == s.updatedAt;
+    }
+    function coordinationInk(ink) { return ink.size() > 30 && ink.size() <= 90000 && ink.matches('data:image/png;base64,[A-Za-z0-9+/]+={0,2}'); }
+    function coordinationShape(d,id) {
+      return d.keys().size() == 24 && d.keys().hasOnly(['id','kind','type','status','project','projectCode','author','submittedBy','submittedAt','updatedAt','sourceRefs','participants','decisions','organizerInk','confirmed','meetingDate','meetingTime','location','hostCompany','organizer','siteLead','scope','sourceContext','notes'])
+        && id.matches('CM-[a-f0-9]{32}') && d.id == id && d.kind == 'contractor-coordination-v1' && d.type == 'coordination-meeting'
+        && d.author == request.auth.uid && d.submittedBy == email() && d.submittedAt is string && d.updatedAt is number
+        && d.project is string && d.projectCode is string && d.meetingDate.matches('(|[0-9]{4}-[0-9]{2}-[0-9]{2})') && d.meetingTime.matches('(|[0-9]{2}:[0-9]{2})')
+        && d.location is string && d.hostCompany is string && d.organizer is string && d.siteLead is string
+        && d.scope is string && d.scope.size() <= 6000 && d.sourceContext is string && d.sourceContext.size() <= 20000 && d.notes is string && d.notes.size() <= 2000
+        && d.sourceRefs is list && d.sourceRefs.size() <= 2 && d.participants is map && d.decisions is map;
+    }
+    function coordinationSources(d) {
+      let s = d.sourceRefs;
+      let n = s.size();
+      return s.toSet().size() == n && (n < 1 || coordinationRef(s[0])) && (n < 2 || coordinationRef(s[1]));
+    }
+    function coordinationParticipants(d) {
+      let p=d.participants;
+      let names=p.name;
+      let n=names.size();
+      let inks=p.ink;
+      return p.keys().hasOnly(['company','name','role','ink']) && names is list && p.company is list && p.role is list && inks is list && n > 0 && n <= 4
+        && p.company.size()==n && p.role.size()==n && inks.size()==n
+        && (d.status == 'draft' ? inks.hasOnly(['']) :
+          !names.concat(p.company).concat(p.role).hasAny(['']) && (d.organizer==d.siteLead || d.siteLead in names)
+          && inks.join('|').matches('data:image/png;base64,[A-Za-z0-9+/]{10,}={0,2}([|]data:image/png;base64,[A-Za-z0-9+/]{10,}={0,2})*')
+          && inks[0].size() <= 90000 && (n<2 || inks[1].size() <= 90000) && (n<3 || inks[2].size() <= 90000)
+          && (n<4 || inks[3].size() <= 90000));
+    }
+    function coordinationDecisions(d) {
+      let r=d.decisions;
+      let themes=r.theme;
+      let n=themes.size();
+      return r.keys().hasOnly(['theme','decision','company','owner','due','followup']) && themes is list && r.decision is list && r.company is list && r.owner is list && r.due is list && r.followup is list && n<=9
+        && themes.toSet().size()==n && themes.hasOnly(['management','workers','dangerous','environment','changes','signals','machinery','weather','other'])
+        && r.decision.size()==n && r.company.size()==n && r.owner.size()==n && r.due.size()==n && r.followup.size()==n
+        && (d.status=='draft' || (n>0 && !r.decision.concat(r.company).concat(r.owner).concat(r.due).concat(r.followup).hasAny([''])));
+    }
+    function validCoordination(d,id) {
+      return coordinationShape(d,id) && (
+        (d.status == 'draft' && d.confirmed == false && d.organizerInk == '') ||
+        (d.status == 'signed' && d.confirmed == true && coordinationInk(d.organizerInk) 
+          && ![d.meetingDate,d.meetingTime,d.location,d.hostCompany,d.organizer,d.siteLead,d.scope,d.sourceContext].hasAny(['']))
+        ) && coordinationSources(d) && coordinationParticipants(d) && coordinationDecisions(d);
+    }
+    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d) && !qualificationDoc(d) && !coordinationDoc(d); }
     match /plans/{planId} {
       allow read: if readProject();
+      allow create: if coordinationDoc(request.resource.data) && coordinationAccess() && validCoordination(request.resource.data,planId);
       // Separate reserved types so a large permitted ledger does not evaluate unrelated workflows.
       allow create: if importCopy();
       allow create: if qualificationDoc(request.resource.data) && writeProject() && manage(p())
@@ -191,13 +250,17 @@ service cloud.firestore {
         && request.resource.data.submittedBy == email() && request.resource.data.id == planId
         && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '';
       allow create: if request.resource.data.get('kind','') == 'work-plan-pdf-chunk-v1'
-        && !noticeDoc(request.resource.data) && !qualificationDoc(request.resource.data)
+        && !noticeDoc(request.resource.data) && !qualificationDoc(request.resource.data) && !coordinationDoc(request.resource.data)
         && request.resource.data.planId is string && request.resource.data.status == 'pending'
         && writeProject() && request.resource.data.submittedBy == email()
         && getAfter(planPath(request.resource.data.planId)).data.submittedBy == email()
         && request.resource.data.data is string && request.resource.data.data.size() <= 700000
         && (getAfter(planPath(request.resource.data.planId)).data.status == 'pending'
           || qualificationChunk(request.resource.data,planId,getAfter(planPath(request.resource.data.planId)).data));
+      allow update: if coordinationDoc(resource.data) && coordinationAccess() && resource.data.status == 'draft'
+        && request.resource.data.updatedAt > resource.data.updatedAt
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id','kind','type','author','submittedBy','submittedAt','sourceRefs'])
+        && validCoordination(request.resource.data,planId);
       allow update: if noticeDoc(resource.data) && writeProject() && noticeDraftChange(resource.data,request.resource.data,planId);
       allow update: if qualificationDoc(resource.data) && writeProject() && manage(p())
         && request.resource.data.category == resource.data.category && request.resource.data.version == resource.data.version+1
