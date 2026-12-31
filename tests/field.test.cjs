@@ -3935,7 +3935,7 @@ test('six non-lifting plan editors and A4 use workflow-first order without weake
     assert.equal(await modal.locator('[name=procedure]').inputValue(),value);
     assert.equal(await modal.locator('[name=controls]').inputValue(),'');
     assert.equal(await modal.locator('form').evaluate(f=>f.checkValidity()),false);
-    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.work-live-paper h2')).some(h=>h.textContent==='作業條件、人員配置與查核事項'));
+    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.work-live-paper')).some(el=>el.textContent.includes('現場工程師先寫的內容')) && Array.from(document.querySelectorAll('.work-live-paper h2')).some(h=>h.textContent==='作業條件、人員配置與查核事項'));
     const pages=await modal.locator('.work-live-paper h2').allTextContents();
     assert.ok(pages.indexOf('施工流程與動線檢討')<pages.indexOf('風險評估表'));
     assert.ok(pages.indexOf('風險評估表')<pages.indexOf('作業條件、人員配置與查核事項'));
