@@ -16880,6 +16880,30 @@ const WORK_PLANS = {
 };
 
 
+const WORK_PLAN_FLOW_EXAMPLES = {
+  confined: '1. 確認空間範圍、出入口、可能危害及進出路線。\n2. 規劃能源隔離、通風、氣體測定及進出管制方式，確認監視與救援安排。\n3. 入內前完成實際測定、隔離及許可檢查，確認人員分工與救援器材。\n4. 作業中持續監視；異常立即撤離，禁止未受訓人員入內救援。\n5. 清點人員、工具，確認復原及解除管制。',
+  height: '1. 確認作業面、上下動線、開口及鄰近作業區。\n2. 規劃防墜設施、承載及固定方式、警戒區與救援動線。\n3. 作業前依實際設施及環境確認許可與防護檢查。\n4. 依施工順序完成作業，防護失效或環境異常即停止。\n5. 確認人員撤離、工具清點及防護設施復原。',
+  hotwork: '1. 確認動火位置、工序、火花影響範圍及相鄰作業。\n2. 規劃可燃物移除或隔離、火花防護與監火安排。\n3. 動火前依實際條件完成許可、氣體測定（適用時）、消防器材與監火查核。\n4. 依核准範圍作業，異常立即停工。\n5. 按實際規定復查餘火及周圍區域，確認安全後解除警戒。',
+  'panel-loto': '1. 確認設備範圍、全部能源來源、影響區域與通知對象。\n2. 規劃書面停機、隔離、上鎖掛牌、殘留能量處理及驗證順序，確認負責人。\n3. 開工前由合格人員依實際程序完成隔離與零能量驗證，再依許可作業。\n4. 施工或交班條件變更時重新確認；未經核准不得帶電作業。\n5. 清點人員工具、確認復原及解除管制程序後，依核准程序恢復能源。',
+  excavation: '1. 確認開挖範圍、地質、地下設施、鄰近構造及出入動線。\n2. 規劃分段開挖、支撐、排水、警戒及機具人員分流。\n3. 開工前確認現地設施、支撐及相關必要檢查與許可。\n4. 依核准順序施工及監測；異常立即停工撤離。\n5. 確認回填、復原、撤除支撐順序及周邊安全。',
+  moving: '1. 確認搬運物件、尺寸重量、進場路線、轉彎淨空及目的位置。\n2. 檢討地面／樓板承載、搬運工具、頂升與防傾倒配置及警戒。\n3. 作業前確認實際機具、物件、支承及管制措施，完成適用許可查驗。\n4. 由指定人員指揮依預定動線移運、定位；異常立即停止。\n5. 完成固定及驗收、清點工器具，確認安全後解除管制。'
+};
+function bindWorkPlanFlowExample(form,type){
+  const example=WORK_PLAN_FLOW_EXAMPLES[type],field=form.querySelector('[name=procedure]'),button=form.querySelector('[data-plan-flow-example]');
+  if(!example||!field||!button)return;
+  button.onclick=()=>{
+    const old=field.value.trim();
+    if(old===example||old.includes(example))return;
+    const next=old?old+'\n\n'+example:example;
+    if(next.length>field.maxLength){button.parentElement.querySelector('[data-plan-flow-status]').textContent='超過欄位容量，請先自行整理現有內容。原文未變更。';return;}
+    field.value=next;
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+    field.dispatchEvent(new Event('change',{bubbles:true}));
+    button.parentElement.querySelector('[data-plan-flow-status]').textContent='已加入可編輯範本，請依工地條件修訂，補上實際分工與查驗點。';
+  };
+}
+
+
 
 function workPlanRiskRows(row) {
   if(!Array.isArray(row?.risks))return [];
@@ -17325,7 +17349,12 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const labels = [...PERMIT_TYPES[type].fields,...specific];
     const equipment=hasWorkEquipment(type)?workTransportEditor(type,labels,'detail',workSafetyBaseDetails(previous?.details),field,false,!!draft):null;
     const compliance=workSafetyCompliance(type,'plan',previous?.details||[]);
-    const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="${key==='emergency'?1800:650}" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
+    const defaultFlow=type==='lifting'?PLAN_CRANE_PRELIM_FLOW:WORK_PLAN_FLOW_EXAMPLES[type];
+    const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="${key==='emergency'?1800:650}" ${workHintAttributes(label)}>${esc(key==='procedure'&&!previous?defaultFlow:previous?.[key])}</textarea>`);
+    const flowFirst=Object.hasOwn(WORK_PLAN_FLOW_EXAMPLES,type);
+    const flowFields=`${area('procedure','施工順序、各階段負責人與查驗點')}
+      ${area('controls','現場防護措施與停工條件')}`;
+    const diagramField=`<label>現場配置圖<input type="file" accept="image/*" name="diagram" ${previous?.diagram?'':'required'}></label>`;
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       ${!predecessor?workSourcePicker(ent,'plan'):''}
       <div class="permit-grid">${field('task','作業名稱',previous?.task)}
@@ -17335,22 +17364,30 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${field('manager','現場負責人',previous?.manager || user.name)}
       ${field('recipient','送審單位',previous?.recipient || project.client)}</div>
       ${predecessor ? field('reason','改版原因及變更範圍',draft?.reason) : ''}
-      <h3>施工方法與人員配置</h3>
-      ${equipment?equipment.html:`<div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
+      ${flowFirst?`<h3>施工流程與動線檢討</h3>
+        <div class="work-attachment-hint" data-plan-flow-first>新計畫預填通用工序，請依實際工項、時程、各階段負責人及工地動線調整，再補足風險、設備與防護條件。事前必須確認的項目不可延後；現場許可仍須實際查驗。
+        <button type="button" class="permit-action" data-plan-flow-example>加入預定施工流程範本</button><small data-plan-flow-status aria-live="polite"></small></div>
+        ${flowFields}${diagramField}`:''}
+      ${flowFirst?'':'<h3>施工方法與人員配置</h3><p>新計畫已預填通用施工工序；請依實際工作項目、各階段負責人、時間及現場條件調整。</p>'}
+      ${flowFirst?'':equipment?equipment.html:`<div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
         /（kg|（m）/.test(label)?'number':'text')).join('')}</div>`}
-      ${compliance.html}
-      ${area('procedure','施工順序、各階段負責人與查驗點')}
-      ${area('controls','現場防護措施與停工條件')}
+      ${flowFirst?'':compliance.html}
+      ${flowFirst?'':flowFields}
       <h3>風險評估</h3>
       ${workRiskMethodSelector(method)}
       ${field('criteria','風險分級依據及可接受標準',previous?.criteria)}
       <p>請依現場條件修訂範例危害與措施，逐項填寫採取措施前後的風險。</p>
       <div class="risk-lines">${risks.map(riskLine).join('')}</div>
       <button type="button" class="permit-action add-risk">＋ 新增作業步驟</button>
+      ${flowFirst?`<h3>作業條件、人員配置與查核事項</h3>
+        <p>按預定工序填寫事前必要條件；未確認的資料先存草稿，現場許可須另依實況查驗。不得以範本代替查核。</p>
+        ${equipment?equipment.html:`<div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
+        /（kg|（m）/.test(label)?'number':'text')).join('')}</div>`}
+        ${compliance.html}`:''}
       ${area('emergency','緊急應變、通報聯絡人及救援動線')}
-      <h3>配置圖與附件</h3>
+      <h3>${flowFirst?'補充附件':'配置圖與附件'}</h3>
       ${previous ? '<p>新版沿用原圖及附件；新增附件預設保留原件，勾選清除原附件才會替換。</p>':''}
-      <label>現場配置圖<input type="file" accept="image/*" name="diagram" ${previous?.diagram?'':'required'}></label>
+      ${flowFirst?'':diagramField}
       ${workPlanAttachmentField('補充附件（選填・照片或 PDF）',previous?.attachments)}
       ${previous?.attachments?.length ? '<label><input type="checkbox" name="removeFiles"> 清除原附件</label>':''}
       ${signature('planner','編製人簽名')}`, '送交主管審核', async (data,ink)=>{
@@ -17403,6 +17440,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     restoreDraft(form,draft);
     bindPlanEmergencyDiagram(form,type);
     if(type==='lifting')bindPlanCraneDiagram(form,previous);
+    if(flowFirst)bindWorkPlanFlowExample(form,type);
     compliance.bind(form);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistPlan(data,null,snapshot));
@@ -17513,7 +17551,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       `<div class="plan-image"><strong>${esc(label)}</strong><img src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
     const signatureLine = (label,url) => imageSource(url) ?
       `<div><strong>${esc(label)}</strong><img style="max-height:72px" src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
-    const preliminary=isPlanCranePreliminary(row);
+    const preliminary=isPlanCranePreliminary(row),flowFirst=Object.hasOwn(WORK_PLAN_FLOW_EXAMPLES,row.type);
+    const details=workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type);
     return [
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
@@ -17521,12 +17560,13 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ...(preliminary?[
         ['施工流程與動線檢討',[line('預定施工程序與時程',row.procedure||'尚待填寫'),line('動線、警戒與停工條件',row.controls||'尚待確認'),image('進場路線／吊掛動線及現場配置圖',row.diagram)||line('實際動線及配置圖','尚未附圖，須依現場完成路線、站位、警戒、障礙及交叉作業檢討；通用示意不得代替。')]],
         ['預定物料清單',planCranePreliminaryCargoRows(row)]
-      ]:[['施工流程與配置', [...workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]]]),
+      ]:flowFirst?[['施工流程與動線檢討',[line('施工程序',row.procedure),line('防護與停工條件',row.controls),image('現場配置圖',row.diagram)||line('現場配置圖','尚未附圖，待補實際配置及動線。')]]]:[['施工流程與配置', [...details.map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]]]),
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...workPlanRiskRows(row).map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
       ...(preliminary?[['預定吊車及進場查驗',[...planCranePreliminaryRows(row),...planCraneDiagramRows(row)]]]:[]),
-      [preliminary?'緊急應變與演練':'緊急應變與配置圖',[...planEmergencyDiagramRows(row),...(preliminary?[]:[image('現場配置圖',row.diagram)])]],
+      ...(flowFirst?[['作業條件、人員配置與查核事項',details.map(item=>line(item.label,item.value))]]:[]),
+      [preliminary||flowFirst?'緊急應變與演練':'緊急應變與配置圖',[...planEmergencyDiagramRows(row),...(preliminary||flowFirst?[]:[image('現場配置圖',row.diagram)])]],
       ['附件',((row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
         line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : (row.previewFiles?.length?[]:[line('附件','無補充附件')])).concat((row.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),(row.previewPhotos||[]).map((url,i)=>image('本次選取的照片 '+(i+1)+'（尚未儲存）',url)))],
       ['簽核紀錄',[...(paper?[]:[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt)]),signatureLine('編製人簽名',row.plannerInk),
