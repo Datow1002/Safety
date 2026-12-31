@@ -3,7 +3,7 @@ const {createMockUserToken}=require('@firebase/util');
 const fs=require('node:fs');
 const projectId=process.env.NOTICE_QR_TEST_PROJECT||'demo-safesite-security';
 const port=Number(process.env.NOTICE_QR_TEST_PORT||9008);
-const route='n1_'+'a'.repeat(64),route2='n1_'+'b'.repeat(64),route3='n1_'+'c'.repeat(64);
+const route='n1_'+'a'.repeat(64),route2='n1_'+'b'.repeat(64),route3='n1_'+'c'.repeat(64),route4='n1_'+'d'.repeat(64);
 const host={uid:'host',provider:'google.com'},guest={uid:'guest',provider:'anonymous'},other={uid:'other',provider:'anonymous'};
 const path=(r='brief',key=route)=>'notice_qr/'+key+'/'+r;
 const revision='d'.repeat(64),expiry=Date.now()+1200000;
@@ -25,7 +25,7 @@ async function request(identity,endpoint,method='GET',body){
     await no('unauthenticated publish',request(null,path(),'PUT',brief));
     await no('anonymous account publish',request(guest,path(),'PUT',{...brief,ownerUid:'guest'}));
     await no('spoof host',request(host,path(),'PUT',{...brief,ownerUid:'other'}));
-    await no('excess lifetime',request(host,path(),'PUT',{...brief,expiresAt:Date.now()+3600000}));
+    await no('excess lifetime',request(host,path(),'PUT',{...brief,expiresAt:Date.now()+72*60*60*1000+6*60*1000}));
     await no('extra plaintext field',request(host,path(),'PUT',{...brief,recipientName:'secret'}));
     await ok('Google owner publishes unique encrypted brief',request(host,path(),'PUT',brief));
     await no('enumerate sessions',request(guest,'notice_qr'));
@@ -57,6 +57,17 @@ async function request(identity,endpoint,method='GET',body){
     await ok('owner cleanup',request(host,path('return'),'DELETE'));
     await no('late guest after cleanup',request(guest,path('return'),'PUT',response));
     await no('owner removes revocation marker',request(host,path(),'DELETE'));
+    // 72-hour issuance is accepted; existing expirations are immutable and revocation remains permanent.
+    const longBrief={...brief,expiresAt:Date.now()+72*60*60*1000};
+    await ok('72-hour encrypted notice creation',request(host,path('brief',route4),'PUT',longBrief));
+    await ok('guest reads three-day link',request(guest,path('brief',route4)));
+    await no('owner cannot extend existing expiry',request(host,path('brief',route4),'PATCH',{expiresAt:longBrief.expiresAt+60000}));
+    await no('owner cannot alter expiry while revoking',request(host,path('brief',route4),'PUT',{ownerUid:'host',revision,expiresAt:longBrief.expiresAt+60000,closed:true}));
+    await ok('one return on long-lived link',request(guest,path('return',route4),'PUT',response));
+    await no('duplicate return on long-lived link',request(other,path('return',route4),'PUT',{...response,guestUid:'other'}));
+    await ok('revoke three-day link early',request(host,path('brief',route4),'PUT',{ownerUid:'host',revision,expiresAt:longBrief.expiresAt,closed:true}));
+    await no('revoked three-day link cannot be accessed',request(guest,path('brief',route4)));
+    await ok('owner cleans encrypted response',request(host,path('return',route4),'DELETE'));
     // Verify server time on a short-lived session without privileged seed writes.
     await ok('short-lived session',request(host,path('brief',route3),'PUT',{...brief,expiresAt:Date.now()+800}));
     await new Promise(resolve=>setTimeout(resolve,1100));

@@ -110,6 +110,7 @@ test('contractor QR separate guest route, one encrypted return, host must review
   await modal.getByRole('button',{name:'手機分享'}).click();
   assert.match(await modal.locator('[data-cn-host-status]').innerText(),/已取消分享；未確認交付/);
   const encrypted=[...state.sessions.values()][0].brief;
+  assert.ok(Math.abs(encrypted.expiresAt-Date.now()-72*60*60*1000)<60000,'new link expires in 72 hours');
   assert.equal(JSON.stringify(encrypted).includes(issuer),false);
   assert.equal(JSON.stringify(encrypted).includes('代表人'),false);
   const plain=await host.evaluate(async ({enc,key})=>e2eeDecryptJson(enc.iv,enc.ct,key),{enc:encrypted,key:parsed.hash.slice(3)});
@@ -121,8 +122,9 @@ test('contractor QR separate guest route, one encrypted return, host must review
   await modal.getByRole('button',{name:'關閉視窗'}).click();
   ({modal,link}=await openQr(host));
   assert.equal(link,parsed.href);
-  const guest=await page(true);await signGuest(guest,link);
+  const guest=await page(true);await guest.addInitScript(()=>{const realNow=Date.now;Date.now=()=>realNow()+48*60*60*1000;});const firstAutoDownload=guest.waitForEvent('download');await signGuest(guest,link);
   await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.startsWith('已安全回傳'));
+  const firstPdf=await firstAutoDownload;assert.match(firstPdf.suggestedFilename(),/回簽副本\.pdf$/);
   assert.equal(await host.evaluate(()=>qaQrRows.values().next().value.status),'waiting-recipient');
   const second=await page(true);await signGuest(second,legacy.href);
   await second.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.includes('尚未確認回傳'));
@@ -200,6 +202,7 @@ test('compact notice URL validates fragment before lookup, supports same-tab has
   };
   await followHash(parsed.hash);
   await guest.locator('[data-cn-self]').waitFor({state:'visible'});
+  assert.match(await guest.locator('[data-cn-guest-status]').innerText(),/有效至 \d{4}\/\d{2}\/\d{2}.*台灣時間/);
   assert.equal(await guest.locator('#hostMainHeader').isVisible(),false);
   assert.equal(await guest.locator('#mainWorkspace').isVisible(),false);
   assert.equal(await guest.locator('#hostMobileBottomNav').isVisible(),false);
@@ -232,7 +235,7 @@ test('compact notice URL validates fragment before lookup, supports same-tab has
   await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]')?.textContent.includes('無法開啟此告知簽認'));
   assert.equal(await guest.locator('[data-cn-self]').count(),0);
   // Expired owner link is hidden instead of copying a stale credential.
-  await host.evaluate(()=>{window.qaRealNow=Date.now;Date.now=()=>qaRealNow()+31*60*1000;});
+  await host.evaluate(()=>{window.qaRealNow=Date.now;Date.now=()=>qaRealNow()+73*60*60*1000;});
   await modal.getByRole('button',{name:'一鍵複製回簽連結'}).click();
   assert.equal(await modal.locator('[data-cn-linkarea]').isVisible(),false);
   assert.match(await modal.locator('[data-cn-host-status]').innerText(),/已到期/);
@@ -304,4 +307,56 @@ test('notice QR return dialog has mobile-safe card layout, accessible controls, 
   assert.equal(await modal.locator('[data-cn-linkarea]').isVisible(),false);
   assert.equal(await host.evaluate(()=>qaQrRows.values().next().value.status),'signed');
   assert.equal(await host.evaluate(()=>qaQrWrites.length),1);
+});
+
+test('recipient PDF is generated only after confirmed return; failure retries locally, A4 copy has disclosed data and recipient signature only',async t=>{
+  const {host,page,state,id,issuer}=await fixture(t);
+  const {link}=await openQr(host),guest=await page(true);
+  // Inject only the first PDF rendering failure, after real UI submission.
+  await guest.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{
+    const original=window.html2canvas;
+    window.qaReceiptPrint=[];window.qaReceiptFailed=false;
+    window.html2canvas=(el,opts)=>{
+      if(el.closest('.cn-receipt-print')){
+        if(!qaReceiptFailed){qaReceiptFailed=true;throw Error('mock rendering failure');}
+        qaReceiptPrint.push({text:el.innerText,images:[...el.querySelectorAll('img')].map(i=>i.getAttribute('src'))});
+      }
+      return original(el,opts);
+    };
+  },{capture:true,once:true}));
+  await signGuest(guest,link);
+  await guest.locator('[data-cn-receipt-retry]').waitFor({state:'visible'});
+  assert.match(await guest.locator('[data-cn-guest-status]').innerText(),/^已安全回傳/);
+  assert.match(await guest.locator('[data-cn-receipt-status]').innerText(),/已回傳成功.*不會再次送出/);
+  assert.equal(await guest.locator('[data-cn-receipt-download]').isVisible(),false);
+  const putCount=()=>state.calls.filter(x=>x[0]==='PUT'&&x[1].endsWith('/return.json')).length;
+  assert.equal(putCount(),1);
+  const automatic=guest.waitForEvent('download');
+  await guest.locator('[data-cn-receipt-retry]').click();
+  const download=guest.locator('[data-cn-receipt-download]');await download.waitFor({state:'visible',timeout:30000});
+  const autoResult=await automatic;assert.match(autoResult.suggestedFilename(),/回簽副本\.pdf$/);
+  assert.match(await guest.locator('[data-cn-receipt-status]').innerText(),/確認下載是否完成/);
+  assert.equal(putCount(),1);
+  const rendered=await guest.evaluate(()=>qaReceiptPrint);
+  assert.ok(rendered.length>=1);
+  const combined=rendered.map(p=>p.text).join('\n');
+  for(const str of ['回簽副本／待告知人核對歸檔（非正式核備）','指定工程測試','代表人陳工','現場危害','防護措施','緊急撤離','承攬商代表人／代理人簽名'])assert.ok(combined.includes(str),str);
+  assert.ok(!combined.includes(id));assert.ok(!combined.includes(link.split('#n=')[1]));
+  assert.ok(rendered.every(p=>p.text.includes('非正式核備')));
+  const record=[...state.sessions.values()][0].return,key=link.split('#n=')[1];
+  const plain=await host.evaluate(({record,key})=>e2eeDecryptJson(record.iv,record.ct,key),{record,key});
+  assert.deepEqual(rendered.flatMap(p=>p.images),[plain.ink]);
+  assert.notEqual(plain.ink,issuer);
+  const bytes=Buffer.from(await guest.evaluate(async()=>Array.from(new Uint8Array(await(await fetch(document.querySelector('[data-cn-receipt-download]').href)).arrayBuffer()))));
+  assert.equal(bytes.subarray(0,5).toString(),'%PDF-');
+  const box=/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(bytes.toString('latin1'));assert.ok(box);assert.ok(Math.abs(Number(box[1])-595.28)<.1);assert.ok(Math.abs(Number(box[2])-841.89)<.1);
+  assert.equal(bytes.includes(Buffer.from(key)),false);
+  assert.equal(bytes.includes(Buffer.from(id)),false);
+  const wait=guest.waitForEvent('download');await download.click();const result=await wait;
+  assert.match(result.suggestedFilename(),/回簽副本\.pdf$/);
+  assert.equal(putCount(),1);
+  // Duplicate rejected by server must never get a receipt, even with a valid signature.
+  const duplicate=await page(true);await signGuest(duplicate,link);
+  await duplicate.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.includes('尚未確認回傳'));
+  assert.equal(await duplicate.locator('[data-cn-receipt-download]').count(),0);
 });

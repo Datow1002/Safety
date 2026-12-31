@@ -1,5 +1,5 @@
 // Candidate: independent contractor notice return. It never reads or writes TBM records.
-const NOTICE_QR_TTL=25*60*1000; // Server permits at most 30 minutes including clock skew.
+const NOTICE_QR_TTL=72*60*60*1000; // Server allows 72 hours plus 5 minutes of clock skew for new links.
 const NOTICE_QR_FIELDS={
   task:'工程／承攬作業名稱',location:'作業地點／區域',issuerCompany:'交付承攬單位',issuerName:'告知人姓名',issuerRole:'告知人職務',
   contractor:'受告知承攬商／再承攬商',recipientName:'受告知人姓名',recipientRole:'受告知人身分',
@@ -62,6 +62,73 @@ function noticeQrDetails(content){
   return '<article class="permit-sheet"><div><strong>工程專案</strong><span>'+escapeHtml([content.projectCode,content.project].filter(Boolean).join(' ｜ '))+'</span></div>'+
     Object.entries(NOTICE_QR_FIELDS).map(([key,label])=>'<div><strong>'+escapeHtml(label)+'</strong><span>'+escapeHtml(content[key])+'</span></div>').join('')+'</article>';
 }
+// A local recipient copy, deliberately distinct from the issuer's archived notice.
+// The only inputs are the disclosed brief and precisely the recipient ink accepted by the server.
+async function buildNoticeQrRecipientPdf(brief,ink,returnedAt){
+  if(!window.jspdf?.jsPDF||typeof html2canvas!=='function')throw Error('PDF 元件尚未就緒');
+  const label='回簽副本／待告知人核對歸檔（非正式核備）';
+  const code=noticeDisplayCode(brief.id),stamp=new Date(returnedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false});
+  const stage=document.createElement('div');stage.className='plan-print cn-receipt-print';stage.setAttribute('aria-hidden','true');document.body.appendChild(stage);
+  const pages=[];
+  const addPage=()=>{
+    const p=document.createElement('section');
+    p.innerHTML='<header>承攬商行前危害告知｜'+escapeHtml(code)+'</header><h2 style="font-size:22px;color:#9a3412;margin:12px 0">'+label+'</h2><article class="permit-sheet"></article><footer></footer>';
+    stage.append(p);pages.push(p);return p.querySelector('article');
+  };
+  try{
+    await document.fonts.ready;
+    const template=document.createElement('template');template.innerHTML=noticeQrDetails(brief.content);
+    const rows=[...template.content.querySelector('article').children];
+    const line=(name,value)=>{const el=document.createElement('div'),title=document.createElement('strong'),span=document.createElement('span');title.textContent=name;span.textContent=value;el.append(title,span);return el;};
+    rows.push(line('回傳確認時間（裝置時間）',stamp+'（台灣時間）'),line('告知版本時間',new Date(brief.updatedAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})+'（台灣時間）'),
+      line('簽認聲明','本人確認：我是指定承攬商代表人／授權代理人，已實際閱讀並確認告知內容。回傳成功尚待告知人核對身分、實際告知與歸檔。本副本不含告知人簽名，並非正式雙方簽認紀錄、核備或開工許可。'));
+    const sig=line('承攬商代表人／代理人簽名','');const image=document.createElement('img');image.alt='回傳之承攬商親筆簽名';image.src=ink;image.style.cssText='max-width:100%;max-height:110px;object-fit:contain;display:block';sig.querySelector('span').append(image);rows.push(sig);
+    let sheet=addPage();
+    for(const row of rows){
+      const span=row.querySelector('span'),parts=[];
+      if(!span.querySelector('img')&&(span.textContent.length>350||(span.textContent.match(/\n/g)||[]).length>14)){
+        let part='',lines=0;
+        const flush=()=>{parts.push(line(row.querySelector('strong').textContent+(parts.length?'（續）':''),part));part='';lines=0;};
+        for(const ch of span.textContent){if(part.length>=350||lines>=14)flush();part+=ch;if(ch==='\n')lines++;}if(part)flush();
+      }else parts.push(row);
+      for(const item of parts){
+        sheet.append(item);await Promise.all([...item.querySelectorAll('img')].map(img=>img.decode()));
+        if(sheet.offsetHeight>900){item.remove();sheet=addPage();sheet.append(item);if(sheet.offsetHeight>900)throw Error('副本內容過長，無法完整排版');}
+      }
+    }
+    const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+    pdf.setProperties({title:code+' - recipient return copy',subject:'Recipient copy - pending issuer review; not formally archived'});
+    for(const [i,p] of pages.entries()){
+      p.querySelector('footer').textContent=code+' ｜ 回簽副本（非正式核備） ｜ '+(i+1)+' / '+pages.length;
+      const canvas=await html2canvas(p,{scale:1.6,backgroundColor:'#fff',logging:false});
+      try{if(i)pdf.addPage();pdf.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);}finally{canvas.width=canvas.height=0;}
+    }
+    return pdf.output('blob');
+  }finally{stage.remove();}
+}
+function showNoticeQrRecipientReceipt(mount,brief,ink,returnedAt){
+  const receipt=document.createElement('section');receipt.className='work-guide-banner cn-receipt-result';
+  receipt.innerHTML='<h2 class="font-bold text-lg">保留您的回簽副本</h2><p>已回傳成功，尚待告知人核對歸檔。請下載 A4 PDF 留存；離開此頁後無法用同一連結重新取得副本。</p><p role="status" data-cn-receipt-status>正在產生 A4 PDF…</p><button type="button" class="permit-action" data-cn-receipt-retry hidden>重新產生 PDF</button><a class="permit-action primary" data-cn-receipt-download hidden>下載 A4 回簽副本</a>';
+  mount.append(receipt);
+  const status=receipt.querySelector('[data-cn-receipt-status]'),retry=receipt.querySelector('[data-cn-receipt-retry]'),download=receipt.querySelector('[data-cn-receipt-download]');
+  let objectUrl='',busy=false,visible=true,autoAttempted=false;
+  const release=()=>{if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';download.removeAttribute('href');download.hidden=true;};
+  const generate=async()=>{
+    if(busy||!receipt.isConnected)return;busy=true;release();retry.hidden=true;status.textContent='正在產生 A4 PDF…';
+    try{
+      const blob=await buildNoticeQrRecipientPdf(brief,ink,returnedAt);
+      if(!receipt.isConnected||!visible)return;
+      objectUrl=URL.createObjectURL(blob);download.href=objectUrl;download.download=noticeDisplayCode(brief.id)+'-回簽副本.pdf';download.hidden=false;
+      status.textContent='A4 PDF 已產生，請確認下載是否完成；若瀏覽器未自動下載，請點選下方按鈕。';
+      if(!autoAttempted){autoAttempted=true;try{download.click();}catch{}}
+    }catch{status.textContent='已回傳成功，但 PDF 產生失敗。請重新產生副本（不會再次送出簽名）。';retry.hidden=false;}
+    finally{busy=false;}
+  };
+  retry.onclick=generate;
+  window.addEventListener('pagehide',()=>{visible=false;release();});
+  window.addEventListener('pageshow',e=>{visible=true;if(e.persisted&&!objectUrl){status.textContent='請重新產生副本。';retry.hidden=false;}});
+  void generate();
+}
 async function startContractorNoticeQrGuest(){
   for(const id of ['hostMainHeader','mainWorkspace','hostMobileBottomNav','guestSigningPage']){const node=byId(id);if(node)node.style.display='none';}
   document.body.classList.remove('pb-24');
@@ -81,7 +148,7 @@ async function startContractorNoticeQrGuest(){
     const canvas=body.querySelector('canvas'),check=body.querySelector('[data-cn-self]'),button=body.querySelector('[data-cn-submit]');
     bindPad(canvas,'cn-guest-hint',()=> '#13283c',ink=>canvas.dataset.ink=String(ink),false);
     body.querySelector('[data-cn-clear]').onclick=()=>clearPad(canvas);
-    status.textContent='已解密本版告知單，有效至 '+new Date(brief.expiresAt).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});
+    status.textContent='已解密本版告知單，有效至 '+new Date(brief.expiresAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})+'（台灣時間）';
     button.onclick=async()=>{
       if(button.disabled)return;
       if(!check.checked||canvas.dataset.ink!=='true'){status.textContent='請先本人確認並親筆簽名。';return;}
@@ -97,11 +164,13 @@ async function startContractorNoticeQrGuest(){
         const sealed=await e2eeEncryptJson(payload,key);
         if(!sealed)throw Error('簽名加密失敗。');
         await noticeQrRequest(ticket,'return',{method:'PUT',data:{guestUid:identity.uid,revision:brief.revision,iv:sealed.iv,ct:sealed.ct}});
-        clearPad(canvas);body.remove();status.textContent='已安全回傳。尚待告知人核對與歸檔；此連結僅接受一次回簽。';
       }catch(e){
         status.textContent='尚未確認回傳：'+e.message+'。若網路中斷，請聯繫告知人核對收件，不能以畫面代替歸檔。';
-        button.disabled=false;body.inert=false;
+        button.disabled=false;body.inert=false;return;
       }
+      const returnedAt=Date.now();
+      clearPad(canvas);body.remove();status.textContent='已安全回傳。尚待告知人核對與歸檔；此連結僅接受一次回簽。';
+      showNoticeQrRecipientReceipt(mount,brief,ink,returnedAt);
     };
   }catch(e){status.textContent='無法開啟此告知簽認：'+e.message+' 請向告知人取得有效連結或改以紙本。';}
 }

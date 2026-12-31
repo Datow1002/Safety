@@ -1906,3 +1906,7 @@ main.permit-panel>[data-cn-guest-content]:not([hidden]){display:grid;grid-templa
 main.permit-panel>[data-cn-guest-content] .permit-sheet strong,main.permit-panel>[data-cn-guest-content] .permit-sheet span{overflow-wrap:anywhere;}
 main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px;}
 @media(max-width:350px){main.permit-panel>[data-cn-guest-content] .permit-sheet>div{grid-template-columns:minmax(0,1fr);}}
+/* Guest-only PDF copy: never exposed until successful encrypted return. */
+.cn-receipt-result { display:grid;gap:12px;margin-top:16px;padding:16px; }
+.cn-receipt-result .permit-action { display:flex;align-items:center;justify-content:center;min-height:44px;width:100%;text-align:center;text-decoration:none; }
+.cn-receipt-result [hidden] { display:none!important; }
