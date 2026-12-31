@@ -452,6 +452,64 @@ function applyMeetingPermits(meeting, rows) {
   meeting.contractor = unique(rows.map(row => row.contractor)).join('、');
 }
 
+// Keep the plan editor inside the visible mobile viewport while the keyboard is open.
+// Do not change the global viewport meta or reset a user's intentional pinch zoom.
+function bindWorkPlanViewport(modal,form) {
+  const mobile = matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 960px) and (max-height: 560px)');
+  const viewport=window.visualViewport;
+  const header=form.querySelector('.permit-bar');
+  let raf=0, reveal=false;
+  const update=()=>{
+    raf=0;
+    const shouldReveal=reveal;reveal=false;
+    if(!modal.open || !mobile.matches) {
+      for(const key of ['top','left','width','height'])modal.style.removeProperty('--work-plan-'+key);
+      return;
+    }
+    // At deliberate magnification, leave the existing size alone and let the browser pan.
+    if(viewport && Math.abs(viewport.scale-1)>0.05)return;
+    const rect={top:viewport?.offsetTop||0,left:viewport?.offsetLeft||0,width:viewport?.width||innerWidth,height:viewport?.height||innerHeight};
+    for (const key of Object.keys(rect)) modal.style.setProperty('--work-plan-'+key,Math.round(rect[key])+'px');
+    if(!shouldReveal)return;
+    const active=document.activeElement;
+    if(!form.contains(active) || !active.matches('input:not([type=checkbox]):not([type=file]), textarea, select'))return;
+    const item=active.getBoundingClientRect(), frame=modal.getBoundingClientRect();
+    const top=Math.max(frame.top,header?.getBoundingClientRect().bottom||frame.top)+8;
+    const footer=form.querySelector('.field-form-footer');
+    const footTop=footer&&getComputedStyle(footer).position==='sticky'?footer.getBoundingClientRect().top:frame.bottom;
+    const bottom=Math.max(top+45,Math.min(frame.bottom-14,footTop-8));
+    // Scroll only the dialog, not the underlying TBM or the browser viewport.
+    if(item.bottom>bottom)modal.scrollTop+=item.bottom-bottom;
+    else if(item.top<top)modal.scrollTop+=item.top-top;
+  };
+  const schedule=(ensure=false)=>{reveal ||= ensure;if(!raf)raf=requestAnimationFrame(update);};
+  const resize=()=>schedule(true), scroll=()=>schedule(false);
+  // Explicit pointer/scroll actions take precedence over revealing the earlier
+  // focused field. Never reposition the dialog during a button press.
+  const userNavigation=()=>{reveal=false;};
+  for(const n of form.querySelectorAll('input[type=number]')) n.inputMode='decimal';
+  form.addEventListener('pointerdown',userNavigation,true);
+  modal.addEventListener('wheel',userNavigation,{passive:true});
+  modal.addEventListener('touchmove',userNavigation,{passive:true});
+  form.addEventListener('focusin',resize);
+  window.addEventListener('resize',resize);
+  viewport?.addEventListener('resize',resize);
+  viewport?.addEventListener('scroll',scroll);
+  mobile.addEventListener?.('change',resize);
+  schedule();
+  return ()=>{
+    if(raf)cancelAnimationFrame(raf);
+    form.removeEventListener('focusin',resize);
+    form.removeEventListener('pointerdown',userNavigation,true);
+    modal.removeEventListener('wheel',userNavigation);
+    modal.removeEventListener('touchmove',userNavigation);
+    window.removeEventListener('resize',resize);
+    viewport?.removeEventListener('resize',resize);
+    viewport?.removeEventListener('scroll',scroll);
+    mobile.removeEventListener?.('change',resize);
+  };
+}
+
 function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArchived, compressInspectionPhoto, renderEnterpriseWorkspace, addCanvasPaginatedToPdf}) {
   const labels = {pending:'待審核', approved:'已核准', rejected:'已退回', closed:'已結案'};
   const esc = escapeHtml;
@@ -746,63 +804,6 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       form.removeEventListener('change',schedule);
       window.removeEventListener('resize',schedule);
       window.visualViewport?.removeEventListener('resize',schedule);
-    };
-  }
-  // Keep the plan editor inside the visible mobile viewport while the keyboard is open.
-  // Do not change the global viewport meta or reset a user's intentional pinch zoom.
-  function bindWorkPlanViewport(modal,form) {
-    const mobile = matchMedia('(max-width: 760px), (pointer: coarse) and (max-width: 960px) and (max-height: 560px)');
-    const viewport=window.visualViewport;
-    const header=form.querySelector('.permit-bar');
-    let raf=0, reveal=false;
-    const update=()=>{
-      raf=0;
-      const shouldReveal=reveal;reveal=false;
-      if(!modal.open || !mobile.matches) {
-        for(const key of ['top','left','width','height'])modal.style.removeProperty('--work-plan-'+key);
-        return;
-      }
-      // At deliberate magnification, leave the existing size alone and let the browser pan.
-      if(viewport && Math.abs(viewport.scale-1)>0.05)return;
-      const rect={top:viewport?.offsetTop||0,left:viewport?.offsetLeft||0,width:viewport?.width||innerWidth,height:viewport?.height||innerHeight};
-      for (const key of Object.keys(rect)) modal.style.setProperty('--work-plan-'+key,Math.round(rect[key])+'px');
-      if(!shouldReveal)return;
-      const active=document.activeElement;
-      if(!form.contains(active) || !active.matches('input:not([type=checkbox]):not([type=file]), textarea, select'))return;
-      const item=active.getBoundingClientRect(), frame=modal.getBoundingClientRect();
-      const top=Math.max(frame.top,header?.getBoundingClientRect().bottom||frame.top)+8;
-      const footer=form.querySelector('.field-form-footer');
-      const footTop=footer&&getComputedStyle(footer).position==='sticky'?footer.getBoundingClientRect().top:frame.bottom;
-      const bottom=Math.max(top+45,Math.min(frame.bottom-14,footTop-8));
-      // Scroll only the dialog, not the underlying TBM or the browser viewport.
-      if(item.bottom>bottom)modal.scrollTop+=item.bottom-bottom;
-      else if(item.top<top)modal.scrollTop+=item.top-top;
-    };
-    const schedule=(ensure=false)=>{reveal ||= ensure;if(!raf)raf=requestAnimationFrame(update);};
-    const resize=()=>schedule(true), scroll=()=>schedule(false);
-    // Explicit pointer/scroll actions take precedence over revealing the earlier
-    // focused field. Never reposition the dialog during a button press.
-    const userNavigation=()=>{reveal=false;};
-    for(const n of form.querySelectorAll('input[type=number]')) n.inputMode='decimal';
-    form.addEventListener('pointerdown',userNavigation,true);
-    modal.addEventListener('wheel',userNavigation,{passive:true});
-    modal.addEventListener('touchmove',userNavigation,{passive:true});
-    form.addEventListener('focusin',resize);
-    window.addEventListener('resize',resize);
-    viewport?.addEventListener('resize',resize);
-    viewport?.addEventListener('scroll',scroll);
-    mobile.addEventListener?.('change',resize);
-    schedule();
-    return ()=>{
-      if(raf)cancelAnimationFrame(raf);
-      form.removeEventListener('focusin',resize);
-      form.removeEventListener('pointerdown',userNavigation,true);
-      modal.removeEventListener('wheel',userNavigation);
-      modal.removeEventListener('touchmove',userNavigation);
-      window.removeEventListener('resize',resize);
-      viewport?.removeEventListener('resize',resize);
-      viewport?.removeEventListener('scroll',scroll);
-      mobile.removeEventListener?.('change',resize);
     };
   }
   // Navigation only. Long paper-style forms stay fully visible and retain their
