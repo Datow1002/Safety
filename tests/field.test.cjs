@@ -1727,6 +1727,56 @@ test('guest header keeps document number and signing shortcut readable on narrow
   }
 });
 
+test('contractor prework notice is independent from TBM and preserves both signed versions and A4',async t=>{
+  const p=await permitFixture(t);
+  const before=await p.evaluate(()=>JSON.stringify(currentMeeting));
+  await p.evaluate(()=>openProfessionalWorkbenchHome());
+  await p.locator('#professionalWorkbenchMount').getByRole('button',{name:'承攬商行前危害告知',exact:true}).click();
+  await p.getByRole('button',{name:'建立承攬商告知單',exact:true}).click();
+  const modal=p.locator('.work-plan-dialog');
+  const fill=async()=>{
+    for(const el of await modal.locator('input[type=text],textarea').all())await el.fill('測試承攬安全事項');
+    await modal.locator('[name=recipientRole]').selectOption('承攬人代表人');
+    await modal.locator('[name=method]').selectOption('書面／電子文件');
+    await modal.locator('[name=contractDate]').fill('2026-12-31');
+    await modal.locator('[name=noticeDate]').fill('2026-12-31');
+    await modal.locator('[name=noticeTime]').fill('08:00');
+    await modal.locator('[name=startDate]').fill('2027-01-01');
+    await modal.locator('[name=startTime]').fill('08:00');
+  };
+  await fill();
+  const paper=p.waitForEvent('download');await modal.getByText('下載待紙本簽認 A4',{exact:true}).click();
+  assert.match((await paper).suggestedFilename(),/-待紙本簽認.pdf$/);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0,'unsigned paper draft must not be archived');
+  await modal.locator('[name=confirmed]').check();
+  await modal.locator('[type=submit]').click();assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
+  await ink(p,'permit-noticeIssuer');await ink(p,'permit-noticeRecipient');
+  await modal.locator('[name=hazards]').fill('變更後的測試危害');
+  assert.equal(await modal.locator('canvas[data-ink=true]').count(),0,'any changed text invalidates both signatures');
+  await ink(p,'permit-noticeIssuer');await ink(p,'permit-noticeRecipient');
+  await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+  const row=await p.evaluate(()=>[...qaPlanRows.values()][0]);assert.equal(row.status,'signed');assert.equal(row.kind,'contractor-prework-notice-v1');assert.equal(row.hazards,'變更後的測試危害');
+  assert.ok(row.issuerInk.startsWith('data:image/png'));assert.ok(row.recipientInk.startsWith('data:image/png'));
+  assert.equal(await p.evaluate(()=>JSON.stringify(currentMeeting)),before,'notice must not change TBM');
+  const record=p.locator('#enterpriseProjectsMount .permit-row').filter({hasText:row.id});
+  const pdf=p.waitForEvent('download');await record.getByRole('button',{name:'A4 PDF',exact:true}).click();assert.equal((await pdf).suggestedFilename(),row.id+'.pdf');
+  await record.getByRole('button',{name:'依此重開新版',exact:true}).click();assert.equal(await modal.locator('canvas[data-ink=true]').count(),0);
+  await fill();await modal.locator('[name=confirmed]').check();await ink(p,'permit-noticeIssuer');await ink(p,'permit-noticeRecipient');await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+  const rows=await p.evaluate(()=>[...qaPlanRows.values()]);assert.equal(rows.length,2);assert.deepEqual(rows[0],row);assert.equal(rows[1].previousId,row.id);
+  await p.evaluate(()=>setEnterpriseSubTab('plans'));assert.equal(await p.locator('#enterpriseProjectsMount').getByText(row.id,{exact:false}).count(),0);
+  await p.evaluate(()=>setEnterpriseSubTab('permits'));assert.equal(await p.locator('#permitPlanSource option').filter({hasText:row.id}).count(),0);
+  await p.evaluate(()=>{
+    const project=enterpriseState.projects[0];Object.assign(project,{status:'active',adminEmails:[project.pmEmail]});
+    const ref={get:async()=>({data:()=>project}),collection:key=>({get:async()=>({docs:key==='plans'?[...qaPlanRows.entries()].map(([id,data])=>({id,data:()=>data})):[],metadata:{fromCache:false,hasPendingWrites:false}})})};
+    firebase.firestore=()=>({collection:()=>({doc:()=>ref})});
+  });
+  const backup=p.waitForEvent('download');await p.evaluate(()=>exportEnterpriseHandoverPack());
+  const pack=JSON.parse(require('node:fs').readFileSync(await (await backup).path(),'utf8'));
+  assert.equal(pack.rows.plans.length,2);assert.deepEqual(pack.rows.plans.map(x=>x.data),rows,'full project backup includes both independent signed notices');
+  await p.evaluate(()=>{enterpriseState.projects[0].status='archived';setEnterpriseSubTab('notices');});
+  assert.equal(await p.getByRole('button',{name:'建立承攬商告知單',exact:true}).count(),0);
+});
+
 test('professional workbench is first for enterprise, preserves existing tabs and routes to original actions',async t=>{
   const p=await permitFixture(t);
   const mount=p.locator('#professionalWorkbenchMount');

@@ -16036,7 +16036,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
   const esc = escapeHtml;
   const statuses = {pending:'待審核', approved:'已核准', rejected:'已退回', superseded:'已改版'};
   const riskLabels = ['作業步驟','危害因素','原始風險','防護措施','殘餘風險','負責人'];
-  const find = id => ent.plans.find(row=>row.id===id);
+  const find = id => ent.plans.find(row=>row.id===id && Object.hasOwn(WORK_PLANS,row.type));
   const name = row => row.title || WORK_PLANS[row.type][0];
 
   function panel(project) {
@@ -16540,6 +16540,130 @@ openPermit(row.type,row);
 }
 }
 return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment,submissionPackage};
+}
+const CONTRACTOR_NOTICE_KIND='contractor-prework-notice-v1';
+const CONTRACTOR_NOTICE_TYPE='contractor-notice';
+const CONTRACTOR_NOTICE_TITLE='承攬商行前危害告知';
+const isContractorNotice=row=>row?.kind===CONTRACTOR_NOTICE_KIND && row?.type===CONTRACTOR_NOTICE_TYPE;
+function createContractorNotices({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,dialog,action,signature}){
+const esc=escapeHtml, find=id=>ent.plans.find(row=>row.id===id && isContractorNotice(row));
+const labels={
+task:'工程／承攬作業名稱',location:'作業地點／區域',issuerCompany:'交付承攬單位',issuerName:'告知人姓名',issuerRole:'告知人職務',
+contractor:'受告知承攬商／再承攬商',recipientName:'受告知人姓名',recipientRole:'受告知人身分',
+method:'告知方式',contractDate:'交付承攬日期',noticeDate:'實際告知日期',noticeTime:'實際告知時間',startDate:'預定開工日期',startTime:'預定開工時間',
+scope:'承攬範圍與作業活動',environment:'工作環境及相鄰／共同作業條件',assessmentRef:'事前風險評估日期、編號與結果',
+hazards:'已辨識危害因素',controls:'應採安全衛生設備及防護措施',followup:'執行確認、配合事項與變更再告知',emergency:'停工條件、緊急應變與聯絡方式'
+};
+const keys=Object.keys(labels);
+const longKeys=['scope','environment','assessmentRef','hazards','controls','followup','emergency'];
+const hints={
+scope:'填實際發包範圍、工項、介面與預定順序。',
+environment:'填作業面、通道、臨近生產、其他工班、電源及現場限制。',
+assessmentRef:'填已完成之評估文件編號、日期、評估結果及未解除的風險；不得假填。',
+hazards:'依實際評估逐項編號，例如 1. 墜落、2. 感電；寫出發生情境。',
+controls:'對應上方危害編號，寫明防護設備、措施、使用限制與責任分工。',
+followup:'寫明實施與查核方式、轉告再承攬商、現場變更後重新評估與告知。',
+emergency:'填停工條件、警報、撤離動線及現場聯絡人。'
+};
+const methodOptions=['書面／電子文件','協商會議紀錄'];
+const roleOptions=['承攬人代表人','承攬人授權代理人（含工作場所負責人）'];
+const current=(project,user)=>!!project&&!!user&&ent.user?.uid===user.uid&&ent.user?.email===user.email&&getProj()?.id===project.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace;
+const timing=row=> row.noticeDate+'T'+row.noticeTime>=row.startDate+'T'+row.startTime
+? '注意：告知時間不早於預定開工，不能視為已完成事前告知。'
+: row.method===methodOptions[0]&&row.noticeDate>row.contractDate
+? '注意：文件告知日期晚於交付承攬日期，請確認實際告知時點及紀錄。' : '已記錄所填實際日期；仍須核對告知、評估與現場執行情況。';
+function panel(project){
+const rows=ent.plans.filter(isContractorNotice);
+return '<div class="permit-panel"><h3>承攬商行前危害告知</h3><p class="work-guide-banner">獨立於每日工具箱會議。依職業安全衛生法第26條及施行細則第36條，交付承攬前應實際進行風險評估，向承攬人代表人或授權代理人告知評估結果，並持續確認執行。此單僅供告知與簽認留存，不是開工許可。</p>'+
+(writable(project)?action('建立承攬商告知單','workPermits.notices.edit()',true):'')+
+'<h3>歷次告知紀錄</h3>'+
+(ent.detailErrors?.includes('plans')?'<p role="alert">資料讀取失敗，請重新整理。</p>':rows.map(row=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(row.contractor)+'｜'+esc(row.recipientName)+'</strong><small>'+esc(row.task)+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>雙方簽認紀錄・'+esc(row.id)+'</small></div>'+action('檢視', "workPermits.notices.view('"+eventArg(row.id)+"')")+action('A4 PDF',"workPermits.notices.pdf('"+eventArg(row.id)+"')")+(writable(project)?action('依此重開新版',"workPermits.notices.edit('"+eventArg(row.id)+"')"):'')+'</div>').join('')||'<p>尚無行前危害告知紀錄。</p>')+
+(ent.partialDetails?.includes('plans')?action('載入完整紀錄','loadAllProjectDetails()'):'')+'</div>';
+}
+function edit(previousId){
+const project=getProj(),user=ent.user,previous=previousId?find(previousId):null;
+if(!current(project,user)||!writable(project)||(previousId&&!previous))return;
+const id='CN-'+crypto.randomUUID().replaceAll('-','').toLowerCase();
+const value=(key,fallback='')=>esc(previous?.[key]||fallback);
+const field=(key,fallback='',type='text')=>'<label>'+labels[key]+'<input type="'+type+'" name="'+key+'" required maxlength="180" value="'+value(key,fallback)+'"></label>';
+const selected=(key,opts)=>'<label>'+labels[key]+'<select required name="'+key+'"><option value="">請選擇</option>'+opts.map(opt=>'<option value="'+esc(opt)+'" '+(previous?.[key]===opt?'selected':'')+'>'+esc(opt)+'</option>').join('')+'</select></label>';
+const area=key=>'<label class="work-guided-label">'+labels[key]+'<textarea name="'+key+'" class="work-doc-autogrow" required rows="3" maxlength="1000" placeholder="'+esc(hints[key])+'">'+value(key)+'</textarea><small class="work-attachment-hint">'+esc(hints[key])+'</small></label>';
+const now=getLocalDateString(),time=getLocalTimeString();
+const form=dialog(CONTRACTOR_NOTICE_TITLE,'<p>'+esc([project.code,project.name].filter(Boolean).join(' ｜ '))+'</p><p class="work-guide-banner">一份單據對應一間承攬商。由實際告知人及受告知人簽認。若作業條件改變，請另開新版並重新告知；原紀錄保留。</p>'+
+(previous?'<p>依原紀錄 '+esc(previous.id)+' 建立新版；須重填時點並重新簽認，舊簽名不沿用。</p>':'')+
+'<h3>一、告知雙方與工程</h3><div class="permit-grid">'+field('issuerCompany',window.brandProfile?.name||'')+field('issuerName',user.name||'')+field('issuerRole')+field('contractor',project.contractors?.[0]||'')+field('recipientName')+selected('recipientRole',roleOptions)+field('task')+field('location')+'</div>'+
+'<h3>二、告知方式與時間</h3><div class="permit-grid">'+selected('method',methodOptions)+field('contractDate','','date')+
+'<label>實際告知日期<input required type="date" name="noticeDate" value="'+now+'"></label><label>實際告知時間<input required type="time" name="noticeTime" value="'+time+'"></label>'+
+'<label>預定開工日期<input required type="date" name="startDate" value="'+now+'"></label><label>預定開工時間<input required type="time" name="startTime"></label></div><p data-notice-timing role="status"></p>'+
+'<h3>三、風險評估與告知內容</h3>'+longKeys.map(area).join('')+
+'<h3>四、雙方確認</h3><p>已共同核對上述內容，並確認後續安全措施、查核與變更時重新告知。簽認不免除任何法定責任。</p>'+
+'<label class="permit-check"><input type="checkbox" name="confirmed" value="yes">雙方已實際告知及確認上述資料</label>'+
+signature('noticeIssuer','交付承攬方告知人簽名')+signature('noticeRecipient','承攬商代表人／授權代理人簽名')+
+'<button type="button" class="permit-action" data-notice-paper>下載待紙本簽認 A4</button>',
+'雙方簽認並歸檔',async(data,ink)=>{
+if(data.get('confirmed')!=='yes')throw Error('請先確認實際已完成雙方告知。');
+const row=read(data);row.issuerInk=ink('noticeIssuer');row.recipientInk=ink('noticeRecipient');
+row.status='signed';row.confirmed=true;
+if(row.issuerInk.length>400000||row.recipientInk.length>400000)throw Error('簽名資料過大，請重新簽名。');
+if(!current(project,user)||!writable(project))throw Error('帳號或專案已切換。');
+if(new TextEncoder().encode(JSON.stringify(row)).length>930*1024)throw Error('簽名資料過大，請重新簽名。');
+await withProject(getDb(),project,async(tx,ref,live)=>{
+const doc=ref.collection('plans').doc(id),old=await tx.get(doc);
+if(!current(project,user)||!writable(getProj())||live.name!==project.name||old.exists)throw Error('專案或單據已變更，請重新整理。');
+if(previousId){const past=await tx.get(ref.collection('plans').doc(previousId));if(!isContractorNotice(past.data()))throw Error('原告知紀錄不存在。');}
+tx.set(doc,row);
+});
+if(current(project,user)){ent.plans=[row,...ent.plans.filter(x=>x.id!==id)];renderEnterpriseWorkspace();showToast('承攬商行前危害告知已歸檔','success');}
+});
+function read(data){
+const row={id,kind:CONTRACTOR_NOTICE_KIND,type:CONTRACTOR_NOTICE_TYPE,project:project.name,projectCode:project.code||'',previousId:previousId||'',
+author:user.uid,submittedBy:user.email,submittedAt:new Date().toISOString(),updatedAt:Date.now()};
+for(const key of keys){const val=String(data.get(key)||'').trim();if(!val||val.length>(longKeys.includes(key)?1000:180))throw Error('請填寫完整：'+labels[key]);row[key]=val;}
+if(!methodOptions.includes(row.method)||!roleOptions.includes(row.recipientRole))throw Error('告知方式或對象不符。');
+return row;
+}
+const refresh=()=>{const d=new FormData(form);if(['noticeDate','noticeTime','startDate','startTime','contractDate','method'].every(k=>d.get(k)))form.querySelector('[data-notice-timing]').textContent=timing(Object.fromEntries(d));};
+form.addEventListener('input',e=>{
+if(!e.target.matches('input,select,textarea'))return;
+const pads=[...form.querySelectorAll('canvas')];
+if(pads.some(c=>c.dataset.ink==='true')){pads.forEach(clearPad);showToast('資料已變更，請由雙方重新簽認。','warning');}
+refresh();
+});refresh();
+const paper=form.querySelector('[data-notice-paper]');
+paper.onclick=async()=>{if(!form.reportValidity()||paper.disabled)return;paper.disabled=true;try{
+const row=read(new FormData(form));row.status='draft';
+const blob=await buildPdf(row,()=>current(project,user)&&form.isConnected);
+if(current(project,user)&&form.isConnected)triggerBlobDownload(blob,id+'-待紙本簽認.pdf');
+}catch(e){form.querySelector('[role=alert]').textContent=e.message;}finally{paper.disabled=false;}};
+}
+function sections(row){
+const line=(key,val)=>'<div><strong>'+esc(key)+'</strong><span>'+esc(val)+'</span></div>';
+const sign=(label,ink)=>'<div><strong>'+esc(label)+'</strong>'+(imageSource(ink)?'<img style="max-height:72px;max-width:100%" alt="'+esc(label)+'" src="'+imageSource(ink)+'">':'<span style="min-height:70px">（待紙本親簽）</span>')+'</div>';
+return [line('工程專案',[row.projectCode,row.project].filter(Boolean).join(' ｜ ')),...keys.map(key=>line(labels[key],row[key])),line('時點提醒',timing(row)),line('前版告知單',row.previousId||'初版'),line('雙方確認','實際告知、風險評估與後續執行應據實辦理。本單不是作業許可，不取代每日 TBM。'),sign('交付承攬方告知人簽名',row.issuerInk),sign('承攬商代表人／代理人簽名',row.recipientInk),line('建立時間',row.submittedAt)];
+}
+function view(id){const row=find(id),project=getProj(),user=ent.user;if(!row||!current(project,user))return;dialog(CONTRACTOR_NOTICE_TITLE,'<p>'+esc(id)+'</p><article class="permit-sheet">'+sections(row).join('')+'</article>'+action('A4 PDF',"workPermits.notices.pdf('"+eventArg(id)+"')"));}
+async function buildPdf(row,stillCurrent){
+const stage=document.createElement('div');stage.className='plan-print';document.body.appendChild(stage);
+const pages=[];const addPage=()=>{const p=document.createElement('section');p.innerHTML='<header>'+CONTRACTOR_NOTICE_TITLE+'｜'+esc(row.id)+'</header><h2>'+CONTRACTOR_NOTICE_TITLE+'（'+(row.status==='signed'?'雙方簽認紀錄':'待紙本簽認・未歸檔')+'）</h2><article class="permit-sheet"></article><footer></footer>';stage.append(p);pages.push(p);return p.querySelector('article');};
+try{
+await document.fonts.ready;
+let sheet=addPage();
+for(const html of sections(row)){
+const temp=document.createElement('template');temp.innerHTML=html;const el=temp.content.firstElementChild;const span=el.querySelector(':scope > span');
+const parts=[];if(span&&(span.textContent.length>350||(span.textContent.match(/\n/g)||[]).length>14)){let part='',lines=0;const flush=()=>{const b=el.cloneNode(true);b.querySelector('span').textContent=part;if(parts.length)b.querySelector('strong').textContent+='（續）';parts.push(b);part='';lines=0;};for(const ch of span.textContent){if(part.length>=350||lines>=14)flush();part+=ch;if(ch==='\n')lines++;}if(part)flush();}else parts.push(el);
+for(const part of parts){if(!stillCurrent())throw Error('帳號或專案已切換。');sheet.append(part);await Promise.all([...part.querySelectorAll('img')].map(img=>img.decode()));if(sheet.offsetHeight>900){part.remove();sheet=addPage();sheet.append(part);if(sheet.offsetHeight>900)throw Error('單項內容過長，請分段填寫。');}}
+}
+const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+for(const [i,p] of pages.entries()){if(!stillCurrent())throw Error('帳號或專案已切換。');p.querySelector('footer').textContent=row.id+'　｜　'+(i+1)+' / '+pages.length;const canvas=await html2canvas(p,{scale:1.6,backgroundColor:'#fff',logging:false});if(i)pdf.addPage();pdf.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
+if(!stillCurrent())throw Error('帳號或專案已切換。');return pdf.output('blob');
+}finally{stage.remove();}
+}
+async function pdf(id){const p=getProj(),u=ent.user;if(!current(p,u))return;try{
+const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'});
+const row=snap.data();if(!snap.exists||snap.metadata?.fromCache||!isContractorNotice(row)||row.status!=='signed'||!current(p,u))throw Error('未取得完整簽認紀錄。');
+const blob=await buildPdf(row,()=>current(p,u));if(current(p,u))triggerBlobDownload(blob,id+'.pdf');
+}catch(e){showToast('告知單匯出失敗：'+e.message,'error');}}
+return {panel,edit,view,pdf};
 }
 const PERMIT_TYPES = {
 hotwork: {
@@ -17497,7 +17621,9 @@ window.startWorkDay('project','',ids);
 }
 const plans = createWorkPlans({ent,getProj,getDb,withProject,isPmOrAdmin,writable,compressInspectionPhoto,
 renderEnterpriseWorkspace,field,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature,openPermit:open});
-return {panel,open,fromPlan,view,pdf,start,plans,filter(value){filter=value;renderEnterpriseWorkspace();}};
+const notices=createContractorNotices({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,
+dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
+return {panel,open,fromPlan,view,pdf,start,plans,notices,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }
 (function () {
 const FB_CFG = {
@@ -18612,7 +18738,7 @@ counts.photos = rows.records.reduce((n,r) => n + (getEnterpriseMeetingData(r.dat
 + rows.inspections.reduce((n,r) => n + Number(!!r.data.beforePhoto) + Number(!!r.data.afterPhoto), 0);
 return counts;
 }
-const countLabel = c => `計畫 ${c.plans || 0}、許可 ${c.permits || 0}、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`;
+const countLabel = c => `計畫／行前告知 ${c.plans || 0}、許可 ${c.permits || 0}、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`;
 async function readPackRows(ref) {
 const rows = {};
 for (const key of packKeys) {
@@ -18829,7 +18955,7 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
     }
     const file = byId('entDeleteBackup')?.files?.[0];
     if (!file) return showToast('請選取封存後的完整備份 JSON', 'warning');
-    const msg = `永久刪除「${p.name}」的會議、移交、稽查、日誌、作業計畫、作業許可、照片及邀請碼？請先另存所需文件。分批刪除後無法復原，中斷時須重試。`;
+    const msg = `永久刪除「${p.name}」的會議、移交、稽查、日誌、作業計畫、行前危害告知、作業許可、照片及邀請碼？請先另存所需文件。分批刪除後無法復原，中斷時須重試。`;
     askEnterpriseConfirm('最後確認：永久刪除專案', msg, async () => {
       if (deletingProject || ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
       deletingProject = true;
@@ -19253,7 +19379,7 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
       if(!p||isArchived(p)||p.deleting)return showToast('此專案不可建立新單','warning');
       return window.startWorkDay('project','',[],'',true);
     }
-    if(!['archive','plans','permits','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
+    if(!['archive','plans','permits','notices','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
     window.setEnterpriseSubTab(['create','join'].includes(target)?'projectForm':target);
     switchTab(5);
     requestAnimationFrame(()=>{
@@ -19262,7 +19388,7 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
     });
   };
   const WORKBENCH_GROUPS = [
-    ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可']]],
+    ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
     ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失']]],
     ['records','文件檔案室',[['archive','檔案室']]],['settings','團隊與設定',[['team','工程小組'],['handover','負責人移交'],['settings','專案設定']]]
   ];
@@ -19344,7 +19470,7 @@ metric('列管風險評估','依工項確認','通報需另至指定平台','pla
 button(linked?'繼續今日危害告知':'開始今日作業',linked?'continue':'newDay',true,restricted)+
 button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
 button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
-button('查詢歷史紀錄','archive')+'</div>'+
+button('承攬商行前危害告知','notices',false,restricted)+button('查詢歷史紀錄','archive')+'</div>'+
 '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依實際工項及業主要求，先確認是否要建立作業計畫、風險評估及許可，再完成危害告知與現場簽名，最後歸檔。非所有作業均須相同步驟；有法定列管工項時須另依規定完成通報。</p></details></section>'+
 '<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
 '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
@@ -19380,10 +19506,10 @@ const opts = ent.projects.map((x) => `<option value="${escapeHtml(x.id)}" ${p &&
 let body = '';
 if (!p || ent.workbenchProjectForm) {
 body = `<div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/60"><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">${p?'建立新工程專案':'建立第一個工程專案'}（成為負責人）</h3><input id="entNewProjName" placeholder="工程專案名稱" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><div class="grid grid-cols-2 gap-2"><input id="entNewProjCode" placeholder="專案代碼（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><input id="entNewProjClient" placeholder="業主單位（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><input id="entNewProjContractor" placeholder="主要承攬商（選填）" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><button type="button" id="entCreateProject" onclick="createEnterpriseProjectPrompt()" ${ent.busy || ent.creatingProject ? 'disabled' : ''} class="w-full bg-slate-900 text-white font-bold py-2 rounded-lg text-xs disabled:opacity-60">建立專案與檔案室</button></div><div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2"><h3 class="text-xs font-extrabold">輸入邀請碼加入工程小組</h3><input id="entJoinCodeInput" placeholder="輸入邀請碼（例 TBM-XXXXXX）" class="w-full h-9 px-3 text-xs font-mono uppercase border border-slate-300 rounded-lg"><button type="button" onclick="joinEnterpriseProjectByCode()" class="w-full bg-teal-600 text-white font-bold py-2 rounded-lg text-xs">加入工程專案</button></div></div>`;
-} else if (ent.activeSubTab === 'permits' || ent.activeSubTab === 'plans') {
+} else if (ent.activeSubTab === 'permits' || ent.activeSubTab === 'plans' || ent.activeSubTab === 'notices') {
 window.workPermits ??= createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArchived,
 compressInspectionPhoto, renderEnterpriseWorkspace, addCanvasPaginatedToPdf});
-body = ent.activeSubTab === 'plans' ? window.workPermits.plans.panel(p) : window.workPermits.panel(p);
+body = ent.activeSubTab === 'plans' ? window.workPermits.plans.panel(p) : ent.activeSubTab === 'notices' ? window.workPermits.notices.panel(p) : window.workPermits.panel(p);
 } else if (ent.activeSubTab === 'archive') {
 const article213Records = ent.records.filter(r => {
 const meeting = getEnterpriseMeetingData(r);
@@ -19535,7 +19661,7 @@ const editCard = isPm
 : `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs text-slate-600"><div class="font-extrabold text-slate-900">專案基本資料（唯讀）</div><div>名稱：${escapeHtml(p.name || '-')}</div><div>代碼：${escapeHtml(p.code || '-')}</div><div>業主：${escapeHtml(p.client || '-')}</div><div>承攬商：${escapeHtml(contractorsStr || '-')}</div><div class="text-[0.72rem] text-slate-400 pt-1">僅現任專案負責人或管理員可修改專案設定。</div></div>`;
 const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">匯出完整備份</button> ${isPmOrAdmin(p) ? '<button type="button" onclick="exportEnterpriseHandoverPack(true)" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-700 text-white">本機＋Drive 備份</button>' : ''}</div></div>`;
 const deleteCard = isAdm && !arch ? `<p class="text-xs text-slate-600">永久刪除前請先結案封存，並另存所需文件。</p>` : isAdm
-? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、作業計畫、作業許可、照片與邀請碼，刪除後無法復原。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
+? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、作業計畫、行前危害告知、作業許可、照片與邀請碼，刪除後無法復原。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
 : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限專案管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
 body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
 }
