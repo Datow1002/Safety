@@ -148,6 +148,27 @@ function bindQualificationReuse(form,ent,getProj,{includeEvidence=false}={}) {
     const hint=document.createElement('p');hint.className='work-guide-banner';hint.textContent='資格選單僅含已載入紀錄；請至資格台帳載入完整資料。';form.querySelector('.permit-bar')?.after(hint);
   }
   const set=(el,value)=>{if(el){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}};
+  const showQualFeedback=(container,row,s,undo)=>{
+    container.querySelector('.plan-qual-feedback')?.remove();
+    const pdfs=includeEvidence&&Array.isArray(row.attachments)?row.attachments.filter(validWorkPlanPdf):[];
+    const bar=document.createElement('div');bar.className='plan-qual-feedback';bar.setAttribute('role','status');
+    bar.innerHTML='<span>已帶入「'+esc(row.name)+'」'+(s.needsAttention?'（提醒：'+esc(s.label)+'）':'')+'，實際資格及效期仍須查驗。</span>'+
+      '<button type="button" class="plan-chip" data-qual-undo>復原</button>'+
+      (pdfs.length?'<button type="button" class="plan-chip" data-qual-quick-attach="'+esc(row.id)+'">一併引用 '+pdfs.length+' 份 PDF 佐證</button>':'');
+    bar.querySelector('[data-qual-undo]').onclick=()=>{undo();bar.remove();};
+    const attachBtn=bar.querySelector('[data-qual-quick-attach]');
+    if(attachBtn){
+      attachBtn.onclick=()=>{
+        const boxes=[...form.querySelectorAll('[data-qualification-file][data-qualification-id="'+row.id+'"]')];
+        if(!boxes.length)return;
+        const allChecked=boxes.every(b=>b.checked);
+        for(const b of boxes){b.checked=!allChecked;b.dispatchEvent(new Event('change',{bubbles:true}));}
+        attachBtn.setAttribute('aria-pressed',String(!allChecked));
+        attachBtn.textContent=!allChecked?'已引用 '+boxes.length+' 份 PDF 佐證（點此取消）':'一併引用 '+boxes.length+' 份 PDF 佐證';
+      };
+    }
+    container.append(bar);
+  };
   form.addEventListener('change',event=>{
     if(event.target.matches('[data-qualification-file]')){for(const canvas of form.querySelectorAll('canvas[data-ink=true]'))clearPad(canvas);return;}
     const picker=event.target.closest('[data-qualification-pick]');
@@ -155,20 +176,25 @@ function bindQualificationReuse(form,ent,getProj,{includeEvidence=false}={}) {
     const row=qualificationRows(ent,picker.dataset.qualificationPick).find(x=>x.id===picker.value);picker.value='';
     if(!current()||!row)return showToast('帳號或台帳資料已變更，請重新開啟','warning');
     const s=qualificationStatus(row,form.elements.date?.value||getLocalDateString());
-    if(!confirm('帶入「'+row.name+'」基本資料至此欄？'+(s.needsAttention?' 提醒：'+s.label+'。':'')+' 實際資格及證明效期仍需重新查驗。'))return;
     for(const canvas of form.querySelectorAll('canvas[data-ink=true]'))clearPad(canvas);
     if(row.category==='person'){
       const target=picker.closest('[data-person-row]');
-      set(target.querySelector('[data-person-part=name]'),row.name);
+      const nameEl=target.querySelector('[data-person-part=name]'),credEl=target.querySelector('[data-person-part=credential]'),phoneEl=target.querySelector('[data-person-part=phone]');
+      const prev=[nameEl?.value||'',credEl?.value||'',phoneEl?.value||''];
+      set(nameEl,row.name);
       // Don't auto-insert an expired or incomplete credential as if valid.
-      set(target.querySelector('[data-person-part=credential]'),['已過期','資料／效期待核對'].includes(s.label)?'':[row.cert1No,row.cert1Expiry?'（效期 '+row.cert1Expiry+'）':''].join('').slice(0,100));
-      set(target.querySelector('[data-person-part=phone]'),row.phone||'');
+      set(credEl,['已過期','資料／效期待核對'].includes(s.label)?'':[row.cert1No,row.cert1Expiry?'（效期 '+row.cert1Expiry+'）':''].join('').slice(0,100));
+      set(phoneEl,row.phone||'');
+      showQualFeedback(target,row,s,()=>{set(nameEl,prev[0]);set(credEl,prev[1]);set(phoneEl,prev[2]);});
     }else{
       const target=picker.closest('[data-transport-card=machines]'),inputs=[...target.querySelectorAll('input[name],textarea[name]')];
-      set(inputs.find(el=>/TransportM\d+Name$/.test(el.name)),row.name);
+      const nameEl=inputs.find(el=>/TransportM\d+Name$/.test(el.name));
       const spec=inputs.find(el=>/^((detail|permit|item)\d+)$/.test(el.name)&&el.type==='textarea');
+      const prev=[nameEl?.value||'',spec?.value||''];
+      set(nameEl,row.name);
       // Specifications are descriptive only; leave load and operating parameters untouched.
       set(spec,row.detail||row.name);
+      showQualFeedback(target.querySelector('.work-transport-body > .permit-grid')||target,row,s,()=>{set(nameEl,prev[0]);set(spec,prev[1]);});
     }
   });
   const observer=new MutationObserver(populate);observer.observe(form,{childList:true,subtree:true});

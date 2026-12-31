@@ -2114,3 +2114,66 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .plan-task-shortcuts .permit-action{font-size:12px;white-space:normal;overflow-wrap:anywhere;padding:6px 9px;min-height:34px;}
 .plan-task-guide .permit-action:disabled{opacity:.58;cursor:not-allowed;}
 @media(max-width:760px){.plan-task-shortcuts .permit-action{min-height:44px;}}
+
+/* Work-plan authoring accelerators: quick chips, 3x3 single-tap matrix, autosave recovery, annotator. */
+.plan-quick-bar,.plan-chip-tray,.plan-voice-bar,.plan-diagram-tools {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+  min-width:0; max-width:100%;
+}
+.plan-chip-tray { padding:8px 10px; border:1px solid #d2e1e8; border-radius:9px; background:#f7fbfc; }
+.plan-quick-label { font-size:12px; font-weight:700; color:#2b4f64; width:100%; }
+.plan-chip {
+  padding:6px 10px; border:1px solid #9dc3c0; border-radius:999px;
+  background:#ffffff; color:#0f5851; font-size:12.5px; font-weight:600;
+  line-height:1.35; text-align:left; cursor:pointer;
+  touch-action:manipulation; max-width:100%; overflow-wrap:anywhere;
+}
+.plan-chip:hover { background:#e6f4f2; border-color:#0f766e; }
+.plan-chip:focus-visible { outline:2px solid #0f766e; outline-offset:2px; }
+.plan-chip[aria-pressed="true"] { background:#006b61; color:#ffffff; border-color:#006b61; }
+.plan-chip:disabled { opacity:.55; cursor:default; }
+.plan-chip-status { display:block; width:100%; font-size:12px; color:#3c5b6e; line-height:1.45; }
+.plan-date-range { display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.plan-date-range input[type=date] { width:auto !important; min-height:34px; padding:4px 6px; font-size:13px; border:1px solid #b8cad6; border-radius:7px; background:#fff; }
+
+.risk-quick-grid {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px;
+  margin-top:6px;
+}
+.risk-quick-cell {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  padding:5px 3px; border:1px solid #cbd8e1; border-radius:6px;
+  font-size:11.5px; font-weight:700; line-height:1.2; cursor:pointer;
+  touch-action:manipulation; min-height:38px;
+}
+.risk-quick-cell small { font-size:10.5px; font-weight:600; opacity:.9; }
+.risk-quick-cell[aria-pressed="true"] { outline:2px solid #0f172a; outline-offset:-1px; box-shadow:inset 0 0 0 1px #ffffff; }
+.risk-quick-cell:focus-visible { outline:2px solid #0f766e; outline-offset:1px; }
+
+.plan-autosave-banner {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  padding:9px 11px; border:1px solid #d4a653; border-radius:10px;
+  background:#fff8e6; color:#6b440d; font-size:13px; font-weight:600;
+}
+.plan-template-transfer {
+  padding:8px 10px; border:1px solid #cadbe4; border-radius:10px; background:#f7fafc; font-size:13px;
+}
+.plan-template-transfer > summary { cursor:pointer; font-weight:700; color:#1f485e; }
+.plan-tpl-import-label { display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+.plan-draft-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.plan-qual-feedback {
+  grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+  padding:7px 9px; border:1px solid #b5d5d1; border-radius:8px;
+  background:#eff8f7; color:#184a45; font-size:12.5px;
+}
+.plan-annotator-dialog { width:min(920px,96vw); max-height:94dvh; }
+.plan-ann-canvas-wrap {
+  width:100%; border:1px solid #b8cad6; border-radius:10px; background:#fff; overflow:hidden;
+}
+.plan-ann-canvas-wrap canvas {
+  display:block; width:100%; height:auto; touch-action:none; cursor:crosshair;
+}
+@media (max-width:760px), (pointer:coarse) and (max-width:960px) and (max-height:560px) {
+  .plan-chip { min-height:40px; padding:8px 12px; font-size:14px; }
+  .risk-quick-cell { min-height:44px; font-size:12.5px; }
+}

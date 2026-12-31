@@ -113,21 +113,23 @@ function validatePlanEmergencyTemplate(value){
   const missing=PLAN_EMERGENCY_FIELDS_V2.filter(([key,, ,required])=>required&&!parsed.data[key]?.trim());
   if(missing.length)throw Error('請填寫緊急應變實際資料：'+missing.map(x=>x[1]).join('、'));
 }
-function bindPlanEmergencyDiagram(form,type='',presets=[]){
+function bindPlanEmergencyDiagram(form,type='',presets=[],ctx={}){
   const raw=form.elements.emergency;
   if(!raw||raw.dataset.planEmergencyBound)return;
   raw.dataset.planEmergencyBound='true';
   const original=raw.closest('label'),max=raw.maxLength>0?raw.maxLength:650,template=planEmergencyTemplate(type,presets);
   if(!original)return;
+  const hasProjectCtx=!!(ctx?.project?.id && ctx?.user?.uid && typeof getProjectEmergencyBaseline==='function');
   const wrap=document.createElement('div');
   wrap.className='work-equipment-editor';
   wrap.dataset.planEmergencyEditor='true';
   wrap.style.cssText='border:1px solid #c9dce5;border-radius:10px;padding:12px;margin:10px 0 14px;min-width:0';
   const toggleLabel=template?'帶入本工項流程圖及題庫':'加入通用流程圖';
+  const presetBar=hasProjectCtx?'<div class="plan-quick-bar" style="margin-bottom:8px"><span class="plan-quick-label">本專案常用應變底稿（聯絡人／集合點／救援動線，免重複輸入）：</span><button type="button" class="plan-chip" data-plan-emergency-load-preset>帶入本專案應變底稿</button><button type="button" class="plan-chip" data-plan-emergency-save-preset>存為本專案常用底稿</button></div>':'';
   const bank=template?'<details class="risk-matrix-guide" data-plan-emergency-bank><summary>查看／選擇 '+escapeHtml(template.title)+' 應變題庫</summary><p class="text-xs">按本次風險評估選擇，帶入後仍可自由編輯情境及處置文字。</p>'+template.prompts.map((text,i)=>'<label class="permit-check"><input type="checkbox" data-plan-emergency-prompt="'+i+'" checked> '+escapeHtml(text)+'</label>').join('')+'<p><button type="button" class="permit-action" data-plan-emergency-apply>帶入選定題庫</button></p><details><summary>套版參考來源（非原廠／業主核准）</summary>'+PLAN_EMERGENCY_REFERENCES.map(([name,url])=>'<p><a href="'+escapeHtml(url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(name)+'</a></p>').join('')+'</details></details>':'';
   wrap.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>'+escapeHtml(template?template.title+'｜專屬緊急應變流程':'緊急應變與事故通報流程圖（選用）')+'</strong><button type="button" class="permit-action primary" data-plan-emergency-toggle>'+escapeHtml(toggleLabel)+'</button></div>'
     +'<small style="display:block;color:#50677b;margin:6px 0">套用後自動更新緊急應變欄位及 A4；實際人員、電話、動線、器材與演練安排仍須填寫。原手寫內容會保留；範本不取代現場應變計畫或法定通報。</small>'+bank
-    +'<div data-plan-emergency-controls hidden><div class="permit-grid">'
+    +'<div data-plan-emergency-controls hidden>'+presetBar+'<div class="permit-grid">'
     +PLAN_EMERGENCY_FIELDS_V2.map(([key,label,limit,required,hint])=>'<label data-plan-emergency-label="'+key+'"'+(['scenario','resources'].includes(key)?' class="work-field-long"':'')+'>'+escapeHtml(label)+(required?'（必填）':'（選填）')+(['scenario','resources'].includes(key)?'<textarea rows="3" data-plan-emergency-field="'+key+'" maxlength="'+limit+'" placeholder="'+escapeHtml(hint)+'"></textarea>':'<input type="text" data-plan-emergency-field="'+key+'" maxlength="'+limit+'" placeholder="'+escapeHtml(hint)+'">')+'</label>').join('')
     +'</div><label>補充緊急應變說明（保留原文字）<textarea rows="3" data-plan-emergency-manual></textarea></label>'
     +'<p style="font-size:12px;color:#50677b">固定流程：立即停止危險作業、急救、警戒與必要疏散；內部通報同步進行，不得延誤救援。法定通報另依 <a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001" target="_blank" rel="noopener noreferrer">職業安全衛生法第37條</a> 及 <a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060002" target="_blank" rel="noopener noreferrer">施行細則</a> 辦理。</p></div>'
@@ -204,6 +206,29 @@ function bindPlanEmergencyDiagram(form,type='',presets=[]){
     const data={...old,scenario,resources:old.resources||''},text=planEmergencySerialize(manual.value,data,2),next=planEmergencyParse(text);
     if(text.length>max||!next){status.textContent='未帶入：內容超過欄位容量或格式不符，原資料完整保留。';return;}
     write(text);show(next);status.textContent='已導入題庫，請依現場編輯並填寫實際應變資料。';fields.scenario.focus();
+  });
+  wrap.querySelector('[data-plan-emergency-load-preset]')?.addEventListener('click',()=>{
+    if(form.inert||!active||!hasProjectCtx)return;
+    const baseline=getProjectEmergencyBaseline(ctx.project,ctx.user,ctx.ent);
+    if(!baseline){status.textContent='本專案尚無可帶入的應變底稿；填完後可按「存為本專案常用底稿」。';return;}
+    const keys=['site','owner','target','rescue','route','branch','follow',...(version===2?['resources']:[])];
+    const hasExisting=keys.some(k=>fields[k]?.value.trim());
+    if(hasExisting&&!confirm('從「'+baseline.label+'」帶入聯絡與動線資料，將覆蓋目前已填的應變欄位？'))return;
+    const nextData={...currentData()};
+    for(const k of keys){
+      if(baseline.data[k]){
+        const limit=fields[k]?.maxLength>0?fields[k].maxLength:160;
+        nextData[k]=String(baseline.data[k]).slice(0,limit);
+      }
+    }
+    const text=planEmergencySerialize(manual.value,nextData,version),next=planEmergencyParse(text);
+    if(text.length>max||!next){status.textContent='未帶入：合併後超過字數上限，原內容保留。';return;}
+    write(text);show(next);status.textContent='已從「'+baseline.label+'」帶入聯絡與動線底稿，請確認本次有無異動。';
+  });
+  wrap.querySelector('[data-plan-emergency-save-preset]')?.addEventListener('click',()=>{
+    if(form.inert||!active||!hasProjectCtx)return;
+    const ok=saveProjectEmergencyBaseline(ctx.project,ctx.user,currentData());
+    status.textContent=ok?'已存為本專案常用應變底稿，下次在本專案新開計畫可一鍵帶入。':'請先填寫至少一項聯絡或動線欄位再儲存底稿。';
   });
   // Importing a different approved source or editing the raw field must keep
   // the optional editor synchronized, without modifying the imported data.
