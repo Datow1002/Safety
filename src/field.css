@@ -2008,3 +2008,14 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .cn-qr-recovery [data-cn-export-result]{display:grid;gap:8px}
 .cn-qr-recovery[hidden],.cn-qr-recovery [hidden]{display:none!important}
 .cn-qr-recovery [role=alert]{font-size:13px;color:#9f1239}
+.site-compliance-summary{display:grid;gap:8px}
+.site-compliance-picker{grid-column:1/-1;border:1px solid #d2dee8;border-radius:10px;padding:10px;background:#f5faf9;font-size:13px}
+.site-compliance-picker [role=status]{margin-top:6px;color:#365365;overflow-wrap:anywhere}
+
+/* Reserved top-right destructive affordance; only rows with an actual draft action. */
+.draft-delete-card{position:relative;padding-right:48px!important;min-height:54px}
+.draft-delete-btn{position:absolute;right:8px;top:8px;z-index:1;width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #f0bdc8;border-radius:8px;color:#9f1239;background:#fff;font-size:22px;font-weight:700;line-height:1;cursor:pointer}
+.draft-delete-btn:hover,.draft-delete-btn:focus-visible{background:#fff1f2;border-color:#be123c}
+.draft-delete-btn:focus-visible{outline:2px solid #0f766e;outline-offset:2px}
+.draft-delete-btn:disabled{opacity:.5;cursor:default}
+@media(max-width:640px){.draft-delete-card{padding-right:54px!important;min-height:58px}.draft-delete-btn{width:44px;height:44px;right:6px;top:6px}}

@@ -22,7 +22,7 @@ const PERMIT_TYPES = {
     checks: ['已完成隔離、通風及氣體測定', '監視、進出管制與救援設備已就緒'],
   },
   'panel-loto': {
-    title: '停送電作業許可單（LOTO）', icon: 'fa-bolt',
+    title: '停送電作業許可單（LOTO／設備維修）', icon: 'fa-bolt',
     fields: ['設備與迴路編號', '停送電負責人', '能源隔離點及上鎖掛牌紀錄', '驗電及殘餘能量確認', '復電程序與通知對象'],
     checks: ['已核對隔離點、個人鎖與掛牌', '已確認無電及殘餘能量處置'],
   },
@@ -38,6 +38,136 @@ const PERMIT_TYPES = {
   },
 };
 
+// Site-only supplementary evidence for the amended facility rules, effective 2027-01-01.
+// Keep historical ordered equipment/permit fields intact. These rows are appended to
+// details, never change signed snapshots, and plan text is reference-only for permits.
+function isWorkSafetyDetail(row){return typeof row?.compliance==='string'&&/^s(57|116)-/.test(row.compliance);}
+function workSafetyBaseDetails(rows){return (rows||[]).filter(row=>!isWorkSafetyDetail(row));}
+function workSafetyPermitChecks(type,values,defaults){
+  if(type!=='panel-loto'||values.scope!=='applicable'||values.electrical!=='mechanical')return defaults;
+  if(values.mode==='running')return [
+    '已核對非電氣機械運轉例外的實際安全防護及另行書面安全程序；本單不授權帶電電氣作業',
+    '已核對不需運轉的相關能源隔離、蓄能殘壓及落下物防護措施'
+  ];
+  if(values.mode==='stopped')return ['已核對機械停機、停止送料、能源隔離與上鎖標示防誤啟動','已確認實際蓄能及殘壓處置'];
+  return defaults;
+}
+function workSafetyStoredChecks(type,details,defaults){
+  const values=Object.fromEntries((details||[]).filter(isWorkSafetyDetail).map(r=>[r.compliance.replace(/^s(57|116)-/,''),r.answer]));
+  return workSafetyPermitChecks(type,values,defaults);
+}
+function workSafetyCompliance(type,stage,ownRows=[],sourceRows=[]){
+  const clause=type==='panel-loto'?'57':type==='moving'?'116':'';
+  if(!clause)return {html:'',bind(){},read(){return [];},baseChecks(form,defaults){return defaults;}};
+  const esc=escapeHtml,prefix='s'+clause+'-',permit=stage==='permit';
+  const own=new Map((ownRows||[]).filter(isWorkSafetyDetail).map(row=>[row.compliance,row]));
+  const source=(sourceRows||[]).filter(r=>isWorkSafetyDetail(r)&&r.compliance.startsWith(prefix));
+  const sourceScope=source.find(r=>r.compliance===prefix+'scope')?.answer;
+  const yes=c=>c.scope==='applicable',no=c=>c.scope==='not-applicable';
+  const fields=[];
+  const select=(key,label,options,when=()=>true)=>fields.push({key,label,options,when});
+  const text=(key,label,hint,when=()=>true)=>fields.push({key,label,hint,when});
+  select('scope',clause==='57'?'第57條｜是否涉及可能危害勞工的機械／設備清潔、上油、檢查、修理或調整？':'第116條第15款｜車輛機械作業或移動，是否有撞擊工作者的風險？',
+    [['applicable','適用（依現場實際危害評估）'],['not-applicable','不適用（須填判定依據）']],()=>true);
+  text('notReason','不適用判定依據','填實際作業內容、機具種類、環境與人員暴露情形，不能僅填「無」或假定已安全。',no);
+  if(clause==='57'){
+    text('work','設備、配件及實際作業內容','列設備／配件識別、清潔、潤滑、檢查、修理或調整範圍，以及相關危害；與風險表交叉核對。',yes);
+    select('electrical','本次是否涉及停送電、驗電隔離或電氣檢修？',[['electrical','涉及電氣作業｜保留原停送電、隔離及驗電要求'],['mechanical','純機械作業｜不包括帶電電氣檢修']],yes);
+    text('electricalReason','純機械作業及非帶電檢修判定依據','說明實際機械作業範圍、能源種類及非暴露電氣檢修依據；涉及電氣作業須另按適用安全規定及專業程序。',c=>yes(c)&&c.electrical==='mechanical');
+
+    select('mode','停機與運轉狀態判定',[['stopped','停機及停止送料後作業'],['running','確有必要在運轉狀態下作業（須評估例外防護）']],yes);
+    text('stop','停止運轉／停止送料及防誤啟動措施','列實際停機、停料、隔離位置、上鎖標示、確認責任及紀錄。',c=>yes(c)&&c.mode==='stopped');
+    text('energy','蓄能與殘壓辨識、處置及確認','依實際彈簧、液壓、氣壓、真空、電能等辨識；記錄釋壓、關斷、阻隔與驗證方式，無此能源須說明依據。',yes);
+    text('falling','防止落下物危害的設備及措施','填防墜落物、固定支撐、隔離防護與檢查方式；無落下物風險須有現場依據。',yes);
+    text('runningReason','必須於運轉中作業的必要性與安全防護','說明不能停機的實際理由、危險部分防護罩／護圍或適當足夠長度作業用具；不可僅以工期或方便當作安全確認。',c=>yes(c)&&c.mode==='running');
+    select('continuous','是否為連續送料等機組，部分單元難以停機且危險部分不能設護罩／護圍？',[['yes','是｜適用特殊安全措施及現場監督'],['no','否｜仍須核對前述運轉狀態防護']],c=>yes(c)&&c.mode==='running');
+    text('written','安全機能裝置／必要措施與書面安全確認','填實際安全裝置或其他必要措施、書面確認依據及查驗紀錄；不能用本表單取代實際防護。',c=>yes(c)&&c.mode==='running'&&c.continuous==='yes');
+    text('supervisor','在場監督主管與監督安排','填實際主管姓名、指派紀錄、在場監督範圍與停工聯絡方式。',c=>yes(c)&&c.mode==='running'&&c.continuous==='yes');
+    text('procedure',permit?'危害防止計畫／作業許可及周知實際紀錄':'危害防止計畫／作業許可程序與勞工周知安排',
+      permit?'填實際計畫識別（可為已核准書面計畫）、本次許可程序、周知人員／時間及查核證據；參考計畫不能取代現場查驗。':'填風險辨識、作業方法與管制責任、審查許可順序、勞工周知方式、人員及時間安排。',yes);
+    text('inspection',permit?'作業前安全檢點時間、查驗人與實際結果':'作業安全檢點方法、查核點及責任人',
+      permit?'填本次實際查驗時間、人員、結果及證據位置；未確認或不符合應停工改善，不能自行勾選通過。':'逐項列查驗方法、標準、驗證紀錄位置、責任人，並說明未通過時停工處置。',yes);
+  }else{
+    text('route',permit?'本次車輛作業／移動區域、人車動線及管制查驗':'車輛作業／移動區域、撞擊風險與人車管制安排',
+      '依實際車輛機械、行駛／作業半徑、視線死角、交叉動線及工作者暴露填寫；標明管制區、時段與停止條件。',yes);
+    text('guide',permit?'管制引導人員姓名及安排（須核對本次實際到位）':'管制引導人員指派及工作分工',
+      '填實際指定人員姓名、聯絡／指揮信號及站位，安排視線受阻、失聯或人員誤入即停止；不是吊掛指揮人員就自動適用。',yes);
+    if(permit)text('inspection','管制實施及引導人員現場查驗時間、查驗人與實際結果','填本次實際確認人員、到位時間與管制查驗結果；未到位或管制失效不得作業。',yes);
+  }
+  const heading=clause==='57'?'機械／設備維修危害防止（第57條）':'車輛機械作業與撞擊風險管制（第116條第15款）';
+  const notApplicableCheck='已依本次實際作業確認此補充條文不適用及其判定依據；條件變更時須重新評估。';
+  const checkText=clause==='57'?'已依本次實際紀錄核對危害防止計畫、周知、停機／例外防護、蓄能、落下物與安全檢點；未符合不得作業。':
+    '已依實際車輛作業與移動風險核對人車管制及引導人員到位；未到位或管制失效不得作業。';
+  const initial=f=>{
+    // Approved plan arrangements may seed editable inputs, never actual day-of
+    // inspection/worker-notice evidence, signatures or confirmation state.
+    const previous=own.get(prefix+f.key)||(permit&&!own.size&&!['inspection','procedure'].includes(f.key)?source.find(r=>r.compliance===prefix+f.key):null);
+    return f.options?(previous?.answer||''):(previous?.value||'');
+  };
+  const fieldHtml=f=>'<div data-safety-detail="'+esc(f.key)+'"><label class="block work-field-long">'+esc(f.label)+
+    (f.options?'<select required name="'+prefix+f.key+'" data-safety-input="'+f.key+'"><option value="">請選擇</option>'+f.options.map(([v,label])=>'<option value="'+v+'" '+(initial(f)===v?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select>':
+    '<textarea required class="work-doc-autogrow" rows="2" name="'+prefix+f.key+'" data-safety-input="'+f.key+'" maxlength="650" placeholder="'+esc(f.hint)+'">'+esc(initial(f))+'</textarea><small class="block text-xs">'+esc(f.hint)+'</small>')+'</label></div>';
+  const html='<section class="work-guide-banner" data-work-safety="'+clause+'"><h3>'+heading+'</h3><p>2027年1月1日施行。按實際設備、作業條件與危害判斷；不適用請說明依據。輸入／勾選不等於法定合規、主管核准或准予開工。</p>'+
+    (clause==='57'?'<p><strong>本表不是帶電電氣作業許可。</strong> 原停送電、隔離及驗電仍須依電氣安全規定辦理；機械必須運轉時，僅限實際非電氣檢修情境另有經核定的安全程序與現場防護，不得以本單授權帶電檢修。</p>':'')+
+    '<p><a href="https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0060009&amp;flno='+clause+'" target="_blank" rel="noopener noreferrer">職業安全衛生設施規則第'+clause+'條（官方條文）</a></p>'+
+    (permit&&source.length?'<details><summary>參考核准計畫資料（可沿用安排，仍須核對本次實況；實際查驗欄位不帶入）</summary>'+source.map(r=>'<p class="break-words"><strong>'+esc(r.label)+'</strong>：'+esc(r.value)+'</p>').join('')+'</details>':
+    permit&&sourceRows?.length?'<p>原計畫未含新版適用項目；請核對是否另有完整的現場危害防止計畫及管制安排，條件不符應先修訂計畫。</p>':'')+
+    fields.map(fieldHtml).join('')+
+    (permit?'<div data-safety-confirm-row><label class="permit-check"><input type="checkbox" required data-safety-confirm><span data-safety-confirm-text>'+esc(checkText)+'</span></label>'+
+      (own.get(prefix+'confirm')?.value?.includes('草稿曾')?'<small>草稿曾勾選，本次仍須重新查核。</small>':'')+'</div>':'')+'</section>';
+  const find=form=>form.querySelector('[data-work-safety="'+clause+'"]');
+  function values(form){return Object.fromEntries(fields.filter(f=>f.options).map(f=>[f.key,find(form).querySelector('[data-safety-input="'+f.key+'"]').value]));}
+  function refresh(form){
+    const section=find(form),v=values(form);
+    for(const f of fields){
+      const row=section.querySelector('[data-safety-detail="'+f.key+'"]'),el=row.querySelector('[data-safety-input]');
+      const visible=f.when(v);row.hidden=!visible;el.disabled=!visible;el.required=visible;
+    }
+    if(permit){
+      const row=section.querySelector('[data-safety-confirm-row]'),check=row.querySelector('input'),visible=yes(v)||no(v);
+      row.hidden=!visible;check.disabled=!visible;check.required=visible;
+      row.querySelector('[data-safety-confirm-text]').textContent=no(v)?notApplicableCheck:checkText;
+      const generic=workSafetyPermitChecks(type,v,PERMIT_TYPES[type].checks);
+      form.querySelectorAll('[data-permit-check]').forEach((box,i)=>{
+        const label=box.closest('label').querySelector('[data-permit-check-label]');
+        if(label&&label.textContent!==generic[i]){label.textContent=generic[i];box.checked=false;}
+      });
+
+    }
+  }
+  function validate(form,strict){
+    const section=find(form),v=values(form);
+    if(strict&&permit&&sourceScope&&sourceScope!==v.scope)throw Error('本次適用情況與核准計畫不同，請先修訂計畫及重新確認。');
+    if(strict&&clause==='57'&&v.scope==='applicable'&&v.mode==='running'&&v.electrical!=='mechanical')throw Error('本單不可授權帶電電氣作業；涉及電氣檢修必須保留原停送電、隔離及驗電要求。')
+    if(strict&&permit&&clause==='57'&&v.scope==='applicable'){
+      const plannedElectrical=source.find(r=>r.compliance===prefix+'electrical')?.answer;
+      const plannedMode=source.find(r=>r.compliance===prefix+'mode')?.answer;
+      const plannedContinuous=source.find(r=>r.compliance===prefix+'continuous')?.answer;
+      if((plannedElectrical&&plannedElectrical!==v.electrical)||(plannedMode&&plannedMode!==v.mode)||(plannedContinuous&&plannedContinuous!==v.continuous))throw Error('本次設備運轉條件與核准計畫不同，請先修訂計畫。');
+    }
+    const out=[];
+    for(const f of fields){
+      if(!f.when(v))continue;
+      const el=section.querySelector('[data-safety-input="'+f.key+'"]'),value=el.value.trim();
+      if(strict&&!value)throw Error('請完成'+heading+'：'+f.label);
+      out.push({label:f.label,value:f.options?(f.options.find(([k])=>k===value)?.[1]||''):value,compliance:prefix+f.key,...(f.options?{answer:value}:{})});
+    }
+    if(permit&&(yes(v)||no(v))){
+      const confirmed=section.querySelector('[data-safety-confirm]').checked;
+      if(strict&&!confirmed)throw Error('請依當日實際結果查核並確認'+heading+'；未符合不得作業。');
+      out.push({label:'本次補充安全查核',value:strict?(no(v)?notApplicableCheck:checkText):confirmed?'草稿曾勾選；本次須重新查核':'待查核／待紙本確認',compliance:prefix+'confirm'});
+    }
+    return out;
+  }
+  return {html,bind(form){
+    refresh(form);
+    const section=find(form);
+    const reset=()=>{if(permit)section.querySelector('[data-safety-confirm]').checked=false;};
+    section.addEventListener('input',e=>{if(e.target.hasAttribute('data-safety-input'))reset();});
+    section.addEventListener('change',e=>{if(e.target.hasAttribute('data-safety-input')){reset();refresh(form);}});
+  },read:validate,baseChecks(form,defaults){return workSafetyPermitChecks(type,values(form),defaults);},checks(form){const v=values(form);return permit&&(yes(v)||no(v))&&find(form).querySelector('[data-safety-confirm]').checked?[no(v)?notApplicableCheck:checkText]:[];}};
+}
+
 // Repeat a complete equipment-specific set while keeping the existing flat, signed
 // details schema (first item retains the original labels for legacy records/imports).
 const WORK_EQUIPMENT_MAX=12;
@@ -51,7 +181,7 @@ function workEquipmentGroups(details,labels){
 }
 function workEquipmentDisplayDetails(details,type){
   if(!hasWorkEquipment(type)||!details.some(item=>/^設備 2｜/.test(item.label)))return details;
-  return details.map(item=>/^設備 \d+｜/.test(item.label)?item:{...item,label:'設備 1｜'+item.label});
+  return details.map(item=>isWorkSafetyDetail(item)||/^設備 \d+｜/.test(item.label)?item:{...item,label:'設備 1｜'+item.label});
 }
 function workEquipmentEditor(type,labels,prefix,details,field,locked=false){
   const groups=workEquipmentGroups(details,labels);
@@ -354,8 +484,8 @@ const WORK_FIELD_GUIDANCE = {
   "異常撤離與救援分工": "填撤離條件、救援計畫、責任人及外部支援。",
   "設備與迴路編號": "填實際設備識別、盤號、迴路及圖說依據。",
   "停送電負責人": "填實際授權停送電負責人姓名與聯絡方式。",
-  "能源隔離點及上鎖掛牌紀錄": "填實際隔離點、鎖牌識別與查驗紀錄。",
-  "驗電及殘餘能量確認": "填依程序驗證結果、量測紀錄與確認人員。",
+  "能源隔離點及上鎖掛牌紀錄": "填實際停機、停料、各能源隔離點、鎖牌及查驗紀錄；第57條純機械運轉例外須另有經核定安全程序，不能替代電氣隔離。",
+  "驗電及殘餘能量確認": "依實際設備辨識電能及各種殘能；記錄驗證及處置方式，非電能或不適用項目說明依據。",
   "復電程序與通知對象": "填核定復電程序、人員清點及應通知單位。",
   "能源清冊及隔離順序": "填實際各能源來源、隔離點與核定順序。",
   "驗證方式與交接程序": "填實際驗證方式、結果、交接與確認責任。",
@@ -564,7 +694,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       ${writable(p) ? `${approvedPlanPicker()}<h3>未有計畫時：手動新增作業許可</h3><div class="permit-types plan-types">${cards}</div>` : ''}
       <section class="work-guide-banner"><h3>未送審草稿（我的草稿 ${own.length}）</h3>
         <p>草稿隸屬此工程專案，成員具有專案讀取權限；只有原建立人可續填及送審。草稿不代表已查驗、不進入待審核或作業許可紀錄。</p>
-        ${own.map(row=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(permitTitle(row))+'｜'+esc(row.task||'尚未填寫作業內容')+'</strong><small>'+esc(row.id)+' ｜ 草稿未送審</small></div>'+
+        ${own.map(row=>'<div class="permit-row'+(writable(p)?' draft-delete-card':'')+'">'+(writable(p)?draftDeleteButton('permit',row.id):'')+'<div class="record-card-copy"><strong>'+esc(permitTitle(row))+'｜'+esc(row.task||'尚未填寫作業內容')+'</strong><small>'+esc(row.id)+' ｜ 草稿未送審</small></div>'+
           (writable(p)?action('續填草稿',"workPermits.resume('"+eventArg(row.id)+"')",true):'<small>專案已封存／唯讀</small>')+action('下載 A4（草稿紙本）',"workPermits.draftPdf('"+eventArg(row.id)+"')")+'</div>').join('')||'<p>尚無我的許可草稿。</p>'}
         ${ent.partialDetails?.includes('permits')?action('載入完整許可及草稿','loadAllProjectDetails()'):''}</section>
       <div class="permit-bar"><h3>許可紀錄</h3>
@@ -960,14 +1090,15 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   function open(type, plan = null, draft = null, stalePlan=false) {
     const p = getProj(), user = ent.user;
     if (!samePermitAccount(p,user) || !Object.hasOwn(PERMIT_TYPES,type) || (draft&&!ownDraft(draft,user))) return;
-    const spec = PERMIT_TYPES[type],planId=draft?.planId||plan?.id||'',base=draft||plan||{};
+    const spec = PERMIT_TYPES[type],title=draft?.title||spec.title,planId=draft?.planId||plan?.id||'',base=draft||plan||{};
     const id = draft?.id || (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
     const fields = spec.fields.map((label,i)=>field('item'+i,label,base.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
-    const sourceDetails=base.details||[];
+    const sourceDetails=workSafetyBaseDetails(base.details);
+    const compliance=workSafetyCompliance(type,'permit',draft?.details||[],plan?.details||[]);
     const equipment=hasWorkEquipment(type)?(planId&&sourceDetails.length&&!sourceDetails.some(x=>x.section)?workEquipmentEditor(type,spec.fields,'item',sourceDetails,field,true):workTransportEditor(type,spec.fields,'item',sourceDetails,field,!!planId,!!draft)):null;
     const originalDiagram=planId?(plan?.diagram||draft?.diagram||''):(draft?.diagram||'');
     let prior=draft;
-    const form=dialog(spec.title, `
+    const form=dialog(title, `
       <p>${esc(p.name)} ｜ ${esc(id)}</p>
       ${draft?'<p class="work-guide-banner">未送審草稿。上次填寫內容已帶回；任何簽名不會沿用，需重新親簽。先前的檢點選項只供參考，請重新逐項核對。</p>':''}
       ${planId ? `<strong>依據核准計畫 ${esc(planId)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
@@ -977,10 +1108,11 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       ${field('date','作業日期',draft?base.date:getLocalDateString(),'date')}
       ${field('start','有效起始時間',draft?base.start:'','time')}${field('end','有效截止時間（同日）',draft?base.end:'','time')}</div>
       <h3>作業條件及人員</h3>${equipment?equipment.html:`<div class="permit-grid">${fields}</div>`}
+      ${compliance.html}
       ${type==='lifting' && !planId ? `<label>吊掛配置圖（拍照或上傳）<input ${originalDiagram?'':'required'} type="file" accept="image/*" name="diagram"></label>${imageSource(originalDiagram)?'<p>已保留草稿配置圖；可選擇新圖替換。</p><img alt="已保存草稿配置圖" style="max-height:180px;max-width:100%" src="'+imageSource(originalDiagram)+'">':''}` : ''}
       ${workGuidedLabel('現場防護措施與停工條件',`<textarea required name="controls" maxlength="650" rows="3" ${workHintAttributes('現場防護措施與停工條件')}>${esc(base.controls)}</textarea>`)}
       <h3>作業前檢點</h3>
-      ${spec.checks.map((check,i)=>`<label class="permit-check"><input required type="checkbox" data-permit-check="${i}"><span>${esc(check)}${draft?.draftChecks?.includes(i)?'<small class="block">草稿曾勾選；本次須重新確認</small>':''}</span></label>`).join('')}
+      ${spec.checks.map((check,i)=>`<label class="permit-check"><input required type="checkbox" data-permit-check="${i}"><span><span data-permit-check-label>${esc(check)}</span>${draft?.draftChecks?.includes(i)&&(type!=='panel-loto'||draft.details?.some(isWorkSafetyDetail))?'<small class="block">草稿曾勾選；本次須重新確認</small>':''}</span></label>`).join('')}
       <div class="permit-grid">${signature('applicant','申請人簽名')}${type==='hotwork'?signature('watch','監火人簽名'):''}</div>
       <p>可在資料未填完整或未簽名時先儲存。草稿會保留欄位、配置圖及先前檢點參考，簽名不儲存。</p>
       <div class="permit-bar"><button type="button" class="permit-action" data-permit-save-draft>儲存草稿</button><button type="button" class="permit-action" data-permit-paper>下載待紙本簽核 A4</button></div>`, '送交主管審核',
@@ -990,10 +1122,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         if (v.start >= v.end || v.date < getLocalDateString() || (v.date === getLocalDateString() && v.end <= getLocalTimeString()))
           throw Error('請確認同日有效時間，截止時間須晚於現在與開始時間');
         if([...form.querySelectorAll('[data-permit-check]')].some(el=>!el.checked))throw Error('請重新核對作業前檢點');
-        const details = permitDetails(data,form,spec,equipment,true);
-        const row = {type,title:spec.title,status:'pending',project:p.name,author:user.uid,submittedBy:user.email,submittedAt:new Date().toISOString(),
+        const details = [...permitDetails(data,form,spec,equipment,true),...compliance.read(form,true)];
+        const row = {type,title,status:'pending',project:p.name,author:user.uid,submittedBy:user.email,submittedAt:new Date().toISOString(),
           task:v.task.trim(),location:v.location.trim(),contractor:v.contractor.trim(),applicant:v.applicant.trim(),
-          date:v.date,start:v.start,end:v.end,controls:v.controls.trim(),details,checks:spec.checks,
+          date:v.date,start:v.start,end:v.end,controls:v.controls.trim(),details,checks:compliance.baseChecks(form,spec.checks),
           applicantInk:ink('applicant'),watchInk:type==='hotwork'?ink('watch'):'',
           ...(planId ? {planId,planRisks:(typeof workPlanRiskRows==='function'?workPlanRiskRows(plan):plan.risks).map(risk=>({hazard:risk[1],control:risk[3]}))} : {}),
           diagram:planId?(plan.diagram||''):(diagram?.size?await compressInspectionPhoto(diagram):originalDiagram)};
@@ -1001,6 +1133,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         await write(p,user,id,prior,row);
       },!!equipment);
     equipment?.bind(form);
+    compliance.bind(form);
     if(draft)restorePermitDraftPeople(form,draft.people);
     bindQualificationReuse(form,ent,getProj);
     const save=form.querySelector('[data-permit-save-draft]'),paper=form.querySelector('[data-permit-paper]');
@@ -1009,8 +1142,8 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       const values=Object.fromEntries(permitDraftFields.map(key=>[key,String(data.get(key)||'').trim()]));
       const diagram=data.get('diagram'),image=planId?originalDiagram:(diagram?.size?await compressInspectionPhoto(diagram):originalDiagram);
       if(image&&!imageSource(image))throw Error('配置圖格式錯誤，請重新上傳。');
-      const row={kind:PERMIT_DRAFT_KIND,status:'draft',type,title:spec.title,project:p.name,author:user.uid,submittedBy:user.email,
-        draftCreatedAt:prior?.draftCreatedAt||new Date().toISOString(),planId,...values,details:permitDetails(data,form,spec,equipment,false),
+      const row={kind:PERMIT_DRAFT_KIND,status:'draft',type,title,project:p.name,author:user.uid,submittedBy:user.email,
+        draftCreatedAt:prior?.draftCreatedAt||new Date().toISOString(),planId,...values,details:[...permitDetails(data,form,spec,equipment,false),...compliance.read(form,false)],
         people:capturePermitDraftPeople(form),draftChecks:[...form.querySelectorAll('[data-permit-check]:checked')].map(el=>Number(el.dataset.permitCheck)),diagram:image};
       if(row.details.length>420||row.people.length>100)throw Error('草稿明細過多，請分單後再儲存。');
       return row;
@@ -1059,7 +1192,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       else line('吊掛配置圖','尚未附圖，請補附並查核。');
     }
     line('作業前檢點','下列各項須依現況重新查核並於紙本勾選，草稿勾選僅供參考。');
-    spec.checks.forEach((item,i)=>line('□ '+item,row.draftChecks?.includes(i)?'先前草稿曾勾選／本次待確認':'待確認'));
+    workSafetyStoredChecks(row.type,row.details,spec.checks).forEach((item,i)=>line('□ '+item,row.draftChecks?.includes(i)?'先前草稿曾勾選／本次待確認':'待確認'));
     line('注意','未送審草稿，不能作為系統核准許可或直接開工依據。列印後須實際查核、補全資料，按工程規定審查及本人親簽，另行保存紙本正本；系統狀態不會因匯出改變。');
     const sign=label=>rows.push('<div><strong>'+esc(label)+'</strong><span style="display:block;min-height:90px">本人親簽：________________　日期／時間：________________</span></div>');
     sign('申請人簽名（留白）');if(row.type==='hotwork')sign('監火人簽名（留白）');

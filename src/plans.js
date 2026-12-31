@@ -4,7 +4,7 @@ const WORK_PLANS = {
   confined: ['局限空間作業計畫書', '空間構造、出入口及進出管制', '能源隔離、通風與測定頻率', '異常撤離與救援分工'],
   height: ['高處作業及墜落災害防止計畫書', '作業面、開口與屋面承載', '防墜設施配置與檢查', '上下動線及墜落救援'],
   hotwork: ['動火作業防火計畫書', '火源及可燃物分布', '火花飛散範圍及防火隔離', '監火分工與復查時程'],
-  'panel-loto': ['停送電及能源隔離計畫書', '能源清冊及隔離順序', '驗證方式與交接程序', '解除管制、復電及通知'],
+  'panel-loto': ['停送電及能源隔離／設備維修危害防止計畫書', '能源清冊及隔離順序', '驗證方式與交接程序', '解除管制、復電及通知'],
   excavation: ['開挖作業計畫書', '地質、地下水及鄰近設施', '分段開挖與支撐順序', '監測、異常及撤離條件'],
   article213: ['第 21-3 條自主風險評估紀錄'],
   moving: ['大型設備搬運及定位計畫書', '搬運路線、淨空及樓板承載依據', '頂升、移運與防傾倒措施', '定位、固定及驗收程序'],
@@ -300,7 +300,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const records = ent.plans.filter(row=>Object.hasOwn(WORK_PLANS,row.type)).map(row=>{
       const id = eventArg(row.id);
       const review = row.status==='pending' && canEdit && isPmOrAdmin(project);
-      return `<div class="permit-row"><div class="plan-meta"><strong>${esc(name(row))} · ${esc(row.task)}</strong>
+      const deletable=row.status==='draft'&&canEdit&&row.author===ent.user?.uid&&row.submittedBy===ent.user?.email;
+      return `<div class="permit-row${deletable?' draft-delete-card':''}">${deletable?draftDeleteButton('plan',row.id):''}<div class="plan-meta"><strong>${esc(name(row))} · ${esc(row.task)}</strong>
         <small>${esc(row.id)} ｜ ${esc(row.contractor)} ｜ ${esc(row.location)}</small>
         <small>${esc(row.period)} ｜ ${esc(statuses[row.status])}</small></div>
         ${row.status==='draft'&&canEdit&&row.author===ent.user?.uid?action('繼續編輯',`workPermits.plans.edit('${row.type}','${id}')`):''}
@@ -438,7 +439,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const method=previous ? (previous.riskMethod==='matrix'?'matrix':'manual'):'matrix';
     const risks = previous ? workPlanRiskRows(previous).map(r=>method==='matrix'?[r[0],r[1],'',r[3],'',r[5]]:r) : preset.hazards.map((hazard,i)=>['',hazard,'',preset.measures[i] || '','','']);
     const labels = [...PERMIT_TYPES[type].fields,...specific];
-    const equipment=hasWorkEquipment(type)?workTransportEditor(type,labels,'detail',previous?.details,field,false,!!draft):null;
+    const equipment=hasWorkEquipment(type)?workTransportEditor(type,labels,'detail',workSafetyBaseDetails(previous?.details),field,false,!!draft):null;
+    const compliance=workSafetyCompliance(type,'plan',previous?.details||[]);
     const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="650" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       ${!predecessor?workSourcePicker(ent,'plan'):''}
@@ -452,6 +454,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       <h3>施工方法與人員配置</h3>
       ${equipment?equipment.html:`<div class="permit-grid">${labels.map((label,i)=>field('detail'+i,label,previous?.details[i]?.value,
         /（kg|（m）/.test(label)?'number':'text')).join('')}</div>`}
+      ${compliance.html}
       ${area('procedure','施工順序、各階段負責人與查驗點')}
       ${area('controls','現場防護措施與停工條件')}
       <h3>風險評估</h3>
@@ -474,7 +477,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         const isDraft=!!snapshot;
         const value = key=>String(data.get(key)||'').trim();
         const {entries,...ratings}=isDraft?{entries:draftRiskValues(snapshot),riskMethod:data.get('riskMethod')}:workRiskParse(data,riskLabels);
-        const details = equipment?equipment.read(data,!isDraft):labels.map((label,i)=>({label,value:value('detail'+i)}));
+        const details = [...(equipment?equipment.read(data,!isDraft):labels.map((label,i)=>({label,value:value('detail'+i)}))),...compliance.read(form,!isDraft)];
         const files = data.getAll('attachments').filter(file=>file.size);
         const referenced=await getQualificationEvidence(form,ent,getProj,getDb,project,user);
         const previousFiles=data.has('removeFiles')?[]:(previous?.attachments||[]);
@@ -511,6 +514,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       };
     }});
     restoreDraft(form,draft);
+    compliance.bind(form);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistPlan(data,null,snapshot));
     bindWorkPlanExample(form,type);

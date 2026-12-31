@@ -45,6 +45,7 @@ function createQualificationLedger({ent,getProj,getDb,withProject,isPmOrAdmin,is
       qualificationLabels(row.category).map((label,index)=>{const key='cert'+(index+1);return '<div class="border-t pt-2"><strong>'+esc(label)+'</strong><p>編號：'+esc(row[key+'No']||'未填')+'｜到期日：'+esc(row[key+'Expiry']||'待確認')+'</p><p>佐證位置：'+esc(row[key+'Ref']||'未填')+'</p></div>'}).join('')+
       (Array.isArray(row.attachments)?row.attachments:[]).filter(isWorkPlanPdf).map((file,i)=>btn('下載 '+file.name,"workQualification.download('"+eventArg(row.id)+"','"+eventArg(file.fileId)+"')")).join(' ')+
       '<p class="text-xs text-slate-500">僅為已登錄資料與日期提示，須核對證明原件、適用範圍及實際作業人員。版本 '+esc(row.version)+'</p>'+
+      (!isArchived(project)&&!project.deleting&&!project.restoreInProgress&&!row.disabled&&ent.user?btn('進場實際核對',"openProfessionalShortcut('formLibrary');workFieldForms.entryFromLedger('"+eventArg(row.id)+"')",true):'')+
       (editable(project)?btn('編輯台帳',"workQualification.edit('"+eventArg(row.category)+"','"+eventArg(row.id)+"')"):'')+'</div></details>');
     return '<div class="permit-panel"><h3>人員及機具資格台帳</h3><p>先登錄專案人員、機具識別、資格效期與 PDF 佐證；計畫書及許可可帶入基本資料，計畫書可引用原始 PDF。僅限有權限的專案成員使用。</p><p class="work-guide-banner">效期提示與附件份數不代表逐項證明有效，並非資格核准或進場許可。機具三項佐證供現場與業主逐項確認；不得以此認定所有工程均適用相同證明。</p>'+
       (editable(project)?'<div class="flex flex-wrap gap-2">'+btn('新增人員資格',"workQualification.edit('person')",true)+btn('新增機具／證明',"workQualification.edit('machine')",true)+'</div>':'<p>唯讀：限專案負責人或管理員異動，封存專案不可修改。</p>')+

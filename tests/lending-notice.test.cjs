@@ -1,0 +1,77 @@
+const {test,before,after}=require('node:test');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const url='https://tbm.invalid/Safety/',index=path.join(__dirname,'../index.html');
+let browser;
+before(async()=>{browser=await require('playwright')[process.env.BROWSER||'chromium'].launch({executablePath:process.env.BROWSER_PATH||undefined});});
+after(async()=>browser?.close());
+async function fixture(t){
+ const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,hasTouch:true,isMobile:true,locale:'zh-TW',timezoneId:'Asia/Taipei'});
+ await context.route('**/*',r=>new URL(r.request().url()).origin===new URL(url).origin?r.fulfill({path:index,contentType:'text/html'}):r.abort());
+ const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));
+ t.after(async()=>{await context.close();assert.deepEqual(errors,[]);});
+ await p.goto(url);await p.waitForFunction(()=>window.currentMeeting&&document.querySelector('#hazardPresetsGrid button'));
+ await p.evaluate(()=>{
+   const project={id:'p',name:'場所設備告知 QA',code:'QA',client:'業主甲',pmEmail:'lead@example.test',adminEmails:['lead@example.test'],memberEmails:['lead@example.test','author@example.test','peer@example.test']};
+   const rows=new Map();window.qaLendingRows=rows;
+   const root={get:async()=>({exists:true,data:()=>project}),collection:()=>({doc:id=>({id,get:async()=>({exists:rows.has(id),data:()=>rows.has(id)?structuredClone(rows.get(id)):undefined,metadata:{fromCache:false,hasPendingWrites:false}})})})};
+   firebase={apps:[{}],firestore:()=>({collection:()=>({doc:()=>root}),runTransaction:async fn=>{
+     const writes=[];const result=await fn({get:r=>r.get(),set:(r,data)=>writes.push([r.id,structuredClone(data)])});
+     for(const [id,data] of writes)rows.set(id,data);return result;
+   }})};
+   Object.assign(enterpriseState,{plan:'enterprise',user:{uid:'author',email:'author@example.test',name:'工程師'},projects:[project],selectedProjectId:project.id,formLibrary:[]});
+   switchTab(5);openProfessionalShortcut('formLibrary');
+ });
+ return p;
+}
+test('site-only lending pre-handover notice has independent draft, paper A4 dual blank signatures and actual-time/evidence checks',async t=>{
+ const p=await fixture(t),module=p.locator('[data-workbench-module=formLibrary]'),modal=p.locator('dialog.field-form-modal');
+ const card=module.locator('.field-form-cards .permit-row').filter({hasText:'場所／設備出租出借事前危害告知'});
+ await card.getByRole('button',{name:'填寫',exact:true}).click();
+ assert.match(await modal.innerText(),/本表不取代承攬告知、TBM/);
+ assert.equal(await modal.locator('[name=v4]').getAttribute('type'),'datetime-local');
+ assert.equal(await modal.locator('[name=v5]').getAttribute('type'),'datetime-local');
+ assert.equal(await modal.locator('[name=v6] option').count(),3);
+ await modal.getByRole('button',{name:'填寫範本',exact:true}).click();
+ const example=p.getByRole('dialog',{name:/場所／設備出租出借事前危害告知.*填寫範本/});
+ assert.match(await example.innerText(),/尚未告知請存草稿/);
+ await example.getByRole('button',{name:'返回填寫',exact:true}).first().click();
+ assert.equal(await modal.locator('[name=v3]').inputValue(),'');
+ await modal.locator('[name=v0]').fill('設備出借');
+ await modal.locator('[name=v3]').fill('EX-LD01／A棟機房');
+ await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+ const draft=await p.evaluate(()=>enterpriseState.formLibrary[0]);
+ assert.equal(draft.templateId,'builtin-lending');assert.equal(draft.status,'draft');assert.equal(draft.ink,'');assert.equal(draft.values[3],'EX-LD01／A棟機房');
+ await p.evaluate(()=>{window.qaLendingPrint=[];const orig=window.html2canvas;window.html2canvas=(el,opts)=>{if(el.closest('.plan-print'))qaLendingPrint.push({text:el.innerText,images:[...el.querySelectorAll('img')].map(i=>i.alt)});return orig(el,opts);};});
+ const download=p.waitForEvent('download',{timeout:60000});
+ await module.locator('.field-library-drafts').getByRole('button',{name:'A4 PDF',exact:true}).click();
+ const file=await download,raw=require('fs').readFileSync(await file.path(),'latin1');
+ assert.match(raw,/^%PDF-/);assert.match(file.suggestedFilename(),/草稿/);
+ const pages=await p.evaluate(()=>qaLendingPrint);
+ assert.ok(pages.length>1&&pages.every(page=>page.text.includes('非開工許可・系統內部簽名非雙方簽認')));
+ const text=pages.map(x=>x.text).join(' ');for(const v of ['EX-LD01／A棟機房','出租／出借方告知人紙本簽認（留白）','承租／借用方受告知人紙本簽認（留白）'])assert.ok(text.includes(v),v);
+ assert.ok(pages.every(x=>x.images.length===0));
+ await module.locator('.field-library-drafts').getByRole('button',{name:'繼續編輯',exact:true}).click();
+ assert.equal(await modal.locator('[name=v3]').inputValue(),'EX-LD01／A棟機房');
+ const today=await p.evaluate(()=>getLocalDateString());
+ const [y,m,d]=today.split('-').map(Number),prior=new Date(Date.UTC(y,m-1,d-1)).toISOString().slice(0,10);
+ await modal.locator('[name=date]').fill(today);
+ const values=['設備出借','出租公司／甲工／管理員','借用公司／乙工／負責人','EX-LD01／A棟機房',today+'T22:00',prior+'T09:00','預定','相鄰設備危害需查核','依適用安全設施與防護措施確認','未完成點檢不得使用','書面告知 EX-N01','實際雙方收悉紙本 EX-N01'];
+ for(let i=0;i<values.length;i++){const el=modal.locator('[name=v'+i+']');if(i===6)await el.selectOption(values[i]);else await el.fill(values[i]);}
+ await modal.locator('[name=confirmed]').check();
+ await modal.getByRole('button',{name:'簽認並送審',exact:true}).click();
+ assert.match(await modal.locator('[role=alert]').innerText(),/實際告知早於交付時間/);
+ await modal.locator('[name=v4]').fill(prior+'T08:00');
+ await modal.locator('[name=v5]').fill(today+'T23:59');
+ await modal.locator('[name=v11]').fill('');
+ await modal.getByRole('button',{name:'簽認並送審',exact:true}).click();
+ assert.match(await modal.locator('[role=alert]').innerText(),/雙方收悉／紙本簽認佐證/);
+ await modal.locator('[name=v11]').fill(values[11]);
+ await modal.getByRole('button',{name:'簽認並送審',exact:true}).click();
+ assert.match(await modal.locator('[role=alert]').innerText(),/親筆簽名/);
+ const c=modal.locator('#field-library-pad');await c.scrollIntoViewIfNeeded();const r=await c.boundingBox();await p.mouse.move(r.x+r.width*.2,r.y+r.height*.2);await p.mouse.down();await p.mouse.move(r.x+r.width*.7,r.y+r.height*.7,{steps:8});await p.mouse.up();
+ await modal.getByRole('button',{name:'簽認並送審',exact:true}).click();await modal.waitFor({state:'hidden'});
+ const final=await p.evaluate(()=>enterpriseState.formLibrary[0]);assert.equal(final.id,draft.id);assert.equal(final.status,'pending');assert.equal(final.values[6],'預定');assert.match(final.ink,/^data:image\/png;base64,/);
+ assert.equal(Object.hasOwn(final,'issuerInk'),false);assert.equal(Object.hasOwn(final,'recipientInk'),false);
+ assert.equal(await p.evaluate(()=>enterpriseState.plans.length),0);
+});

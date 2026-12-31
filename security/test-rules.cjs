@@ -241,6 +241,17 @@ await no('submitted permit cannot revert into draft',setDoc(child(m,'permits',pe
 await ok('manager may approve only submitted permit',updateDoc(child(a,'permits',permitDraftId),{status:'approved',version:4,updatedAt:4,review:'ok',reviewInk:permitInk}));
 await ok('draft can retain stale plan reference without becoming a permit',setDoc(child(m,'permits',permitDraftLinked),{...permitDraft,planId:'missing-plan'}));
 await no('stale plan-linked draft cannot be submitted',setDoc(child(m,'permits',permitDraftLinked),{...permitComplete,version:2,updatedAt:2,planId:'missing-plan',planRisks:[]}));
+// Additive safety detail rows use existing details maps and keep fixed check count / old draft title.
+for(const [type,title,id,clause] of [['panel-loto','停送電作業許可單（LOTO）','WP-abababababababab','57'],['moving','大型設備搬運及定位許可單','WP-cdcdcdcdcdcdcdcd','116']]){
+  const rows=[{label:'適用判定',value:'適用',compliance:'s'+clause+'-scope',answer:'applicable'},
+    {label:'查核紀錄',value:'待查核',compliance:'s'+clause+'-inspection'}];
+  const incomplete={...permitDraft,type,title,details:rows};
+  await ok(type+' compliance detail draft accepted',setDoc(child(m,'permits',id),incomplete));
+  const final={...permitComplete,type,title,watchInk:'',version:2,updatedAt:2,checks:['existing check one','existing check two'],
+    details:[...rows,{label:'本次補充安全查核',value:'已依實際紀錄確認',compliance:'s'+clause+'-confirm'}]};
+  await no(type+' third fixed check remains unsupported',setDoc(child(m,'permits',id),{...final,checks:['one','two','three']}));
+  await ok(type+' compliance detail draft submits with legacy title and two checks',setDoc(child(m,'permits',id),final));
+}
 await ok('second incomplete draft for backup retention',setDoc(child(m,'permits',permitDraftRestore),permitDraft));
 await ok('inspection creation',setDoc(child(m,'inspections','i'),{status:'open',createdByEmail:em('member'),closedBy:'',closedAt:''}));await no('inspection identity forged',setDoc(child(m,'inspections','forgery'),{status:'open',createdByEmail:em('admin')}));await ok('inspection close',updateDoc(child(m,'inspections','i'),{status:'closed',closedByEmail:em('member'),closedBy:'member',closedAt:'now'}));await no('closed inspection modified',updateDoc(child(a,'inspections','i'),{status:'open'}));await ok('daily log creation',setDoc(child(m,'dailyLogs','day'),{createdByEmail:em('member'),notes:'today'}));await ok('team updates daily log',updateDoc(child(a,'dailyLogs','day'),{createdByEmail:em('admin'),notes:'updated'}));await no('daily log forged identity',updateDoc(child(m,'dailyLogs','day'),{createdByEmail:em('admin'),notes:'forged'}));await no('member creates handover audit',setDoc(child(m,'handoverLogs','fake'),{note:'fake'}));await ok('admin creates audit',setDoc(child(a,'handoverLogs','h'),{note:'audit'}));await no('admin rewrites audit',updateDoc(child(a,'handoverLogs','h'),{note:'changed'}));
 await ok('archive',updateDoc(ref(a),{status:'archived',archivedAt:'now',archivedBy:'admin',updatedAt:'now'}));await ok('archived coordination signed record readable',getDoc(child(m,'plans',coordId)));await no('archived permit draft cannot be edited',updateDoc(child(m,'permits',permitDraftRestore),{task:'changed',version:2,updatedAt:2}));await no('archived coordination draft cannot be edited',updateDoc(child(m,'plans',openCoordId),{scope:'changed',updatedAt:2}));await no('archived pending notice cannot be finalized',updateDoc(child(m,'plans',pendingNoticeId),{status:'signed',recipientInk:notice.recipientInk,confirmed:true,updatedAt:2}));await no('archived notices cannot be added',setDoc(child(m,'plans','CN-dddddddddddddddddddddddddddddddd'),{...notice,id:'CN-dddddddddddddddddddddddddddddddd'}));await no('archived qualification cannot be edited',updateDoc(child(a,'plans',qualId),{disabled:true,version:3}));await no('archived qualification cannot be added',setDoc(child(a,'plans','QL-cccccccccccccccccccccccccccccccc'),{...qual,id:'QL-cccccccccccccccccccccccccccccccc'}));await ok('archived qualification readable',getDoc(child(m,'plans',qualId)));await ok('archived notice remains readable',getDoc(child(m,'plans',noticeId)));await no('archived writes',setDoc(child(m,'dailyLogs','new'),{createdByEmail:em('member')}));await ok('archived read',getDoc(child(m,'records','rec')));await no('member deletes archive',deleteDoc(child(m,'records','rec')));await ok('reopen',updateDoc(ref(a),{status:'active',archivedAt:'',archivedBy:'',updatedAt:'now'}));
@@ -258,6 +269,18 @@ await no('custom schema mismatch denied',setDoc(child(m,'plans',ff),{...fieldDoc
 await no('archived form create denied',setDoc(child(m,'plans',ff,'closed'),fieldDoc));
 await no('draft with signature denied',setDoc(child(m,'plans',ff),{...fieldDoc,ink:notice.issuerInk}));
 await ok('member saves field draft',setDoc(child(m,'plans',ff),fieldDoc));
+// New optional site incident / stop records use exactly the existing draft + signed
+// review path; they do not grant government reporting or permission to restart.
+for(const [index,templateId] of ['builtin-stop-work','builtin-restart-work','builtin-incident','builtin-incident-followup','builtin-site-person-entry','builtin-site-machine-entry','builtin-site-inspection-schedule','builtin-site-inspection-result'].entries()){
+ const id='FF-'+('c'+index.toString(16)).repeat(16);
+ const draft={...fieldDoc,id,templateId,title:'Synthetic site record',category:'異常及事故'};
+ await no('nonmember cannot create site record '+templateId,setDoc(child(m,'plans',id,'other'),draft));
+ await ok('member can save site draft '+templateId,setDoc(child(m,'plans',id),draft));
+ await no('site record cannot skip signed submission '+templateId,updateDoc(child(m,'plans',id),{status:'approved',formAt:2}));
+ await ok('member can submit site record with actual signature '+templateId,updateDoc(child(m,'plans',id),{status:'pending',date:'2026-12-31',confirmed:true,ink:notice.issuerInk,values:Array(12).fill('synthetic checked'),formAt:2}));
+ await no('submitted site record remains immutable '+templateId,updateDoc(child(m,'plans',id),{notes:'changed',formAt:3}));
+}
+
 await no('admin cannot alter author draft',updateDoc(child(a,'plans',ff),{notes:'tamper',formAt:2}));
 await no('author cannot alter schema on resume',updateDoc(child(m,'plans',ff),{labels:Array(12).fill('changed'),formAt:2}));
 await no('author cannot forge approval',updateDoc(child(m,'plans',ff),{status:'approved',formAt:2}));
@@ -317,6 +340,56 @@ await no('accepted tracker cannot approve permit',setDoc(child(m,'permits','fake
 await no('active tracker cannot delete',deleteDoc(osref(a,os1)));
 assert.equal((await getDoc(osref(a,os2))).data().reason,'補正荷重圖');
 assert.equal((await getDoc(osref(a,os3))).data().sourceRef,'PL-QA-R02');
+const lendId='FF-'+'9'.repeat(32);
+const lendLabels=['出租／出借方式及標的類型','出租／出借單位及實際告知人姓名／職務','承租／借用單位及受告知人姓名／職務','場所／設備名稱、識別編號及實際位置','實際事前告知日期時間','交付日期時間','交付時點性質（預定／實際）','可能危害因素及受影響範圍','依法應採安全衛生措施與注意事項','使用限制、交付點檢及異常處置','告知方式及書面／電子文件識別','雙方收悉／紙本簽認佐證或保存位置'];
+const lendVals=['設備出借','出租公司/甲工','借用公司/乙工','EX-LD01','2026-12-31T08:00','2027-01-01T09:00','預定','可能危害','措施','限制及點檢','書面文件 EX-N01','雙方已收悉紙本 EX-N01'];
+const lend={...fieldDoc,id:lendId,title:'場所／設備出租出借事前危害告知（第26條第3項）',category:'場所及設備交付',templateId:'builtin-lending',templateVersion:1,labels:lendLabels,kinds:['short','long','long','long','short','short','short','long','long','long','long','long'],required:Array(12).fill(true),values:Array(12).fill(''),attachments:[],date:'',status:'draft',confirmed:false,ink:'',formAt:1};
+await ok('lending notice incomplete draft can be saved',setDoc(child(m,'plans',lendId),lend));
+await no('lending notice missing prior notice dates or signed evidence cannot finalize',updateDoc(child(m,'plans',lendId),{status:'pending',confirmed:true,ink:notice.issuerInk,formAt:2,date:'2026-12-31',values:Array(12).fill('')}));
+await no('lending notice chronologically late notice denied',updateDoc(child(m,'plans',lendId),{status:'pending',confirmed:true,ink:notice.issuerInk,formAt:2,date:'2026-12-31',values:lendVals.map((v,i)=>i===4?'2027-01-01T10:00':v)}));
+await no('lending notice basis invalid denied',updateDoc(child(m,'plans',lendId),{status:'pending',confirmed:true,ink:notice.issuerInk,formAt:2,date:'2026-12-31',values:lendVals.map((v,i)=>i===6?'不明':v)}));
+
+await no('lending notice filing date cannot predate notice',updateDoc(child(m,'plans',lendId),{status:'pending',confirmed:true,ink:notice.issuerInk,formAt:2,date:'2026-12-30',values:lendVals}));
+await no('lending reserved builtin cannot submit forged schema',setDoc(child(m,'plans','FF-'+'8'.repeat(32)),{...lend,id:'FF-'+'8'.repeat(32),title:'假告知表',labels:['fake'],kinds:['short'],required:[false],values:['fake'],date:'2026-12-31',status:'pending',confirmed:true,ink:notice.issuerInk}));
+await ok('lending notice actual prior notice and evidence submitted',updateDoc(child(m,'plans',lendId),{status:'pending',confirmed:true,ink:notice.issuerInk,formAt:2,date:'2026-12-31',values:lendVals}));
+await no('lending notice signed form cannot approve work permit',setDoc(child(m,'permits','lending-permit'),{status:'pending',type:'hotwork',planId:lendId,author:'member',submittedBy:em('member'),version:1}));
+
+// Draft deletion is owner-only and never deletes signed/official work.
+const delPlan='PL-delete-draft-R01',delChunk='PDF-'+'7'.repeat(32)+'-00';
+await ok('delete fixture plan draft',setDoc(child(m,'plans',delPlan),{...planDraft,id:delPlan}));
+b=writeBatch(m);b.update(child(m,'plans',delPlan),{draftVersion:2,updatedAt:2});b.set(child(m,'plans',delChunk),{kind:'work-plan-pdf-chunk-v1',status:'pending',submittedBy:em('member'),planId:delPlan,data:'JVBERg=='});await ok('delete fixture draft PDF',b.commit());
+await no('other member cannot delete plan draft',deleteDoc(child(a,'plans',delPlan)));
+await no('owner cannot delete attached draft chunk separately',deleteDoc(child(m,'plans',delChunk)));
+b=writeBatch(m);b.delete(child(m,'plans',delChunk));b.delete(child(m,'plans',delPlan));await ok('owner atomically deletes only own draft and own chunk',b.commit());
+await no('owner cannot delete approved plan',deleteDoc(child(m,'plans',planDraftId)));
+const delField='FF-'+'6'.repeat(32);
+await ok('owner creates disposable field form draft',setDoc(child(m,'plans',delField),{...fieldDoc,id:delField}));
+await no('admin cannot delete field draft of another member',deleteDoc(child(a,'plans',delField)));
+await ok('owner deletes draft field form',deleteDoc(child(m,'plans',delField)));
+await no('owner cannot delete approved form',deleteDoc(child(m,'plans',ff)));
+const delCoord='CM-'+'6'.repeat(32);
+await ok('owner creates disposable coordination draft',setDoc(child(m,'plans',delCoord),{...coordDraft,id:delCoord,sourceRefs:[]}));
+await no('other member cannot delete coordination draft',deleteDoc(child(a,'plans',delCoord)));
+await ok('owner deletes own unsigned coordination',deleteDoc(child(m,'plans',delCoord)));
+await no('owner cannot delete signed coordination',deleteDoc(child(m,'plans',coordId)));
+const delPermit='HW-'+'6'.repeat(16);
+await ok('owner creates disposable permit draft',setDoc(child(m,'permits',delPermit),permitDraft));
+await no('admin cannot delete permit draft of another member',deleteDoc(child(a,'permits',delPermit)));
+await ok('owner deletes own permit draft',deleteDoc(child(m,'permits',delPermit)));
+await no('owner cannot delete approved permit',deleteDoc(child(m,'permits',permitDraftId)));
+const delNotice='CN-'+'6'.repeat(32),voidNotice='CN-'+'7'.repeat(32);
+await ok('owner creates unsigned disposable notice',setDoc(child(m,'plans',delNotice),{...noticeDraft,id:delNotice}));
+await no('admin cannot delete another own notice draft',deleteDoc(child(a,'plans',delNotice)));
+await ok('owner deletes own unsigned notice',deleteDoc(child(m,'plans',delNotice)));
+await ok('owner creates awaiting-recipient notice',setDoc(child(m,'plans',voidNotice),{...notice,id:voidNotice,status:'waiting-recipient',confirmed:false,recipientInk:''}));
+await no('waiting recipient with issuer signature cannot be physically deleted',deleteDoc(child(m,'plans',voidNotice)));
+await no('another member cannot void issuer notice',updateDoc(child(a,'plans',voidNotice),{status:'voided',updatedAt:2}));
+await no('void cannot clear issuer evidence',updateDoc(child(m,'plans',voidNotice),{status:'voided',updatedAt:2,issuerInk:''}));
+await ok('owner voids awaiting notice preserving original evidence',updateDoc(child(m,'plans',voidNotice),{status:'voided',updatedAt:2}));
+assert.equal((await getDoc(child(m,'plans',voidNotice))).data().issuerInk,notice.issuerInk);
+await no('void notice cannot re-open or finalize',updateDoc(child(m,'plans',voidNotice),{status:'signed',updatedAt:3,confirmed:true,recipientInk:notice.recipientInk}));
+await no('voided notice cannot delete',deleteDoc(child(m,'plans',voidNotice)));
+await no('signed notice cannot delete',deleteDoc(child(m,'plans',noticeId)));
 console.log('SECURITY ASSERTIONS:',count);
 }finally{await env.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1});

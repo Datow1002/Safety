@@ -15,13 +15,35 @@ const FIELD_FORM_TEMPLATES=[
  ['fire','動火後防火複查紀錄','現場管理',[fieldSpec('相關動火許可／作業位置'),fieldSpec('停火及實際複查時間'),fieldSpec('餘火、可燃物及鄰接空間','result'),fieldSpec('滅火設備及現場警戒','result'),fieldSpec('採取措施及再次複查安排','long'),fieldSpec('複查人員姓名')]],
  ['weather','高溫及不良天候作業前檢視','現場管理',[fieldSpec('作業區域、工項及時段'),fieldSpec('實際天候及測量／資訊來源','long'),fieldSpec('休息、飲水及遮蔽安排','result'),fieldSpec('異常天候停工／撤離安排','long'),fieldSpec('現場實施措施及責任人','long'),fieldSpec('確認人員姓名')]],
  ['handoff','施工區域及交接介面檢核','承攬協作',[fieldSpec('交接單位與工項'),fieldSpec('實際交接位置與時段'),fieldSpec('隔離、警示及動線','result'),fieldSpec('相鄰作業及剩餘危害','long'),fieldSpec('交接條件、改善及責任人','long'),fieldSpec('確認人員姓名')]],
+ ['lending','場所／設備出租出借事前危害告知（第26條第3項）','場所及設備交付',[fieldSpec('出租／出借方式及標的類型'),fieldSpec('出租／出借單位及實際告知人姓名／職務','long'),fieldSpec('承租／借用單位及受告知人姓名／職務','long'),fieldSpec('場所／設備名稱、識別編號及實際位置','long'),fieldSpec('實際事前告知日期時間'),fieldSpec('交付日期時間'),fieldSpec('交付時點性質（預定／實際）'),fieldSpec('可能危害因素及受影響範圍','long'),fieldSpec('依法應採安全衛生措施與注意事項','long'),fieldSpec('使用限制、交付點檢及異常處置','long'),fieldSpec('告知方式及書面／電子文件識別','long'),fieldSpec('雙方收悉／紙本簽認佐證或保存位置','long')]],
  ['entry','承攬商進場文件自主核對','承攬協作',[fieldSpec('承攬商、工班及聯絡窗口'),fieldSpec('作業範圍與場地'),fieldSpec('事前告知及協調紀錄','result'),fieldSpec('適用資格及文件核對','result'),fieldSpec('業主要求及待補件','long'),fieldSpec('實際核對人員')]],
  ['training','教育訓練／安全宣導紀錄','人員管理',[fieldSpec('宣導主題與時段'),fieldSpec('實際授課／宣導人員'),fieldSpec('參與人員或簽到佐證','long'),fieldSpec('實際內容、提問及確認','long'),fieldSpec('後續補充／改善','long')]],
- ['near-miss','虛驚事件及異常回報','現場管理',[fieldSpec('事件日期與時間'),fieldSpec('事件位置及工項'),fieldSpec('實際經過與已知事實','long'),fieldSpec('當下安全處置及通知','long'),fieldSpec('待查原因、後續措施與責任人','long')]]
+ ['near-miss','虛驚事件及異常回報','現場管理',[fieldSpec('事件日期與時間'),fieldSpec('事件位置及工項'),fieldSpec('實際經過與已知事實','long'),fieldSpec('當下安全處置及通知','long'),fieldSpec('待查原因、後續措施與責任人','long')]],
+ ['stop-work','現場停工及危害隔離紀錄','異常及事故',[fieldSpec('停工日期、時間及位置'),fieldSpec('停工範圍、作業及涉入單位','long'),fieldSpec('危害、異常及停工依據','long'),fieldSpec('實際停止、撤離及隔離情形','long'),fieldSpec('通報對象、時間及責任人','long'),fieldSpec('改善事項、限制及複查安排','long'),fieldSpec('實際填寫及確認人員')]],
+ ['restart-work','停工後改善複查與復工作業紀錄','異常及事故',[fieldSpec('原停工紀錄編號／可追溯識別'),fieldSpec('複查實際時間、區域及範圍'),fieldSpec('原危害與改善措施／完成佐證','long'),fieldSpec('重新風險評估與變更告知紀錄','long'),fieldSpec('適用措施及安全條件實際複核','result'),fieldSpec('實際復工決定或持續停工理由','long'),fieldSpec('適用核准／解除停工依據及授權人','long'),fieldSpec('通知工班及重新檢點情形','long'),fieldSpec('實際複查人員姓名')]],
+ ['incident','職業災害初報及調查改善紀錄','異常及事故',[fieldSpec('事件實際發生日期、時間及地點'),fieldSpec('雇主知悉或可得而知日期及時間'),fieldSpec('作業區域、工項及涉入承攬單位'),fieldSpec('已知事件事實及受影響情形（避免非必要個資）','long'),fieldSpec('實際急救、搶救、停工及現場保全','long'),fieldSpec('法定通報適用判斷及依據','long'),fieldSpec('實際通報機關、方式、日期時間及回執','long'),fieldSpec('勞工代表及調查參與人員','long',false),fieldSpec('調查分析與原因／待查事項','long',false),fieldSpec('改善措施、責任、期限及複查安排','long',false),fieldSpec('相關紀錄／後續補充編號','long',false)]],
+ ['incident-followup','職業災害調查補充與改善複查紀錄','異常及事故',[fieldSpec('原事件紀錄編號／可追溯識別'),fieldSpec('實際調查及複查日期時間'),fieldSpec('參與調查人員及勞工代表','long'),fieldSpec('已確認事實、原因與分析依據','long'),fieldSpec('改善措施、責任及完成證據','long'),fieldSpec('改善複查結果','result'),fieldSpec('未完成措施、期限與限制','long'),fieldSpec('實際追蹤確認人員')]],
+ ['site-person-entry','人員進場資格實際核對紀錄','進場管理',[fieldSpec('本人姓名（實際核對）'),fieldSpec('所屬承攬商'),fieldSpec('實際進場區域及作業範圍','long'),fieldSpec('資格台帳識別／版本及證明參考快照','long',false),fieldSpec('實際證明類別、發證單位、證明編號及適用範圍','long'),fieldSpec('實際證明有效截止日','date',false),fieldSpec('本人及原件、效期與適用資格核對結果','result'),fieldSpec('現場告知、教育及業主進場條件核對','result'),fieldSpec('實際核對人姓名'),fieldSpec('核對結論與待補文件／處置（不代表進場許可）','long')]],
+ ['site-machine-entry','機具進場資格實際核對紀錄','進場管理',[fieldSpec('機具名稱／車號或識別'),fieldSpec('所屬承攬商'),fieldSpec('實際進場區域及作業範圍','long'),fieldSpec('資格台帳識別／版本及證明參考快照','long',false),fieldSpec('實際機具檢查證明類別、發證單位、編號及範圍','long'),fieldSpec('實際機具證明有效截止日','date',false),fieldSpec('實際操作人姓名及證明類別、編號、適用範圍','long'),fieldSpec('實際操作資格有效截止日','date',false),fieldSpec('其他適用佐證、業主要求或不適用原因','long'),fieldSpec('機具、操作人與原件、效期及適用性核對結果','result'),fieldSpec('實際核對人姓名'),fieldSpec('核對結論、待補及處置（不代表進場許可）','long')]],
+ ['site-inspection-schedule','定期檢查排程紀錄','定期檢查',[fieldSpec('檢查機具／設施／區域識別'),fieldSpec('檢查類別及範圍'),fieldSpec('週期及適用規定／業主要求依據','long'),fieldSpec('預定負責人／檢查人'),fieldSpec('預定檢查日期','date'),fieldSpec('檢查方式及須留存的原始佐證','long')]],
+ ['site-inspection-result','定期檢查實際紀錄','定期檢查',[fieldSpec('對應已核備排程識別','short',false),fieldSpec('檢查機具／設施／區域識別'),fieldSpec('檢查類別及範圍'),fieldSpec('原排程預定檢查日期','date',false),fieldSpec('實際檢查人員姓名'),fieldSpec('適用依據、實際檢查項目、方法、測值及原始佐證識別','long'),fieldSpec('實際檢查結果','result'),fieldSpec('異常處置、責任人、複查及下次排程安排','long'),fieldSpec('下次預定檢查日期','date',false)]]
 ].map(([id,title,category,fields])=>({id:'builtin-'+id,title,category,version:1,fields}));
+// This built-in is a separate pre-lending notification, not the contractor
+// notice, TBM, equipment inspection certificate, or work permit.
+const isLendingNotice=t=>(t?.templateId||t?.id)==='builtin-lending';
+const LENDING_CAUTION='僅適用事業單位出租／出借工作場所或設備。應於交付前以書面或電子文件告知實際危害及依法應採措施；本表不取代承攬告知、TBM、設備查驗或作業許可。填寫人及主管簽名不代表雙方親簽。雙方紙本簽認或外部電子收悉紀錄須另留佐證；未完成請存草稿並先下載 A4。';
+const LENDING_LEGAL_LINKS='<p class="text-xs">法源：<a href="https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0060001&amp;flno=26" target="_blank" rel="noopener noreferrer">職安法第26條第3項</a> ｜ <a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060002" target="_blank" rel="noopener noreferrer">施行細則第36-1條</a></p>';
 const fieldSchema=t=>({labels:t.fields.map(f=>f.label),kinds:t.fields.map(f=>f.kind),required:t.fields.map(f=>f.required)});
 const validFieldSchema=d=>Array.isArray(d?.labels)&&d.labels.length>=1&&d.labels.length<=12&&Array.isArray(d.kinds)&&Array.isArray(d.required)&&d.kinds.length===d.labels.length&&d.required.length===d.labels.length&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=70)&&d.kinds.every(k=>Object.hasOwn(FIELD_TYPES,k))&&d.required.every(x=>typeof x==='boolean');
 const fieldTemplateView=r=>({id:r.id,title:r.title,category:r.category,version:r.version,fields:r.labels.map((label,i)=>fieldSpec(label,r.kinds[i],r.required[i]))});
+// Incident paperwork never delays emergency response, constitutes official reporting, or authorizes restarting work.
+function fieldSafetyNotice(t){
+ const id=t?.templateId||t?.id;
+ if(id==='builtin-incident'||id==='builtin-incident-followup')return '<p class="work-guide-banner" role="alert"><strong>先救援、通報及保全現場，不等待本系統存檔或主管核備。</strong> 職安法第37條所定死亡、罹災三人以上、至少一人經診斷需住院治療或其他指定職災，雇主應自明知或可得而知起八小時內向轄區勞檢機構通報。除必要急救、搶救外，法定通報事件現場未經司法機關或勞檢機構許可不得移動或破壞。此表不會對外送件；請另依規定通報並留存回執。<a href="https://www.osha.gov.tw/48110/48461/48463/48511/56440/" target="_blank" rel="noopener noreferrer">職安署官方通報方式</a>。涉及敏感個資或醫療資料，僅填必要現場事實，另由權責單位限制存取保存完整資料。</p>';
+ if(id==='builtin-stop-work')return '<p class="work-guide-banner" role="alert"><strong>有立即危險之虞，先依職安法第18條停止作業、退避與通報。</strong> 不待本表填妥或主管核備；系統只留存已發生之處置，不控制實際工地。</p>';
+ if(id==='builtin-restart-work')return '<p class="work-guide-banner" role="alert"><strong>核備此表不等於復工許可。</strong> 危害未消除、尚未完成查驗或依法須經主管機關解除停工而尚未獲准時，應維持停工及管制。依實際權責確認後再記錄結果。</p>';
+ return '';
+}
 const fieldFormState=r=>({draft:'草稿（未簽認）',pending:'待主管核備',approved:'已核備紀錄',rejected:'已退回紀錄'}[r.status]||'未知狀態');
 function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArchived,compressInspectionPhoto,renderEnterpriseWorkspace}){
  const esc=escapeHtml,uid=()=>ent.user?.uid,rows=()=>ent.formLibrary||[];
@@ -35,15 +57,16 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    const custom=isPmOrAdmin(p)&&writable(p),docs=rows().filter(isFieldRecord);
    const myDrafts=docs.filter(r=>r.status==='draft'&&own(r,ent.user));
    const history=docs.filter(r=>!myDrafts.includes(r));
-   const recordCard=r=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date||'日期未填')+'｜'+esc(fieldFormState(r))+'｜'+esc(r.submittedBy)+'</small></div>'+button('檢視',"workFieldForms.view('"+eventArg(r.id)+"')")+
+   const recordCard=r=>'<div class="permit-row'+(writable(p)&&r.status==='draft'&&own(r,ent.user)?' draft-delete-card':'')+'">'+(writable(p)&&r.status==='draft'&&own(r,ent.user)?draftDeleteButton('form',r.id):'')+'<div class="record-card-copy"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date||'日期未填')+'｜'+esc(fieldFormState(r))+'｜'+esc(r.submittedBy)+'</small></div>'+button('檢視',"workFieldForms.view('"+eventArg(r.id)+"')")+
      (writable(p)&&r.status==='draft'&&own(r,ent.user)?button('繼續編輯',"workFieldForms.resume('"+eventArg(r.id)+"')",true):'')+
      (writable(p)&&r.status==='pending'&&isPmOrAdmin(p)?button('審核',"workFieldForms.review('"+eventArg(r.id)+"')",true):'')+
      (writable(p)&&r.status==='rejected'&&own(r,ent.user)?button('另開草稿',"workFieldForms.revise('"+eventArg(r.id)+"')"):'')+
      button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>';
    return '<div class="permit-panel field-form-library"><h3>工安表單範本庫</h3><p class="work-guide-banner">選擇要檢查的項目，依現場實際結果填寫。可先儲存草稿，再簽名送審或輸出 A4。核備不代表開工許可；請勿上傳非必要個資。</p>'+
      (ent.detailErrors?.includes('formLibrary')?'<p role="alert">部分表單未讀取，請重新整理。</p>':ent.partialDetails?.includes('formLibrary')?'<p>僅顯示已載入紀錄。'+button('載入完整資料','loadAllProjectDetails()')+'</p>':'')+
+     siteCompliancePanel(ent,writable(p))+
      '<section class="field-library-drafts"><h3>我的草稿（'+myDrafts.length+' 筆已載入）</h3><p>尚未送審，可以繼續編輯。</p>'+(myDrafts.length?myDrafts.map(recordCard).join(''):'<p>目前沒有已載入的草稿。</p>')+'</section>'+
-     '<h3>選擇表單開始填寫</h3><label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div>'+
+     '<h3>選擇表單開始填寫</h3><p class="text-xs text-slate-600">突發異常請先停止危險作業、急救與通知，再選擇「異常及事故」類別留存紀錄；填表不取代官方通報。</p><label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div>'+
      (custom?'<div class="permit-bar">'+button('建立自訂範本','workFieldForms.custom()')+button('從其他專案複製範本','workFieldForms.copyFromProject()')+'</div>':'')+'<h3>本專案其他表單紀錄</h3>'+
       (history.length?history.map(recordCard).join(''):'<p>尚無其他表單紀錄。</p>')+'</div>';
  }
@@ -127,6 +150,7 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    // Preserve the native select and schema values, but present touch-friendly choices.
    // "待確認" is a blank draft value, never a newly valid/approved result.
    for(const sel of fields.querySelectorAll('select')){
+     if(t.fields[Number(sel.name.slice(1))]?.kind!=='result')continue;
      const label=sel.closest('label'),wrapper=document.createElement('div');wrapper.className='field-result-wrap';
      label.before(wrapper);wrapper.append(label);
      const group=document.createElement('div');group.className='field-result-choices';group.setAttribute('role','group');
@@ -168,7 +192,7 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    refresh();
    return {setState,alert,jump,sections,refresh};
  }
- function editor(t,prior=null,rejected=null){
+ function editor(t,prior=null,rejected=null,siteSeed=''){
    const p=getProj(),u=ent.user;if(!current(p,u)||!writable(p))return;
    const base=prior||rejected,initial=i=>esc(base?.values?.[i]||''),schema=fieldSchema(t);
    const guideId='field-guide-'+crypto.randomUUID().replaceAll('-','');
@@ -177,14 +201,17 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
      const example=guide.example.replace(/^示例[：:]?\s*/, '').split('\n')[0];
      const place=field.kind==='date'||field.kind==='result'?'':' placeholder="'+esc('例：'+example)+'"';
      const described=' aria-describedby="'+helpId+'"';
-     const control=field.kind==='long'?'<textarea name="v'+i+'" maxlength="1500" rows="3"'+place+described+'>'+initial(i)+'</textarea>':
+     const control=isLendingNotice(t)&&[4,5].includes(i)?'<input name="v'+i+'" type="datetime-local" value="'+initial(i)+'"'+described+'>':
+       isLendingNotice(t)&&i===6?'<select name="v6"'+described+'><option value="">請選擇預定或實際交付</option>'+['預定','實際'].map(v=>'<option '+(base?.values?.[i]===v?'selected':'')+'>'+v+'</option>').join('')+'</select>':
+       field.kind==='long'?'<textarea name="v'+i+'" maxlength="1500" rows="3"'+place+described+'>'+initial(i)+'</textarea>':
        field.kind==='result'?'<select name="v'+i+'"'+described+'><option value="">請依實際情況選擇</option>'+FIELD_RESULTS.map(x=>'<option '+(base?.values?.[i]===x?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>':
        '<input name="v'+i+'" type="'+(field.kind==='date'?'date':'text')+'" maxlength="1500" value="'+initial(i)+'"'+place+described+'>';
      return '<label>'+esc(field.label)+(field.required?'（必填）':'（選填）')+control+'<small class="field-form-guide" id="'+helpId+'">'+esc(guide.help)+'</small></label>';
    }).join('');
-   const {d,f}=modal(t.title,'<p class="work-guide-banner">範本 v'+esc(t.version)+'｜灰字為填寫提示，可點右上角「填寫範本」查看完整虛構示例。實際核對內容再填；不符合、不適用或尚未確認請於補充說明記錄原因及處置。草稿可續填，送審需重新親筆簽名。'+(rejected?' 此為退回紀錄的另開草稿，不複製簽名或附件。':'')+'</p><label>實際檢查／填寫日期<input type="date" name="date" value="'+esc(base?.date||'')+'"><small class="field-form-guide">填實際檢查或填寫的日期，不以預定日期代替。</small></label><div class="field-form-fields">'+fields+'</div><label>補充說明、異常處置及責任（如適用）<textarea name="notes" rows="3" maxlength="1500" placeholder="例：異常位置、處置方式、責任人、期限及複查結果">'+esc(base?.notes||'')+'</textarea><small class="field-form-guide">若有不符合、待確認或不適用，請依實際情況寫明原因及後續安排。</small></label><label>現場照片或 PDF（最多2份、PDF合計5 MB）<input type="file" name="attachments" accept="image/*,application/pdf,.pdf" multiple><small class="field-form-guide">可附現場照片、實際查驗紀錄或 PDF 原件；勿上傳與本次作業無關的個資。</small></label>'+(prior?.attachments?.length?'<p>原附件 '+prior.attachments.length+' 份</p><label class="permit-check"><input name="replace" type="checkbox">移除原附件並替換</label>':'')+signMarkup('填寫人簽名')+'<label class="permit-check"><input name="confirmed" type="checkbox">我已實際核對填寫內容及附件</label><div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-field-draft>儲存草稿</button><button type="submit" class="permit-action primary">簽認並送審</button></div>');
+   const {d,f}=modal(t.title,fieldSafetyNotice(t)+'<p class="work-guide-banner">範本 v'+esc(t.version)+'｜灰字為填寫提示，可點右上角「填寫範本」查看完整虛構示例。實際核對內容再填；不符合、不適用或尚未確認請於補充說明記錄原因及處置。草稿可續填，送審需重新親筆簽名。'+(rejected?' 此為退回紀錄的另開草稿，不複製簽名或附件。':'')+'</p>'+(isLendingNotice(t)?'<p class="work-guide-banner">'+esc(LENDING_CAUTION)+'</p>'+LENDING_LEGAL_LINKS:'')+'<label>實際檢查／填寫日期<input type="date" name="date" value="'+esc(base?.date||'')+'"><small class="field-form-guide">填實際檢查或填寫的日期，不以預定日期代替。</small></label><div class="field-form-fields">'+fields+'</div><label>補充說明、異常處置及責任（如適用）<textarea name="notes" rows="3" maxlength="1500" placeholder="例：異常位置、處置方式、責任人、期限及複查結果">'+esc(base?.notes||'')+'</textarea><small class="field-form-guide">若有不符合、待確認或不適用，請依實際情況寫明原因及後續安排。</small></label><label>現場照片或 PDF（最多2份、PDF合計5 MB）<input type="file" name="attachments" accept="image/*,application/pdf,.pdf" multiple><small class="field-form-guide">可附現場照片、實際查驗紀錄或 PDF 原件；勿上傳與本次作業無關的個資。</small></label>'+(prior?.attachments?.length?'<p>原附件 '+prior.attachments.length+' 份</p><label class="permit-check"><input name="replace" type="checkbox">移除原附件並替換</label>':'')+signMarkup('填寫人簽名')+'<label class="permit-check"><input name="confirmed" type="checkbox">我已實際核對填寫內容及附件</label><div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-field-draft>儲存草稿</button><button type="submit" class="permit-action primary">簽認並送審</button></div>');
    bindReadOnlyWorkExample(f,()=>openFieldFormExample(t));
    const guided=guideFieldEditor(d,f,t,schema);
+   bindSiteComplianceEditor(f,t,ent,siteSeed);guided.refresh();
    const ink=bindInk(f),id=prior?.id||'FF-'+crypto.randomUUID().replaceAll('-','').toLowerCase();
    let dirty=false;const markDirty=()=>{dirty=true;guided.setState('有尚未儲存的編輯');};f.addEventListener('input',markDirty);f.addEventListener('change',markDirty);f.querySelector('canvas').addEventListener('pointerdown',markDirty);
    const inkObserver=new MutationObserver(markDirty);inkObserver.observe(f.querySelector('canvas'),{attributes:true,attributeFilter:['data-ink']});d.addEventListener('close',()=>inkObserver.disconnect(),{once:true});
@@ -198,9 +225,17 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
          if(!date){invalid=[0,f.elements.date];throw Error('請填寫實際檢查／填寫日期。');}
          const missing=values.findIndex((v,i)=>schema.required[i]&&!v);
          if(missing>=0){const el=f.elements['v'+missing];invalid=[1,el.classList.contains('field-choice-source')?el.closest('.field-result-wrap').querySelector('button'):el];throw Error('尚未填寫：'+t.fields[missing].label);}
+         if(isLendingNotice(t)){
+           const time=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+           const now=getLocalDateString()+'T'+getLocalTimeString();
+           if(!time.test(values[4])||!time.test(values[5])||date<values[4].slice(0,10)||date>getLocalDateString()||values[4]>=values[5]||values[4]>now||!['預定','實際'].includes(values[6])||values[6]==='實際'&&values[5]>now){
+             invalid=[1,f.elements.v4];throw Error('請確認填寫日期不早於實際告知日，且實際告知早於交付時間；未發生的交付請選「預定」。');
+           }
+         }
          if(values.some((v,i)=>schema.kinds[i]==='result'&&v&&v!==FIELD_RESULTS[0])&&!notes){invalid=[1,f.elements.notes];throw Error('請於補充說明填寫異常／不適用原因及處置。');}
          if(!data.has('confirmed')){invalid=[3,f.elements.confirmed];throw Error('請確認已實際核對內容及附件。');}
        }
+       validateSiteForm(t,values,date,notes,final);
        if(values.some((v,i)=>v.length>1500||(schema.kinds[i]==='result'&&v&&!FIELD_RESULTS.includes(v))))throw Error('欄位格式不符');
        let signature='';if(final){try{signature=ink();}catch(e){invalid=[3,f.querySelector('[data-field-clear]')];throw e;}}
        const files=data.getAll('attachments').filter(x=>x.size),keep=!data.has('replace');
@@ -214,6 +249,7 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
          const col=ref.collection('plans'),doc=col.doc(id),old=(await tx.get(doc)).data();
          if(!current(p,u)||(prior?(!isFieldRecord(old)||old.status!=='draft'||!own(old,u)||old.formAt!==prior.formAt):!!old))throw Error('草稿版本已變更，請重新開啟');
          if(t.id.startsWith('FT-')){const tpl=(await tx.get(col.doc(t.id))).data();if(!isFieldTemplate(tpl)||tpl.version!==t.version||tpl.title!==t.title||tpl.category!==t.category||JSON.stringify(fieldSchema(fieldTemplateView(tpl)))!==JSON.stringify(schema))throw Error('自訂範本版本不符');}
+         await verifySiteFormRefs(t,values,date,final,tx,col);
          tx.set(doc,row);for(const chunk of prepared.chunks)tx.set(col.doc(chunk.id),chunk.data);
        });
        sync(row,p,u);dirty=false;d.close();showToast(final?'已送主管核備':'草稿已儲存，可由原填寫者續填','success');
@@ -223,7 +259,13 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
  }
  function content(r){
    const line=(k,v)=>'<div><strong>'+esc(k)+'</strong><span>'+esc(v||'未填')+'</span></div>';
-   return [line('表單範本／版本',r.title+'｜v'+r.templateVersion),line('實際日期',r.date),...r.labels.map((l,i)=>line(l,r.values[i])),line('補充說明及處置',r.notes),line('填寫帳號',r.submittedBy),line('附件',(r.attachments||[]).map((x,i)=>isWorkPlanPdf(x)?x.name:'現場照片 '+(i+1)).join('、')||'無'),
+   const notice=fieldSafetyNotice(r); const warning=document.createElement('template');warning.innerHTML=notice;
+   const scope=notice?line('適用注意事項',warning.content.textContent):'';
+
+   return [line('表單範本／版本',r.title+'｜v'+r.templateVersion),...(scope?[scope]:[]),line('實際日期',r.date),...r.labels.map((l,i)=>line(l,r.values[i])),line('補充說明及處置',r.notes),line('填寫帳號',r.submittedBy),line('附件',(r.attachments||[]).map((x,i)=>isWorkPlanPdf(x)?x.name:'現場照片 '+(i+1)).join('、')||'無'),
+    ...(isLendingNotice(r)?[line('第26條第3項｜告知紀錄提示',LENDING_CAUTION),
+      '<div><strong>出租／出借方告知人紙本簽認（留白）</strong><span style="display:block;min-height:76px">實際告知人親簽：________________　日期時間：________________</span></div>',
+      '<div><strong>承租／借用方受告知人紙本簽認（留白）</strong><span style="display:block;min-height:76px">實際受告知人親簽：________________　日期時間：________________</span></div>']:[]),
     '<div><strong>填寫人簽名</strong>'+(imageSource(r.ink)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.ink)+'" alt="填寫人簽名">':'<span>草稿未簽認</span>')+'</div>',
     line('審核結果',fieldFormState(r)),line('主管審核備註',r.review),line('主管審核帳號',r.reviewer),
     '<div><strong>主管審核簽名</strong>'+(imageSource(r.reviewInk)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.reviewInk)+'" alt="主管審核簽名">':'<span>尚未審核</span>')+'</div>',
@@ -246,16 +288,19 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
  }
  async function pdf(id){
    const p=getProj(),u=ent.user;let stage;try{const r=await getFresh(p,u,id);stage=document.createElement('div');stage.className='plan-print';document.body.append(stage);const pages=[];
-    const addPage=()=>{const page=document.createElement('section');page.innerHTML='<header>工安表單範本庫｜'+esc(r.projectCode||'')+' '+esc(r.project||'')+'</header><h2>'+esc(r.title)+'（'+esc(fieldFormState(r))+'）</h2>'+(r.status==='draft'?'<p style="font-size:18px;font-weight:800;color:#9a3412">草稿：未簽認、非正式核備</p>':'')+'<article class="permit-sheet"></article><footer></footer>';stage.append(page);pages.push(page);return page.querySelector('article');};
+    const addPage=()=>{const page=document.createElement('section');page.innerHTML='<header>工安表單範本庫｜'+esc(r.projectCode||'')+' '+esc(r.project||'')+'</header><h2>'+esc(r.title)+'（'+esc(fieldFormState(r))+'）</h2>'+(r.status==='draft'?'<p style="font-size:18px;font-weight:800;color:#9a3412">草稿：未簽認、非正式核備</p>':'')+(isLendingNotice(r)?'<p style="font-size:14px;font-weight:750;color:#9a3412">第26條第3項｜非開工許可・系統內部簽名非雙方簽認</p>':'')+'<article class="permit-sheet"></article><footer></footer>';stage.append(page);pages.push(page);return page.querySelector('article');};
     await document.fonts.ready;let sheet=addPage();
+    const fits=()=>sheet.offsetHeight<=(isLendingNotice(r)?800:900)&&(!isLendingNotice(r)||sheet.getBoundingClientRect().bottom<=sheet.parentElement.getBoundingClientRect().bottom-74);
     for(const html of content(r)){const t=document.createElement('template');t.innerHTML=html;const el=t.content.firstElementChild,span=el.querySelector(':scope > span'),parts=[];
       if(span&&(span.textContent.length>350||(span.textContent.match(/\n/g)||[]).length>14)){let part='',lines=0;const flush=()=>{const b=el.cloneNode(true);b.querySelector('span').textContent=part;if(parts.length)b.querySelector('strong').textContent+='（續）';parts.push(b);part='';lines=0;};for(const ch of span.textContent){if(part.length>=350||lines>=14)flush();part+=ch;if(ch==='\n')lines++;}if(part)flush();}else parts.push(el);
-      for(const item of parts){if(!current(p,u))throw Error('帳號或專案已切換');sheet.append(item);await Promise.all([...item.querySelectorAll('img')].map(img=>img.decode()));if(sheet.offsetHeight>900){item.remove();sheet=addPage();sheet.append(item);if(sheet.offsetHeight>900)throw Error('單項內容過長');}}
+      for(const item of parts){if(!current(p,u))throw Error('帳號或專案已切換');sheet.append(item);await Promise.all([...item.querySelectorAll('img')].map(img=>img.decode()));if(!fits()){item.remove();sheet=addPage();sheet.append(item);if(!fits())throw Error('單項內容過長');}}
     }
     const out=new window.jspdf.jsPDF({unit:'mm',format:'a4'});for(const [i,section] of pages.entries()){section.querySelector('footer').textContent=fieldFormState(r)+'｜'+(i+1)+' / '+pages.length+'｜核備不等於開工許可';const canvas=await html2canvas(section,{scale:1.5,backgroundColor:'#fff',logging:false});if(!current(p,u))throw Error('帳號或專案已切換');if(i)out.addPage();out.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
     if(current(p,u))triggerBlobDownload(out.output('blob'),r.id+'-'+fieldFormState(r)+'.pdf');
    }catch(e){showToast('PDF 產生失敗：'+e.message,'error');}finally{stage?.remove();}
  }
  function search(value){const q=String(value||'').trim().toLowerCase(),cards=[...document.querySelectorAll('.field-form-library .field-form-cards .permit-row')];let n=0;for(const card of cards){card.hidden=!!q&&!card.querySelector('.record-card-copy').textContent.toLowerCase().includes(q);if(!card.hidden)n++;}const count=document.querySelector('[data-field-search-count]');if(count)count.textContent=q?'符合 '+n+' 份範本':'';}
- return {panel,search,custom,copyFromProject,open,resume,revise,view,review,attachment,pdf};
+ function entryFromLedger(id){const r=qualificationRows(ent).find(x=>x.id===id);const t=templates().find(x=>x.id===(r?.category==='person'?SITE_PERSON_ENTRY:SITE_MACHINE_ENTRY));if(r&&t)editor(t,null,null,id);}
+ function inspectSchedule(id){const r=rows().find(x=>x.id===id&&isSiteSchedule(x)&&x.status==='approved'),t=templates().find(x=>x.id===SITE_INSPECTION_RESULT);if(r&&t)editor(t,null,null,id);}
+ return {panel,search,custom,copyFromProject,open,resume,revise,view,review,attachment,pdf,entryFromLedger,inspectSchedule};
 }

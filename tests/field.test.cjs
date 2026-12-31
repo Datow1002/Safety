@@ -1020,12 +1020,12 @@ async function permitFixture(t) {
       get: async () => ({exists:true,data:()=>project}),
       collection: () => ({
         doc: id => ({id,get:async()=>({id,exists:rows.has(id),data:()=>rows.get(id)})}),
-        where: () => ({get:async()=>({docs:[]})}),
+        where: (key,op,value) => {const result={get:async()=>({docs:key==='planId'?[...rows.entries()].filter(([,v])=>v.planId===value&&v.kind==='work-plan-pdf-chunk-v1').map(([id,v])=>({id,data:()=>v})):[]})};return {...result,limit:()=>result};},
       }),
     };
     const db = {
       collection:()=>({doc:()=>root}),
-      runTransaction:async fn=>fn({get:ref=>ref.get(),set:(ref,data)=>rows.set(ref.id,data)}),
+      runTransaction:async fn=>fn({get:ref=>ref.get(),set:(ref,data)=>rows.set(ref.id,data),update:(ref,data)=>rows.set(ref.id,{...rows.get(ref.id),...data}),delete:ref=>rows.delete(ref.id)}),
     };
     window.firebase = {apps:[{}],firestore:()=>db};
     Object.assign(enterpriseState, {plan:'enterprise',user:{uid:'pm',email:project.pmEmail,name:'王工'},
@@ -1616,6 +1616,11 @@ test('one machine can serve several loads and separate work conditions, preserve
     const op2=await ops.nth(1).getAttribute('data-transport-id');
     await ops.nth(1).locator('[data-transport-ref=machines]').selectOption('M01');
     await ops.nth(1).locator('[data-transport-ref=cargo]').selectOption(secondId);
+    if(type==='moving'){
+      await modal.locator('[name=s116-scope]').selectOption('applicable');
+      await modal.locator('[name=s116-route]').fill('車輛通過工區交叉點，隔離人車動線');
+      await modal.locator('[name=s116-guide]').fill('王工：指定管制引導，通訊中斷停車');
+    }
     await modal.locator('[name=riskMethod]').selectOption('manual');
     await modal.locator('input[type=text],textarea').evaluateAll(fields=>{
       for(const field of fields)if(!field.value)field.value='設備測試';
@@ -1673,12 +1678,26 @@ test('one machine can serve several loads and separate work conditions, preserve
     assert.equal(await modal.locator('[data-transport-add]').count(),0);
     assert.equal(await modal.locator('input[type=checkbox]:checked').count(),0);
     await modal.locator('[name=start]').fill('08:00');await modal.locator('[name=end]').fill('17:00');
+    if(type==='moving'){
+      assert.equal(await modal.locator('[name=s116-scope]').inputValue(),'applicable');
+      assert.match(await modal.locator('[name=s116-guide]').inputValue(),/王工/);
+      assert.equal(await modal.locator('[name=s116-inspection]').inputValue(),'');
+      assert.equal(await modal.locator('[data-safety-confirm]').isChecked(),false);
+      await modal.locator('[name=s116-inspection]').fill('08:00 王工確認引導到位及人車路線區隔');
+    }
+
     for(const box of await modal.locator('input[type=checkbox]').all())await box.check();
     await ink(p,'permit-applicant');await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
     const permit=await p.evaluate(type=>enterpriseState.permits.find(r=>r.type===type),type);
     assert.deepEqual(permit.details.filter(x=>x.key==='machineRef').map(x=>x.ref),['M01','M01']);
     assert.deepEqual(permit.details.filter(x=>x.key==='cargoRef').map(x=>x.ref),['L01',secondId]);
     assert.equal(permit.planId,record.id);
+    if(type==='moving'){
+      assert.match(permit.details.find(x=>x.compliance==='s116-guide').value,/王工/);
+      assert.match(permit.details.find(x=>x.compliance==='s116-inspection').value,/08:00/);
+      assert.equal(permit.checks.length,2);assert.match(permit.details.find(x=>x.compliance==='s116-confirm').value,/引導人員到位/);
+    }
+
     await p.getByText('作業計畫書',{exact:true}).click();
   }
 });
@@ -2336,6 +2355,8 @@ test('professional scenario guide guides novices with optional existing routes, 
   assert.equal(await action('report').isDisabled(),true,'report not opened using unrelated local meeting');
   await mode('routine').click();
   assert.match(await panel.innerText(),/不能直接假設今日條件與昨天相同/);
+  assert.equal(await panel.locator('.workflow-guide-steps > li').count(),3);
+  assert.match(await panel.innerText(),/既有文件仍適用不必重填/);
   await mode('dangerous').click();
   assert.match(await panel.innerText(),/不會送出政府通報/);
   assert.match(await panel.innerText(),/不會判定可開工/);
@@ -2749,8 +2770,8 @@ test('工安表單範本庫 custom version, cloud draft attachments, signed subm
  await p.evaluate(()=>openProfessionalShortcut('formLibrary'));
  const module=p.locator('[data-workbench-module=formLibrary]');
  await module.waitFor();
- assert.equal(await module.locator('.field-form-cards .permit-row').count(),12);
- await module.locator('input[type=search]').fill('臨時用電');assert.equal(await module.locator('.field-form-cards .permit-row:visible').count(),1);await module.locator('input[type=search]').fill('');assert.equal(await module.locator('.field-form-cards .permit-row:visible').count(),12);
+ assert.equal(await module.locator('.field-form-cards .permit-row').count(),await p.evaluate(()=>FIELD_FORM_TEMPLATES.length));
+ await module.locator('input[type=search]').fill('臨時用電');assert.equal(await module.locator('.field-form-cards .permit-row:visible').count(),1);await module.locator('input[type=search]').fill('');assert.equal(await module.locator('.field-form-cards .permit-row:visible').count(),await p.evaluate(()=>FIELD_FORM_TEMPLATES.length));
  await module.getByRole('button',{name:'建立自訂範本',exact:true}).click();
  let modal=p.locator('dialog.field-form-modal');
  await modal.locator('[name=title]').fill('業主專用巡查表');
@@ -2799,13 +2820,13 @@ test('工安表單範本庫 custom version, cloud draft attachments, signed subm
  assert.equal(await p.locator('[data-workbench-module=plans]').getByText('業主專用巡查表',{exact:false}).count(),0);
 });
 
-test('all 12 field library templates have read-only contextual examples and no automatically selected or copied values',async t=>{
+test('all field library templates have read-only contextual examples and no automatically selected or copied values',async t=>{
  const p=await permitFixture(t);
  await p.evaluate(()=>openProfessionalShortcut('formLibrary'));
  const module=p.locator('[data-workbench-module=formLibrary]');
  await module.waitFor();
  const templates=await p.evaluate(()=>FIELD_FORM_TEMPLATES.map(t=>({id:t.id,title:t.title,count:t.fields.length,guides:t.fields.map((f,i)=>fieldFormGuide(t,f,i))})));
- assert.equal(templates.length,12);
+ assert.ok(templates.length>=16);
  assert.ok(await p.evaluate(()=>FIELD_FORM_TEMPLATES.every(t=>FIELD_FORM_GUIDES[t.id.slice(8)]?.length===t.fields.length)));
  assert.ok(templates.every(t=>t.guides.length===t.count&&t.guides.every(g=>g.help.trim().length>=6&&g.example.trim().length>=5)));
  for(const [index,template] of templates.entries()){
@@ -2813,7 +2834,7 @@ test('all 12 field library templates have read-only contextual examples and no a
   await row.getByRole('button',{name:'填寫',exact:true}).click();
   const editor=p.locator('dialog.field-form-modal');await editor.waitFor();
   const getFields=()=>editor.evaluate(form=>Array.from(form.querySelectorAll('input,select,textarea')).map(el=>[el.name,el.value,el.checked]));
-  const inputs=editor.locator('.field-form-fields :is(input,select,textarea)');
+  const inputs=editor.locator('.field-form-fields :is(input,select,textarea)[name^=v]');
   assert.equal(await inputs.count(),template.count);
   assert.ok((await inputs.evaluateAll(list=>list.map(el=>el.value))).every(v=>v===''));
   assert.equal(await editor.locator('.field-form-fields .field-form-guide').count(),template.count);
@@ -3219,7 +3240,323 @@ test('explicit private cloud field drafts recover across devices without overwri
   await p.getByRole('button',{name:'查看／清理我的雲端草稿'}).click();
   const modal=p.getByRole('dialog',{name:'我的雲端草稿'});
   await modal.waitFor();assert.match(await modal.innerText(),/稽查缺失/);
-  p.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'清除雲端草稿',exact:true}).click();
+  const acceptBoth=d=>d.accept();p.on('dialog',acceptBoth);await modal.getByRole('button',{name:'清除雲端草稿',exact:true}).click();
+  await p.waitForFunction(k=>!qaCloudFieldRows.has(k),inspBody);p.off('dialog',acceptBoth);
   await p.waitForFunction(k=>!qaCloudFieldRows.has(k),inspBody);
   await modal.getByRole('button',{name:'關閉'}).click();
+});
+
+
+test('site incident and stop / restart forms are optional, explicitly distinguish urgent reporting and actual authority; draft and A4 keep caution',async t=>{
+ const p=await permitFixture(t);
+ await p.evaluate(()=>openProfessionalShortcut('formLibrary'));
+ const lib=p.locator('[data-workbench-module=formLibrary]');await lib.waitFor();
+ const find=title=>lib.locator('.field-form-cards .permit-row').filter({hasText:title});
+ await lib.locator('input[type=search]').fill('異常及事故');
+ assert.equal(await find('職業災害初報及調查改善紀錄').count(),1);
+ await find('職業災害初報及調查改善紀錄').getByRole('button',{name:'填寫',exact:true}).click();
+ let ed=p.locator('dialog.field-form-modal[open]');await ed.waitFor();
+ assert.match(await ed.innerText(),/八小時內/);assert.match(await ed.innerText(),/不會對外送件/);
+ const official=ed.getByRole('link',{name:'職安署官方通報方式'});assert.match(await official.getAttribute('href'),/^https:\/\/www.osha.gov.tw\//);
+ assert.equal(await ed.locator('[name=v1]').inputValue(),'');
+ await ed.locator('[name=v0]').fill('虛構測試初報');
+ await ed.getByRole('button',{name:'儲存草稿',exact:true}).click();await ed.waitFor({state:'hidden'});
+ const draft=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.templateId==='builtin-incident'));
+ assert.equal(draft.status,'draft');assert.equal(draft.ink,'');assert.equal(draft.values[6],'');
+ await lib.getByRole('button',{name:'繼續編輯',exact:true}).click();ed=p.locator('dialog.field-form-modal[open]');await ed.waitFor();assert.match(await ed.innerText(),/不等待本系統存檔/);
+ assert.equal(await ed.locator('[name=v0]').inputValue(),'虛構測試初報');
+ await ed.getByRole('button',{name:'關閉',exact:true}).click();await ed.waitFor({state:'hidden'});
+ await find('停工後改善複查與復工作業紀錄').getByRole('button',{name:'填寫',exact:true}).click();ed=p.locator('dialog.field-form-modal[open]');await ed.waitFor();
+ assert.match(await ed.innerText(),/核備此表不等於復工許可/);
+ assert.equal(await ed.locator('[name=v4]').inputValue(),'');await ed.getByRole('button',{name:'關閉',exact:true}).click();
+ await lib.locator('.field-library-drafts').getByRole('button',{name:'檢視',exact:true}).click();ed=p.locator('dialog.field-form-modal[open]');await ed.waitFor();
+ assert.match(await ed.innerText(),/不會對外送件/);await ed.getByRole('button',{name:'關閉',exact:true}).click();await ed.waitFor({state:'hidden'});
+ const downloaded=p.waitForEvent('download');await lib.locator('.field-library-drafts').getByRole('button',{name:'A4 PDF',exact:true}).click();const pdf=await downloaded;
+ assert.equal(require('fs').readFileSync(await pdf.path()).subarray(0,5).toString(),'%PDF-');
+});
+
+test('site entry verifies actual evidence and ledger version; periodic inspection tracks only independently signed matching reviewed record',async t=>{
+ const p=await permitFixture(t),today=await p.evaluate(()=>getLocalDateString());
+ const person='QL-'+'1'.repeat(32),machine='QL-'+'2'.repeat(32);
+ await p.evaluate(({person,machine})=>{
+   const base={kind:QUALIFICATION_KIND,type:QUALIFICATION_TYPE,status:'qualification',company:'甲工程',version:1,revisedAt:1,disabled:false,author:'pm',submittedBy:'lead@example.test',attachments:[],cert1No:'訓練證明',cert1Expiry:'2030-12-31',cert1Ref:'原件',cert2No:'',cert2Expiry:'',cert2Ref:'',cert3No:'',cert3Expiry:'',cert3Ref:'',detail:'測試',phone:''};
+   const rows=[{...base,id:person,name:'人員甲',category:'person'},{...base,id:machine,name:'機具 M001',category:'machine'}];
+   for(const r of rows)qaPlanRows.set(r.id,r);enterpriseState.qualifications=rows;openProfessionalShortcut('qualifications');
+ },{person,machine});
+ const mod=p.locator('[data-workbench-module=qualifications]');
+ await mod.locator('details').filter({hasText:'人員甲'}).locator('summary').click();
+ await mod.locator('details').filter({hasText:'人員甲'}).getByRole('button',{name:'進場實際核對'}).click();
+ const m=p.locator('dialog.field-form-modal');await m.waitFor();
+ assert.equal(await m.locator('[name=v0]').inputValue(),'人員甲');assert.ok((await m.locator('[name=v3]').inputValue()).startsWith(person+'@v1\n'));assert.match(await m.locator('[name=v3]').inputValue(),/台帳參考快照.*訓練證明/s);
+ for(const i of [4,5,6,7,8,9])assert.equal(await m.locator('[name=v'+i+']').inputValue(),'','no auto approval/evidence');
+ await m.locator('[name=date]').fill(today);await m.locator('[name=v2]').fill('B區配管');
+ await m.locator('[name=v4]').fill('訓練證明類別、發證單位、編號及適用範圍');
+ await m.locator('[name=v5]').fill('2000-01-01');
+ await m.locator('.field-result-wrap').nth(0).getByRole('button',{name:'符合',exact:true}).click();
+ await m.locator('.field-result-wrap').nth(1).getByRole('button',{name:'符合',exact:true}).click();
+ await m.locator('[name=v8]').fill('實際查驗人乙');await m.locator('[name=v9]').fill('核對原件及處置');
+ await m.locator('[name=confirmed]').check();
+ const submit=()=>m.getByRole('button',{name:'簽認並送審',exact:true}).click();
+ await submit();assert.match(await m.locator('[role=alert]').innerText(),/已到期/);
+ await m.locator('.field-result-wrap').nth(0).getByRole('button',{name:'不符合／待改善',exact:true}).click();
+ await m.locator('[name=notes]').fill('原件已到期，待補件，不可視為進場許可。');
+ const ink=async()=>{const c=m.locator('#field-library-pad');await c.scrollIntoViewIfNeeded();const r=await c.boundingBox();await p.mouse.move(r.x+r.width*.2,r.y+r.height*.2);await p.mouse.down();await p.mouse.move(r.x+r.width*.7,r.y+r.height*.7,{steps:8});await p.mouse.up();};
+ await ink();
+ await p.evaluate(id=>qaPlanRows.set(id,{...qaPlanRows.get(id),version:2}),person);
+ await submit();await p.waitForFunction(()=>document.querySelector('dialog.field-form-modal [role=alert]')?.textContent.includes('台帳版本'));
+ assert.equal(await p.evaluate(()=>[...qaPlanRows.values()].filter(isFieldRecord).length),0);
+ await m.locator('[data-site-clear-ledger]').click();await submit();await m.waitFor({state:'hidden'});
+ const entry=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.templateId===SITE_PERSON_ENTRY));
+ assert.equal(entry.status,'pending');assert.equal(entry.values[6],'不符合／待改善');assert.equal(entry.values[3],'');
+ // Machine ledger prefill is also identity only, not actual check/expiry.
+ await p.evaluate(()=>openProfessionalShortcut('qualifications'));
+ await mod.locator('details').filter({hasText:'機具 M001'}).locator('summary').click();
+ await mod.locator('details').filter({hasText:'機具 M001'}).getByRole('button',{name:'進場實際核對'}).click();await m.waitFor();
+ assert.equal(await m.locator('[name=v0]').inputValue(),'機具 M001');assert.ok((await m.locator('[name=v3]').inputValue()).startsWith(machine+'@v1\n'));
+ for(const i of [4,5,6,7,8,9,10,11])assert.equal(await m.locator('[name=v'+i+']').inputValue(),'');
+ await m.getByRole('button',{name:'關閉',exact:true}).click();await m.waitFor({state:'hidden'});
+ const library=p.locator('[data-workbench-module=formLibrary]'),panel=library.locator('.site-compliance-summary');
+ await panel.locator('summary').click();
+ await panel.getByRole('button',{name:'建立檢查排程'}).click();await m.waitFor();
+ await m.locator('[name=date]').fill(today);
+ for(const [i,v] of Object.entries({0:'配電盤 QA-1',1:'定期檢點',2:'依確認的業主週期',3:'預定檢查人甲',4:today,5:'原始測值及照片'}))await m.locator('[name=v'+i+']').fill(v);
+ await m.locator('[name=confirmed]').check();await ink();await submit();await m.waitFor({state:'hidden'});
+ const schedule=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.templateId===SITE_INSPECTION_SCHEDULE));
+ assert.equal(schedule.status,'pending');
+ if(!(await panel.getAttribute('open')!==null))await panel.locator('summary').click();
+ assert.match(await panel.innerText(),/排程尚未核備/);
+ const approve=async(title)=>{await library.locator('.permit-row').filter({hasText:title}).getByRole('button',{name:'審核',exact:true}).click();await m.waitFor();await m.locator('[name=result]').selectOption('approved');await m.locator('[name=review]').fill('已核對內容與佐證，非開工許可');await ink();await m.getByRole('button',{name:'確認審核結果'}).click();await m.waitFor({state:'hidden'});};
+ await approve('定期檢查排程紀錄');
+ if(!(await panel.getAttribute('open')!==null))await panel.locator('summary').click();
+ assert.match(await panel.innerText(),/尚無已核備的對應檢查紀錄/);
+ await panel.getByRole('button',{name:'新增實際檢查'}).click();await m.waitFor();
+ assert.equal(await m.locator('[name=v0]').inputValue(),schedule.id);assert.equal(await m.locator('[name=v1]').inputValue(),'配電盤 QA-1');
+ assert.equal(await m.locator('[name=v6]').inputValue(),'');assert.equal(await m.locator('[name=date]').inputValue(),'');
+ await m.locator('[name=date]').fill(today);await m.locator('[name=v4]').fill('實際檢查人乙');await m.locator('[name=v5]').fill('實際查驗、測值及原始證明識別');
+ await m.locator('.field-result-wrap').getByRole('button',{name:'不符合／待改善',exact:true}).click();
+ await m.locator('[name=v7]').fill('實際異常待改善；複查另留紀錄');await m.locator('[name=notes]').fill('有缺失待改善');
+ await m.locator('[name=confirmed]').check();await ink();await submit();await m.waitFor({state:'hidden'});
+ if(!(await panel.getAttribute('open')!==null))await panel.locator('summary').click();
+ assert.match(await panel.innerText(),/已有檢查送審，尚未核備/);
+ await approve('定期檢查實際紀錄');
+ if(!(await panel.getAttribute('open')!==null))await panel.locator('summary').click();
+ assert.match(await panel.innerText(),/已有核備紀錄・待改善/);assert.match(await panel.innerText(),/實際檢查人乙/);
+ assert.equal(await p.evaluate(()=>{const rows=[...qaPlanRows.values()];return siteInspectionTracking(rows.find(r=>r.templateId===SITE_INSPECTION_SCHEDULE),rows,false).label.includes('資料尚未完整');}),true);
+ // Without any schedule, direct actual inspection uses manually entered
+ // identity, basis, actual checker and next due; it never satisfies a schedule.
+ await panel.getByRole('button',{name:'直接記錄實際檢查'}).click();await m.waitFor();
+ assert.equal(await m.locator('[name=v0]').inputValue(),'');
+ assert.equal(await m.locator('[name=v1]').isEditable(),true);await m.locator('[name=v1]').fill('配電盤 QA-1');
+ await m.locator('[name=v2]').fill('定期檢點');await m.locator('[name=date]').fill(today);
+ await m.locator('[name=v4]').fill('獨立檢查人甲');await m.locator('[name=v5]').fill('實際依據、測值、原件識別');
+ await m.locator('.field-result-wrap').getByRole('button',{name:'符合',exact:true}).click();
+ await m.locator('[name=v7]').fill('確認本次實際情況，另依確認週期安排');
+ await m.locator('[name=v8]').fill(today);await m.locator('[name=confirmed]').check();await ink();await submit();await m.waitFor({state:'hidden'});
+ const independent=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.templateId===SITE_INSPECTION_RESULT&&!r.values[0]));
+ assert.equal(independent.status,'pending');assert.equal(independent.values[8],today);
+ assert.equal(await p.evaluate(id=>{const rows=[...qaPlanRows.values()];return siteResultForSchedule(rows.find(r=>r.id===id),rows.find(r=>r.templateId===SITE_INSPECTION_SCHEDULE));},independent.id),false);
+});
+
+
+
+
+test('maintenance article57 conditional running-state plan preserves draft, requires actual permit checks and prevents scope changes',async t=>{
+  const p=await permitFixture(t);await p.evaluate(()=>setEnterpriseSubTab('permits'));
+  const modal=p.locator('.work-plan-dialog,.permit-dialog').first();
+  await p.locator('.plan-types button[onclick*="panel-loto"]').click();
+  await modal.locator('[name=s57-scope]').selectOption('not-applicable');
+  assert.deepEqual(await modal.locator('[data-permit-check-label]').allTextContents(),['已核對隔離點、個人鎖與掛牌','已確認無電及殘餘能量處置']);
+  assert.equal(await modal.locator('[data-permit-check]:checked').count(),0);
+  assert.equal(await modal.locator('[data-safety-confirm]').isChecked(),false);
+  assert.match(await modal.innerText(),/本表不是帶電電氣作業許可/);
+  await modal.getByText('關閉',{exact:true}).click();
+  await p.evaluate(()=>setEnterpriseSubTab('plans'));
+  await p.locator('.plan-types button[onclick*="panel-loto"]').click();
+  await modal.locator('[name=s57-scope]').selectOption('applicable');
+  await modal.locator('[name=s57-electrical]').selectOption('mechanical');
+  await modal.locator('[name=s57-electricalReason]').fill('純機械檢查，無帶電電氣檢修；依另行核定安全程序。');
+  await modal.locator('[name=s57-mode]').selectOption('running');
+  await modal.locator('[name=s57-continuous]').selectOption('yes');
+  assert.equal(await modal.locator('[name=s57-stop]').isEnabled(),false);
+  assert.equal(await modal.locator('[name=s57-written]').isVisible(),true);
+  await modal.locator('[name=s57-work]').fill('空調箱維修及檢查');
+  await modal.locator('[name=s57-energy]').fill('依核定程序辨識液壓、氣壓與彈簧蓄能');
+  await modal.locator('[name=s57-falling]').fill('固定配件並隔離下方區域');
+  await modal.locator('[name=s57-runningReason]').fill('特殊連續送料狀態，核對必要性及安全措施');
+  await modal.locator('[name=s57-written]').fill('依實際書面安全確認與安全機能裝置紀錄');
+  await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+  const draft=await p.evaluate(()=>enterpriseState.plans.find(r=>r.type==='panel-loto'));
+  assert.equal(draft.status,'draft');assert.equal(draft.details.find(x=>x.compliance==='s57-mode').answer,'running');
+  assert.equal(draft.details.find(x=>x.compliance==='s57-supervisor').value,'');
+  await p.locator('.permit-row').filter({hasText:draft.id}).getByRole('button',{name:'繼續編輯'}).click();
+  assert.equal(await modal.locator('[name=s57-continuous]').inputValue(),'yes');
+  assert.equal(await modal.locator('[name=s57-supervisor]').inputValue(),'');
+  await modal.locator('[name=s57-supervisor]').fill('王主管：在場監督及停工責任');
+  await modal.locator('[name=s57-procedure]').fill('依實際危害防止計畫、許可程序及勞工周知安排');
+  await modal.locator('[name=s57-inspection]').fill('計畫檢點方法、責任及不合格停工條件');
+  await modal.locator('[name=riskMethod]').selectOption('manual');
+  for(const field of await modal.locator('input[type=text],textarea,[data-person-part=name]').all()){
+    if(!await field.isVisible()||!await field.isEditable()||await field.inputValue())continue;
+    await field.fill('實際設備計畫資料');
+  }
+  await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  await ink(p,'permit-planner');
+  await modal.locator('[name=s57-electrical]').selectOption('electrical');
+  await modal.locator('[type=submit]').click();
+  assert.match(await modal.locator('[role=alert]').innerText(),/不可授權帶電電氣作業/);
+  await modal.locator('[name=s57-electrical]').selectOption('mechanical');
+  await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+  const plan=await p.evaluate(id=>qaPlanRows.get(id),draft.id);
+  assert.equal(plan.status,'pending');assert.match(plan.details.find(x=>x.compliance==='s57-supervisor').value,/王主管/);
+  const row=p.locator('.permit-row').filter({hasText:plan.id});
+  await row.getByText('檢視與審核',{exact:true}).click();assert.match(await modal.innerText(),/在場監督主管/);
+  await modal.locator('select[name=decision]').selectOption('approved');await modal.locator('[name=comment]').fill('核對計畫內容與特殊工況');
+  await ink(p,'permit-review');await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+  await row.getByText('產生作業許可',{exact:true}).click();
+  assert.equal(await modal.locator('[name=s57-mode]').inputValue(),'running');
+  assert.equal(await modal.locator('[name=s57-electrical]').inputValue(),'mechanical');
+  assert.match(await modal.locator('[data-permit-check-label]').first().innerText(),/不授權帶電電氣作業/);
+  assert.match(await modal.locator('[name=s57-supervisor]').inputValue(),/王主管/);
+  assert.equal(await modal.locator('[name=s57-procedure]').inputValue(),'');
+  assert.equal(await modal.locator('[name=s57-inspection]').inputValue(),'');
+  assert.equal(await modal.locator('[data-safety-confirm]').isChecked(),false);
+  await modal.locator('[name=start]').fill('08:00');await modal.locator('[name=end]').fill('17:00');
+  await modal.locator('[name=s57-procedure]').fill('本次依核定計畫實施，08:00 施作人員周知');
+  await modal.locator('[name=s57-inspection]').fill('08:10 王主管在場確認必要防護與安全檢點紀錄');
+  await modal.locator('[data-safety-confirm]').check();
+  await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+  const permitDraft=await p.evaluate(()=>enterpriseState.permits.find(r=>r.type==='panel-loto'));
+  assert.equal(permitDraft.status,'draft');
+  assert.match(permitDraft.details.find(x=>x.compliance==='s57-confirm').value,/草稿曾勾選/);
+  // Previously created draft titles are immutable on formal submit under existing Firestore rules.
+  await p.evaluate(id=>{const old=qaPlanRows.get(id);old.title='停送電作業許可單（LOTO）';enterpriseState.permits.find(r=>r.id===id).title=old.title;},permitDraft.id);
+  await p.evaluate(()=>setEnterpriseSubTab('permits'));
+  await p.locator('.permit-row').filter({hasText:permitDraft.id}).getByRole('button',{name:'續填草稿'}).click();
+  await modal.waitFor();
+  assert.match(await modal.locator('[name=s57-inspection]').inputValue(),/08:10/);
+  assert.equal(await modal.locator('[data-safety-confirm]').isChecked(),false);
+  await modal.locator('[name=s57-mode]').selectOption('stopped');
+  await modal.locator('[name=s57-stop]').fill('實際停機停料及上鎖標示確認');
+  for(const box of await modal.locator('[data-permit-check],[data-safety-confirm]').all())if(await box.isEnabled())await box.check();
+  await ink(p,'permit-applicant');await modal.locator('[type=submit]').click();
+  assert.match(await modal.locator('[role=alert]').innerText(),/與核准計畫不同/);
+  await modal.locator('[name=s57-mode]').selectOption('running');
+  assert.equal(await modal.locator('[data-safety-confirm]').isChecked(),false);
+  await modal.locator('[data-safety-confirm]').check();
+  await modal.locator('[name=s57-inspection]').fill('08:12 王主管重新核對本次運轉防護及監督');
+  assert.equal(await modal.locator('[data-safety-confirm]').isChecked(),false);
+  await modal.locator('[data-safety-confirm]').check();
+  for(const box of await modal.locator('[data-permit-check]').all())await box.check();
+  await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+  const permit=await p.evaluate(()=>enterpriseState.permits.find(r=>r.type==='panel-loto'));
+  assert.equal(permit.status,'pending');assert.equal(permit.planId,plan.id);assert.equal(permit.title,'停送電作業許可單（LOTO）');
+  assert.match(permit.details.find(x=>x.compliance==='s57-inspection').value,/08:12/);
+  assert.equal(permit.checks.length,2);assert.match(permit.details.find(x=>x.compliance==='s57-confirm').value,/危害防止計畫/);
+  assert.equal(permit.reviewInk,undefined);
+});
+
+
+test('draft x requires two confirmations, removes only owner draft and own PDF chunks, preserves signed and voids partial notice',async t=>{
+ const p=await permitFixture(t);
+ const ids=await p.evaluate(()=>{
+   const id='FF-'+'a'.repeat(32),foreign='FF-'+'b'.repeat(32),official='FF-'+'c'.repeat(32),chunk='PDF-'+'a'.repeat(32)+'-00',otherChunk='PDF-'+'b'.repeat(32)+'-00',notice='CN-'+'a'.repeat(32),permit='HW-'+'a'.repeat(16),plan='PL-draft-qa',coord='CM-'+'a'.repeat(32);
+   const t=FIELD_FORM_TEMPLATES.find(r=>r.id==='builtin-scaffold');
+   const owner={author:'pm',submittedBy:'lead@example.test'},base={id,kind:FIELD_RECORD_KIND,type:'field-form-record',status:'draft',title:t.title,category:t.category,templateId:t.id,templateVersion:t.version,...fieldSchema(t),values:t.fields.map(()=>''),date:'',notes:'',attachments:[],...owner,formAt:1,confirmed:false,ink:'',reviewInk:''};
+   const other={...base,id:foreign,author:'other',submittedBy:'other@example.test'};
+   const signed={...base,id:official,status:'approved',confirmed:true,ink:'ink'};
+   const mineChunk={kind:WORK_PLAN_PDF_CHUNK_KIND,planId:id,submittedBy:owner.submittedBy,data:'JVBERg==',status:'pending'},sharedChunk={...mineChunk,planId:official};
+   const waiting={id:notice,...owner,type:'contractor-notice',kind:CONTRACTOR_NOTICE_KIND,status:'waiting-recipient',issuerInk:'data:image/png;base64,'+'A'.repeat(60),recipientInk:'',confirmed:false,updatedAt:1,contractor:'虛構承商',recipientName:'測試代表',task:'合成作業',noticeDate:'2027-01-01',noticeTime:'08:00'};
+   const permitDraft={id:permit,...owner,type:'hotwork',kind:PERMIT_DRAFT_KIND,status:'draft',version:1,updatedAt:1,task:'QA 許可'};
+   const planDraft={id:plan,...owner,type:'hotwork',status:'draft',draftVersion:1,updatedAt:1,task:'QA 計畫',plannerInk:'',reviewInk:''};
+   const coordDraft={id:coord,...owner,kind:COORDINATION_KIND,type:COORDINATION_TYPE,status:'draft',confirmed:false,organizerInk:'',updatedAt:1,location:'QA 協調'};
+   for(const row of [base,other,signed,waiting,permitDraft,planDraft,coordDraft])qaPlanRows.set(row.id,row);qaPlanRows.set(chunk,mineChunk);qaPlanRows.set(otherChunk,sharedChunk);
+   Object.assign(enterpriseState,{formLibrary:[base,other,signed],plans:[waiting,planDraft,coordDraft],permits:[permitDraft]});openProfessionalShortcut('formLibrary');
+   return {id,foreign,official,chunk,otherChunk,notice,permit,plan,coord};
+ });
+ let lib=p.locator('[data-workbench-module=formLibrary]');
+ assert.equal(await lib.locator('.draft-delete-btn').count(),1);
+ const messages=[];let mode='cancel1';const handler=async d=>{messages.push(d.message());if(mode==='cancel1'||(mode==='cancel2'&&/第 2／2/.test(d.message())))await d.dismiss();else await d.accept();};
+ p.on('dialog',handler);
+ await lib.locator('.draft-delete-btn').click();await p.waitForTimeout(100);
+ assert.equal(messages.length,1);assert.ok(await p.evaluate(id=>qaPlanRows.has(id),ids.id));
+ mode='cancel2';messages.length=0;await lib.locator('.draft-delete-btn').click();await p.waitForTimeout(100);
+ assert.equal(messages.length,2);assert.ok(await p.evaluate(id=>qaPlanRows.has(id),ids.id));
+ mode='ok';messages.length=0;await lib.locator('.draft-delete-btn').click();
+ await p.waitForFunction(id=>!qaPlanRows.has(id),ids.id);assert.equal(messages.length,2);
+ assert.equal(await p.evaluate(id=>qaPlanRows.has(id),ids.chunk),false);
+ for(const id of [ids.foreign,ids.official,ids.otherChunk])assert.ok(await p.evaluate(id=>qaPlanRows.has(id),id));
+ for(const [module,id] of [['plans',ids.plan],['permits',ids.permit],['coordination',ids.coord]]){
+   await p.evaluate(module=>openProfessionalShortcut(module),module);
+   await p.locator('[data-workbench-module='+module+'] .draft-delete-btn').click();
+   await p.waitForFunction(id=>!qaPlanRows.has(id),id);
+ }
+ await p.evaluate(()=>openProfessionalShortcut('notices'));
+ const notices=p.locator('[data-workbench-module=notices]');
+ // If the browser has a known QR ticket, cannot discard before normal close flow.
+ await p.evaluate(id=>sessionStorage.setItem('safesite-cn-qr-v1:pm:site:'+id,'test'),ids.notice);
+ messages.length=0;await notices.getByRole('button',{name:'作廢待簽單'}).click();await p.waitForTimeout(100);
+ assert.equal(messages.length,0);assert.equal(await p.evaluate(id=>qaPlanRows.get(id).status,ids.notice),'waiting-recipient');
+ await p.evaluate(id=>sessionStorage.removeItem('safesite-cn-qr-v1:pm:site:'+id),ids.notice);
+ await notices.getByRole('button',{name:'作廢待簽單'}).click();
+ await p.waitForFunction(id=>qaPlanRows.get(id).status==='voided',ids.notice);
+ assert.match(await p.evaluate(id=>qaPlanRows.get(id).issuerInk,ids.notice),/^data:image\/png/);
+ assert.equal(await notices.locator('.draft-delete-btn').count(),0);
+ assert.match(await notices.innerText(),/已作廢待簽單/);
+ // Simulate a concurrent update after both confirmations but before transaction.
+ const racing=await p.evaluate(()=>{
+   const id='FF-'+'d'.repeat(32),base=qaPlanRows.get('FF-'+'b'.repeat(32));
+   const row={...base,id,author:'pm',submittedBy:'lead@example.test',formAt:10};
+   qaPlanRows.set(id,row);enterpriseState.formLibrary=[row,...enterpriseState.formLibrary];openProfessionalShortcut('formLibrary');
+   const db=firebase.firestore(),tx=db.runTransaction;db.runTransaction=async fn=>{qaPlanRows.set(id,{...qaPlanRows.get(id),formAt:11,notes:'另一裝置修改'});return tx(fn);};return id;
+ });
+ mode='ok';messages.length=0;await p.locator('[data-workbench-module=formLibrary] .draft-delete-btn').click();
+ await p.waitForFunction(id=>qaPlanRows.get(id)?.formAt===11,racing);
+ assert.equal(await p.evaluate(id=>qaPlanRows.get(id).notes,racing),'另一裝置修改');
+ assert.equal(messages.length,2);p.off('dialog',handler);
+});
+
+test('local daily/inspection draft X is scoped to account/project and requires both confirmations',async t=>{
+  const p=await permitFixture(t);
+  await p.evaluate(()=>{
+    const prefix='tbm_dl_draft_pm::site::';
+    localStorage.setItem(prefix+'2027-01-01',JSON.stringify({savedAt:1,workItems:'甲'}));
+    localStorage.setItem(prefix+'2027-01-02',JSON.stringify({savedAt:2,workItems:'乙'}));
+    localStorage.setItem('tbm_insp_draft_pm::site::inspection',JSON.stringify({savedAt:3,description:'稽查'}));
+    localStorage.setItem('tbm_dl_draft_pm::other::2027-01-01',JSON.stringify({savedAt:4,workItems:'其他案'}));
+    localStorage.setItem('tbm_dl_draft_other::site::2027-01-01',JSON.stringify({savedAt:5,workItems:'其他帳號'}));
+    openProfessionalWorkbenchHome();
+  });
+  const draft=p.locator('#workbenchDrafts');await draft.locator('summary').click();
+  let n=0;const handler=async d=>{n++;if(n===2)await d.dismiss();else await d.accept();};
+  p.on('dialog',handler);
+  await draft.getByRole('button',{name:'刪除本機施工日誌草稿 2027-01-01',exact:true}).click();
+  assert.equal(n,2);assert.ok(await p.evaluate(()=>localStorage.getItem('tbm_dl_draft_pm::site::2027-01-01')));
+  p.off('dialog',handler);const accept=d=>d.accept();p.on('dialog',accept);
+  await draft.getByRole('button',{name:'刪除本機施工日誌草稿 2027-01-01',exact:true}).click();
+  assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_dl_draft_pm::site::2027-01-01')),null);
+  for(const key of ['tbm_dl_draft_pm::site::2027-01-02','tbm_insp_draft_pm::site::inspection','tbm_dl_draft_pm::other::2027-01-01','tbm_dl_draft_other::site::2027-01-01'])assert.ok(await p.evaluate(key=>localStorage.getItem(key),key));
+  if(!await draft.evaluate(el=>el.open))await draft.locator('summary').click();
+  await draft.getByRole('button',{name:'刪除本機稽查草稿',exact:true}).click();
+  assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_insp_draft_pm::site::inspection')),null);p.off('dialog',accept);
+});
+
+test('local unsigned TBM draft x uses two confirmations, leaves signed copies unaltered',async t=>{
+ const p=await permitFixture(t);
+ const ids=await p.evaluate(()=>{
+   const m=createDefaultMeeting(false),other=createDefaultMeeting(false);
+   m.projectName='Synthetic unsigned';m.signatures=[];other.projectName='Synthetic signed';
+   other.signatures=[{name:'Synthetic signature'}];savedMeetings=[m,other];renderSavedRecordsList();switchTab(4);return {draft:m.docNo,other:other.docNo};
+ });
+ const buttons=p.locator('#savedRecordsList .draft-delete-btn');
+ assert.equal(await buttons.count(),1);
+ p.once('dialog',d=>d.dismiss());await buttons.first().click();
+ assert.ok(await p.evaluate(id=>savedMeetings.some(m=>m.docNo===id),ids.draft));
+ p.once('dialog',d=>d.accept());await buttons.first().click();
+ assert.match(await p.locator('#confirmDialogTitle').innerText(),/第 2／2 階段/);
+ await p.locator('[onclick="resolveConfirmDialog(false)"]').click();
+ assert.ok(await p.evaluate(id=>savedMeetings.some(m=>m.docNo===id),ids.draft));
+ p.once('dialog',d=>d.accept());await buttons.first().click();
+ await p.locator('[onclick="resolveConfirmDialog(true)"]').click();
+ await p.waitForFunction(id=>!savedMeetings.some(m=>m.docNo===id),ids.draft);
+ assert.ok(await p.evaluate(id=>savedMeetings.some(m=>m.docNo===id),ids.other));
 });

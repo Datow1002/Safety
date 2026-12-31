@@ -43,7 +43,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
       '<h3>共同作業協調歷次紀錄</h3>'+
       (ent.detailErrors?.includes('plans')?'<p role="alert">讀取失敗，請重新整理。</p>':rows.map(row=>{
         const id=eventArg(row.id);
-        return '<div class="permit-row"><div class="record-card-copy"><strong>'+esc(row.meetingDate||'日期未填')+'｜'+esc(row.location||'地點未填')+'</strong><small>'+esc(row.scope||'作業範圍未填')+'</small><small>'+esc(status(row))+'｜'+esc(row.id)+'</small></div>'+
+        return '<div class="permit-row'+(writable(p)&&own(row,ent.user)?' draft-delete-card':'')+'">'+(writable(p)&&own(row,ent.user)?draftDeleteButton('coordination',row.id):'')+'<div class="record-card-copy"><strong>'+esc(row.meetingDate||'日期未填')+'｜'+esc(row.location||'地點未填')+'</strong><small>'+esc(row.scope||'作業範圍未填')+'</small><small>'+esc(status(row))+'｜'+esc(row.id)+'</small></div>'+
           action('檢視',"workPermits.coordination.view('"+id+"')")+action(row.status==='signed'?'A4 PDF':'下載 A4（紙本）',"workPermits.coordination.pdf('"+id+"')")+
           (writable(p)&&own(row,ent.user)?action('繼續編輯',"workPermits.coordination.resume('"+id+"')",true):'')+'</div>';
       }).join('')||'<p>尚無共同作業協調紀錄。</p>')+

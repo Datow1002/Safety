@@ -461,6 +461,15 @@ function openConfirmDialog(title, message, onConfirm) {
   modal.classList.add('flex');
 }
 
+// All draft destruction is two explicit decisions, never implied by closing an editor.
+function confirmDraftDeletion(title, detail, finalDetail='確認後無法復原此草稿；正式紀錄不受影響。'){
+  return confirm('第 1／2 階段｜'+title+'\n'+detail+'\n要繼續嗎？') &&
+    confirm('第 2／2 階段｜最後確認\n'+finalDetail+'\n確定執行？');
+}
+function draftDeleteButton(kind,id,label='刪除草稿'){
+  return '<button type="button" class="draft-delete-btn" title="'+escapeHtml(label)+'" aria-label="'+escapeHtml(label)+'" onclick="deleteProjectDraft(\''+eventArg(kind)+'\',\''+eventArg(id)+'\')">×</button>';
+}
+
 function resolveConfirmDialog(accepted) {
   const modal = document.getElementById('confirmDialogModal');
   modal.classList.add('hidden');
@@ -993,16 +1002,20 @@ function confirmCreateNewMeeting() {
   });
 }
 
-function deleteSavedMeeting(docNo) {
+function isUnsignedMeetingDraft(m){
+  return !!m&&Array.isArray(m.signatures)&&!m.signatures.length&&!m.deletedSignatureIds?.length&&!m.relayRevision&&!m.relayKey&&!m.relayOwnerUid;
+}
+function deleteSavedMeeting(docNo,draftOnly=false) {
   const target=window.savedMeetings.find(m=>m.docNo===docNo);
   if (!target) return;
+  if(draftOnly&&(!isUnsignedMeetingDraft(target)||!confirm('第 1／2 階段｜刪除未簽名的本機工具箱會議草稿\n單號 '+formatDisplayDocNo(docNo)+'\n僅刪除本機／個人同步副本，不刪除企業正式歸檔。要繼續嗎？')))return;
   const basis=JSON.stringify(target);
-  return openConfirmDialog('刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, async () => {
+  return openConfirmDialog(draftOnly?'第 2／2 階段｜最後確認刪除草稿':'刪除歷史紀錄', `確定要刪除單號「${formatDisplayDocNo(docNo)}」的紀錄嗎？`, async () => {
     if (window.deletingHistory) return showToast('正在儲存上一筆刪除，請稍後再試。','info');
     const current = window.currentMeeting;
     const replacing = current.docNo === docNo;
     const latest = window.savedMeetings.find(m => m.docNo === docNo);
-    if (JSON.stringify(latest) !== basis || (replacing && JSON.stringify(current) !== basis))
+    if (JSON.stringify(latest) !== basis || (draftOnly&&!isUnsignedMeetingDraft(latest)) || (replacing && JSON.stringify(current) !== basis))
       return showToast('會議已更新，請重新確認後再刪除。','info');
     const docRemovals = new Map(window.docRemovals || []);
     const signatures = latest.signatures || [];
@@ -1143,11 +1156,13 @@ function renderSavedRecordsList() {
     visible
       .map((m) => {
         const isCurrent = m.docNo === curDoc;
+        const draft=isUnsignedMeetingDraft(m);
         const isExpiredFree = typeof window.isMeetingExpiredForFree === 'function' && window.isMeetingExpiredForFree(m);
         return `
             <div class="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl border transition ${
               isCurrent ? 'bg-amber-50/50 border-amber-400' : 'bg-white border-slate-200 hover:border-slate-300'
-            }">
+            } ${draft?'draft-delete-card':''}">
+                ${draft?`<button type="button" class="draft-delete-btn" title="刪除本機會議草稿" aria-label="刪除本機會議草稿" onclick="deleteSavedMeeting('${eventArg(m.docNo)}',true)">×</button>`:''}
                 <div class="min-w-0 record-card-copy">
                     <div class="flex items-center gap-2 record-title-row">
                         <span class="text-xs font-bold text-slate-900 record-card-title">${escapeHtml(m.projectName || '（未填寫工程名稱）')}</span>
@@ -1161,7 +1176,7 @@ function renderSavedRecordsList() {
                 <div class="flex items-center gap-1.5 record-card-actions">
                     <button type="button" onclick="cloneMeetingAsToday('${eventArg(m.docNo)}')" class="bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold px-2.5 py-1.5 rounded-lg text-xs" title="複製工程與危害為今日新單">複製為今日</button>
                     ${isExpiredFree ? `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}'); switchTab(3);" class="bg-slate-700 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">查閱／PDF</button>` : `<button type="button" onclick="loadSavedMeetingByDocNo('${eventArg(m.docNo)}'); switchTab(1);" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3 py-1.5 rounded-lg text-xs">載入</button>`}
-                    <button type="button" onclick="deleteSavedMeeting('${eventArg(m.docNo)}')" class="bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 font-semibold px-2.5 py-1.5 rounded-lg text-xs">刪除</button>
+                    ${draft?'':`<button type="button" onclick="deleteSavedMeeting('${eventArg(m.docNo)}')" class="bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 border border-slate-200 font-semibold px-2.5 py-1.5 rounded-lg text-xs">刪除本機副本</button>`}
                 </div>
             </div>
         `;

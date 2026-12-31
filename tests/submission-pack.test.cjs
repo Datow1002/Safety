@@ -174,3 +174,27 @@ test('professional workbench distinguishes own unfinished drafts from documents 
   assert.match(await card.innerText(),/計畫與許可/);
   assert.equal(await p.evaluate(()=>qaWrites.length),0);
 });
+
+test('local submission pack X requires two confirms, cancel preserves draft and clear never writes to cloud',async t=>{
+ const {p,modal}=await fixture(t);
+ await modal.locator('[name=packTitle]').fill('Synthetic local draft');
+ await modal.getByRole('button',{name:'儲存本機草稿'}).click();
+ await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('本機草稿已儲存'));
+ let n=0,settleSecond;const secondDismissed=new Promise(resolve=>{settleSecond=resolve;});
+ const denySecond=async d=>{n++;if(n===2){await d.dismiss();settleSecond();}else await d.accept();};
+ const timeout=new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('second delete confirmation did not appear')),15000);secondDismissed.then(()=>clearTimeout(timer));});
+ p.on('dialog',denySecond);
+ await modal.getByRole('button',{name:'刪除本機草稿',exact:true}).click();
+ await Promise.race([secondDismissed,timeout]);
+ await p.waitForFunction(()=>!document.querySelector('dialog[aria-label="整合送審文件包"] form').inert);
+ p.off('dialog',denySecond);assert.equal(n,2);
+ p.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'載入本機草稿',exact:true}).click();
+ await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('已載入本機草稿'));
+ const accept=d=>d.accept();p.on('dialog',accept);
+ await modal.getByRole('button',{name:'刪除本機草稿',exact:true}).click();
+ await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('已刪除本機草稿'));
+ p.off('dialog',accept);assert.equal(await modal.locator('[name=packTitle]').inputValue(),'Synthetic local draft');
+ p.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'載入本機草稿',exact:true}).click();
+ await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('沒有本機草稿'));
+ assert.equal(await p.evaluate(()=>qaWrites.length),0);
+});

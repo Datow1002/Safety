@@ -71,10 +71,10 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
     ? '注意：告知時間不早於預定開工，不能視為已完成事前告知。'
     : row.method===methodOptions[0]&&row.noticeDate>row.contractDate
       ? '注意：文件告知日期晚於交付承攬日期，請確認實際告知時點及紀錄。' : '已記錄所填實際日期；仍須核對告知、評估與現場執行情況。';
-  const stateLabel=row=>row.status==='signed'?'雙方簽認紀錄':row.status==='waiting-recipient'?'已存・待承攬商簽認':'未簽認草稿';
+  const stateLabel=row=>row.status==='voided'?'已作廢待簽單（保留原告知人簽名）':row.status==='signed'?'雙方簽認紀錄':row.status==='waiting-recipient'?'已存・待承攬商簽認':'未簽認草稿';
   const ownDraft=(row,user)=>isNoticeDraft(row)&&row.author===user?.uid&&row.submittedBy===user?.email;
   function panel(project){
-    const rows=ent.plans.filter(isContractorNotice);
+    const all=ent.plans.filter(isContractorNotice),rows=all.filter(row=>row.status!=='voided'),voided=all.filter(row=>row.status==='voided');
     const codeCounts=new Map();
     for(const row of rows){const code=noticeDisplayCode(row.id);codeCounts.set(code,(codeCounts.get(code)||0)+1);}
 
@@ -85,7 +85,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
         const signed=row.status==='signed',own=ownDraft(row,ent.user);
         const id=eventArg(row.id);
         let localQr=false;try{localQr=row.author===ent.user?.uid&&!!sessionStorage.getItem('safesite-cn-qr-v1:'+ent.user.uid+':'+project.id+':'+row.id);}catch{}
-        return '<div class="permit-row" data-notice-id="'+esc(row.id)+'"><div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(row.recipientName||'負責人未填')+'</strong><small>'+esc(row.task||'作業名稱未填')+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>'+esc(stateLabel(row))+'・<span title="'+esc(row.id)+'">'+esc(noticeDisplayCode(row.id))+'</span></small>'+(codeCounts.get(noticeDisplayCode(row.id))>1?'<small>短碼相同，請核對承攬商、日期及完整識別碼。</small>':'')+'</div>'+
+        return '<div class="permit-row'+(writable(project)&&own?' draft-delete-card':'')+'" data-notice-id="'+esc(row.id)+'">'+(writable(project)&&own?draftDeleteButton('notice',row.id,row.status==='waiting-recipient'?'作廢待簽單':'刪除草稿'):'')+'<div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(row.recipientName||'負責人未填')+'</strong><small>'+esc(row.task||'作業名稱未填')+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>'+esc(stateLabel(row))+'・<span title="'+esc(row.id)+'">'+esc(noticeDisplayCode(row.id))+'</span></small>'+(codeCounts.get(noticeDisplayCode(row.id))>1?'<small>短碼相同，請核對承攬商、日期及完整識別碼。</small>':'')+'</div>'+
           action('檢視',"workPermits.notices.view('"+id+"')")+
           action(signed?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+id+"')")+
           (writable(project)&&signed?action('依此重開新版',"workPermits.notices.edit('"+id+"')")+action('建立共同作業協調',"workPermits.coordination.start('"+id+"')")+action('帶入 TBM',"startWorkDay('project','',[],'',true,'"+id+"')",true):'')+
@@ -93,6 +93,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
           (writable(project)&&((own&&row.status==='waiting-recipient')||localQr)?action(own&&row.status==='waiting-recipient'?'QR 遠端回簽':'QR 暫存清理',"workPermits.notices.qrReturn('"+id+"')",true):'')+
           '</div>';
       }).join('')||'<p>尚無行前危害告知紀錄。</p>')+
+      (voided.length?'<details class="work-guide-banner"><summary>已作廢待簽單（'+voided.length+' 筆）</summary><p>原告知人簽認內容保留唯讀；本單不能續簽、產生 QR、帶入 TBM 或協調。</p>'+voided.map(row=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(noticeDisplayCode(row.id))+'</strong><small>已作廢・非正式雙方告知</small></div>'+action('檢視',"workPermits.notices.view('"+eventArg(row.id)+"')")+'</div>').join('')+'</details>':'')+
       (ent.partialDetails?.includes('plans')?action('載入完整紀錄','loadAllProjectDetails()'):'')+'</div>';
   }
   let opening=false;
@@ -282,16 +283,16 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
       if(current(project,user)&&form.isConnected)triggerBlobDownload(blob,pdfName(row));
     }catch(e){form.querySelector('[role=alert]').textContent=e.message;}finally{paper.disabled=false;}};
   }
-  const pdfName=row=>noticeDisplayCode(row.id)+(row.status==='signed'?'':complete(row)?'-待紙本簽認':'-草稿未填完')+'.pdf';
-  const pdfState=row=>row.status==='signed'?'雙方簽認紀錄':!complete(row)?'未填完草稿・僅供補填':row.status==='waiting-recipient'?'告知人已簽・待承攬商紙本親簽・未完成':'待紙本簽認・未完成';
+  const pdfName=row=>noticeDisplayCode(row.id)+(row.status==='voided'?'-已作廢':row.status==='signed'?'':complete(row)?'-待紙本簽認':'-草稿未填完')+'.pdf';
+  const pdfState=row=>row.status==='voided'?'已作廢・不得簽認或作為開工依據':row.status==='signed'?'雙方簽認紀錄':!complete(row)?'未填完草稿・僅供補填':row.status==='waiting-recipient'?'告知人已簽・待承攬商紙本親簽・未完成':'待紙本簽認・未完成';
   function sections(row){
     const line=(key,val)=>'<div><strong>'+esc(key)+'</strong><span>'+esc(val)+'</span></div>';
     const sign=(label,ink)=>'<div><strong>'+esc(label)+'</strong>'+(imageSource(ink)?'<img style="max-height:72px;max-width:100%" alt="'+esc(label)+'" src="'+imageSource(ink)+'">':'<span style="min-height:70px;display:block">待紙本親簽：________________　　日期：_______________</span>')+'</div>';
-    return [line('工程專案',[row.projectCode,row.project].filter(Boolean).join(' ｜ ')),...keys.map(key=>line(labels[key],row[key]||'＿＿＿＿＿＿')),line('時點提醒',timing(row)),line('前版告知單',row.previousId?noticeDisplayCode(row.previousId):'初版'),line('雙方確認',(row.status==='signed'?'已完成本系統雙方簽認。':'尚未完成本系統雙方簽認；列印後須由實際雙方確認並親簽，自行留存紙本正本。')+' 實際告知、風險評估與後續執行應據實辦理。本單不是作業許可，不取代每日 TBM。'),sign('交付承攬方告知人簽名',row.issuerInk),sign('承攬商代表人／代理人簽名',row.status==='signed'?row.recipientInk:''),line('建立時間',row.submittedAt),line('文件版本時間',row.updatedAt?new Date(row.updatedAt).toISOString():'未記錄')];
+    return [line('工程專案',[row.projectCode,row.project].filter(Boolean).join(' ｜ ')),...keys.map(key=>line(labels[key],row[key]||'＿＿＿＿＿＿')),line('時點提醒',timing(row)),line('前版告知單',row.previousId?noticeDisplayCode(row.previousId):'初版'),line('雙方確認',(row.status==='voided'?'已作廢；保留原告知人已簽內容，不得續簽。':row.status==='signed'?'已完成本系統雙方簽認。':'尚未完成本系統雙方簽認；列印後須由實際雙方確認並親簽，自行留存紙本正本。')+' 實際告知、風險評估與後續執行應據實辦理。本單不是作業許可，不取代每日 TBM。'),sign('交付承攬方告知人簽名',row.issuerInk),row.status==='voided'?line('承攬商代表人／代理人簽名','未完成・已作廢，不得續簽'):sign('承攬商代表人／代理人簽名',row.status==='signed'?row.recipientInk:''),line('建立時間',row.submittedAt),line('文件版本時間',row.updatedAt?new Date(row.updatedAt).toISOString():'未記錄')];
   }
   function view(id){const row=find(id),project=getProj(),user=ent.user;if(!row||!current(project,user))return;dialog(CONTRACTOR_NOTICE_TITLE,'<p>告知單號：<strong>'+esc(noticeDisplayCode(id))+'</strong> ｜ '+esc(stateLabel(row))+'</p><details><summary>查看完整識別碼（追溯用）</summary><p>'+esc(id)+'</p>'+ (row.previousId?'<p>前版：'+esc(row.previousId)+'</p>':'')+'</details>'+
-    (row.status!=='signed'?'<p class="work-guide-banner">未完成雙方簽認；不是正式告知紀錄。</p>':'')+'<article class="permit-sheet">'+sections(row).join('')+'</article>'+
-    action(row.status==='signed'?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+eventArg(id)+"')"));}
+    (row.status==='voided'?'<p class="work-guide-banner">已作廢，不得續簽或作為開工依據；保留原始告知人簽認。</p>':row.status!=='signed'?'<p class="work-guide-banner">未完成雙方簽認；不是正式告知紀錄。</p>':'')+'<article class="permit-sheet">'+sections(row).join('')+'</article>'+
+    (action(row.status==='voided'?'下載作廢 A4':row.status==='signed'?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+eventArg(id)+"')")));}
   async function buildPdf(row,stillCurrent){
     const stage=document.createElement('div');stage.className='plan-print';document.body.appendChild(stage);
     const pages=[];const addPage=()=>{const p=document.createElement('section');p.innerHTML='<header>'+CONTRACTOR_NOTICE_TITLE+'｜'+esc(noticeDisplayCode(row.id))+'</header><h2>'+CONTRACTOR_NOTICE_TITLE+'（'+esc(pdfState(row))+'）</h2><article class="permit-sheet"></article><footer></footer>';stage.append(p);pages.push(p);return p.querySelector('article');};
@@ -311,7 +312,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
   }
   async function pdf(id){const p=getProj(),u=ent.user;if(!current(p,u))return;try{
     const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'});
-    const row=snap.data();if(!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!isContractorNotice(row)||!['draft','waiting-recipient','signed'].includes(row.status)||!current(p,u))throw Error('未取得最新告知紀錄。');
+    const row=snap.data();if(!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!isContractorNotice(row)||!['draft','waiting-recipient','signed','voided'].includes(row.status)||!current(p,u))throw Error('未取得最新告知紀錄。');
     const blob=await buildPdf(row,()=>current(p,u));if(current(p,u))triggerBlobDownload(blob,pdfName(row));
   }catch(e){showToast('告知單匯出失敗：'+e.message,'error');}}
   // The QR receipt module performs the explicit host review and authenticates
