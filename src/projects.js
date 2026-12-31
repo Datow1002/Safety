@@ -1827,6 +1827,18 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   // project, plan, permit, log and TBM flows and their existing authorization checks.
   window.openProfessionalShortcut = function (target) {
     if (!ent.user || !window.isEnterprisePlanActive()) return;
+    if(target==='prepare')return window.professionalWorkflowGuide?.focus();
+    if(target==='drafts'||target==='pending'){
+      window.openProfessionalWorkbenchHome();
+      requestAnimationFrame(()=>{
+        const section=byId(target==='drafts'?'workbenchDrafts':'workbenchPending');
+        if(!section)return;
+        if(section.tagName==='DETAILS')section.open=true;
+        section.scrollIntoView({block:'start',behavior:'auto'});
+        section.querySelector('summary,h3')?.focus({preventScroll:true});
+      });
+      return;
+    }
     if(target==='continue'){
       const p=getProj(),m=window.currentMeeting;
       if(p&&m?.enterpriseProjectId===p.id&&m.date===getLocalDateString())return switchTab(1);
@@ -1844,6 +1856,17 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if(target==='create')byId('entNewProjName')?.focus();
       if(target==='join')byId('entJoinCodeInput')?.focus();
     });
+  };
+  window.resumeWorkbenchDailyDraft=function(date){
+    if(!ent.user||!window.isEnterprisePlanActive()||!getProj()||isArchived(getProj())||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+    window.setDailyLogDate(date);
+    window.openProfessionalShortcut('dailylog');
+  };
+  window.toggleWorkbenchLargeText=function(){
+    const mode=document.documentElement.dataset.fontScale||'auto';
+    applyUserFontScale(mode==='auto'?'lg':'auto');
+    renderProfessionalWorkbench();
+    byId('workbenchFontToggle')?.focus({preventScroll:true});
   };
   const WORKBENCH_GROUPS = [
     ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
@@ -1883,7 +1906,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }
     if(window.activeTab!==5){mount.replaceChildren();return;}
     const esc=escapeHtml,p=getProj();
-    const button=(label,target,primary=false,disabled=false)=>'<button type="button" class="workbench-action'+(primary?' primary':'')+'" onclick="openProfessionalShortcut(\''+target+'\')" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
+    const button=(label,target,primary=false,disabled=false)=>'<button type="button" class="workbench-action'+(primary?' primary':'')+'" data-workbench-target="'+esc(target)+'" onclick="openProfessionalShortcut(\''+target+'\')" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
     const account='<details class="workbench-account"><summary>帳號與同步</summary><p>'+esc(ent.user.name||'')+'（'+esc(ent.user.email||'')+'）　企業版</p><div class="workbench-account-actions"><button type="button" class="workbench-action" onclick="refreshEnterpriseProjects()" '+(ent.busy?'disabled':'')+'>重新整理</button><button type="button" class="workbench-action" onclick="signOutEnterpriseAccount()">登出</button><button type="button" class="workbench-action workbench-danger" onclick="deleteEnterpriseAccount()">刪除帳號</button></div></details>';
     if(!p){
       mount.innerHTML='<section class="saas-card workbench-start"><h2>專業工作台</h2><p class="text-sm text-slate-600">'+(ent.busy?'正在載入企業專案…':'第一次使用？先建立工程專案或加入既有小組。')+'</p>'+(ent.workbenchView==='module'?'<button type="button" class="workbench-action" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button>':'<div class="workbench-quick">'+button('建立第一個工程專案','create',true,ent.busy)+button('輸入邀請碼加入工程','join',false,ent.busy)+'</div>')+account+'</section>';
@@ -1913,12 +1936,22 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       ['formLibrary','工安表單',(ent.formLibrary||[]).filter(row=>ownDraft(row)&&isFieldRecord(row)&&row.status==='draft').length,'formLibrary']
     ];
     const draftTotal=draftGroups.reduce((sum,g)=>sum+g[2],0);
-    const draftSummary=draftTotal||loading||['plans','permits','formLibrary'].some(k=>ent.partialDetails?.includes(k)||ent.detailErrors?.includes(k))
-      ? '<details class="workbench-first-guide"><summary>我的草稿／待簽認（'+esc(displayCount(['plans','permits','formLibrary'],draftTotal))+' 筆）</summary><p>未送審或未完成簽認的單據，不計入正式核備。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div></details>'
-      : '';
+    const draftValue=displayCount(['plans','permits','formLibrary'],draftTotal);
+    // Only current user's current project's local draft keys; no reading the contents or other projects.
+    const localPrefix=ent.user.uid+'::'+p.id+'::';
+    const dates=new Set();let hasInspection=false;
+    try{
+      for(let i=0;i<localStorage.length;i++){
+        const key=localStorage.key(i)||'',daily='tbm_dl_draft_'+localPrefix;
+        if(key.startsWith(daily)&&/^\d{4}-\d{2}-\d{2}$/.test(key.slice(daily.length)))dates.add(key.slice(daily.length));
+        if(key==='tbm_insp_draft_'+localPrefix+'inspection')hasInspection=true;
+      }
+    }catch{}
+    const localDraftLinks=[...dates].sort().reverse().map(date=>'<button type="button" class="workbench-action" data-draft-date="'+esc(date)+'" onclick="resumeWorkbenchDailyDraft(this.dataset.draftDate)" '+(restricted?'disabled':'')+'>施工日誌｜'+esc(date)+'</button>').join('')+(hasInspection?button('稽查缺失（本機草稿）','inspections',false,restricted):'');
+    const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>草稿尚未送審，待簽認不等於正式完成。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div>'+(localDraftLinks?'<p>本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'</details>';
     const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
     const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
-    const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
+    const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans','pending'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
     const currentGroup=ent.workbenchView==='home'?WORKBENCH_GROUPS[0]:WORKBENCH_GROUPS.find(x=>x[2].some(y=>y[0]===ent.activeSubTab))||WORKBENCH_GROUPS[3];
     const revealSelectedGroup=()=>requestAnimationFrame(()=>{
       const nav=mount.querySelector('.workbench-subnav'),active=nav?.querySelector('[aria-current=page]');
@@ -1927,32 +1960,39 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       else if(a.left<r.left)nav.scrollLeft-=r.left-a.left+5;
     });
     const subnav='<nav class="workbench-subnav" aria-label="專案功能">'+WORKBENCH_GROUPS.map(x=>'<button type="button" aria-current="'+(x[0]===currentGroup[0]?'page':'false')+'" onclick="openProfessionalGroup(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</nav>';
-    const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><p class="workbench-muted">目前專案</p><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
+    const fontLarge=document.documentElement.dataset.fontScale!=='auto'&&!!document.documentElement.dataset.fontScale;
+    const fontToggle='<button id="workbenchFontToggle" type="button" class="workbench-action workbench-font-toggle" aria-pressed="'+fontLarge+'" onclick="toggleWorkbenchLargeText()">'+(fontLarge?'恢復標準字':'放大文字')+'</button>';
+    const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><div class="workbench-project-meta"><p class="workbench-muted">目前專案</p>'+fontToggle+'</div><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
     if(ent.workbenchView==='module'){
       if(ent.workbenchProjectForm){mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>建立或加入工程專案</h2><button type="button" class="workbench-link" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div>'+guide.moduleBar('projectForm')+'</section>';revealSelectedGroup();return;}
       mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>'+esc(currentGroup[1])+'</h2><button class="workbench-link" type="button" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div><div class="workbench-module-links">'+currentGroup[2].map(x=>'<button type="button" aria-current="'+(x[0]===ent.activeSubTab?'page':'false')+'" class="workbench-action" onclick="setEnterpriseSubTab(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>'+guide.moduleBar(ent.activeSubTab)+'</section>';
       revealSelectedGroup();return;
     }
-    mount.innerHTML=head+
-      '<div class="workbench-title"><div><h2>今天要做什麼？</h2><p class="text-xs text-slate-600">最常用的工地作業集中在第一頁。</p></div><span>'+esc(today)+'</span></div>'+
-      '<div class="workbench-metrics">'+metric('今日已簽到',signed,'僅本機目前單據','continue')+
-      metric('待主管審核',metricCount(['records','plans','permits','formLibrary'],records+plans+permits+forms,'件'),'會議、計畫、許可、表單','plans')+
-      metric('未改善缺失',metricCount('inspections',findings,'件'),'查看改善與查核','inspections')+
-      metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
-      (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
-      guide.render()+
-      '<div class="workbench-columns"><section class="saas-card workbench-card"><h3>開始作業</h3><div class="workbench-quick">'+
-      button(linked?'繼續今日危害告知':'開始今日作業',linked?'continue':'newDay',true,restricted)+
+    const workflowPrimary=linked?'繼續今日工具箱會議':'開始今日工具箱會議';
+    const hasDraft=!!(draftTotal||localDraftLinks);
+    const draftAction=button(hasDraft?'繼續未完成文件':'查看我的草稿','drafts',hasDraft,restricted);
+    const todayAction=button(workflowPrimary,linked?'continue':'newDay',!hasDraft,restricted);
+    const secondary=button('開工前準備','prepare',false,restricted)+button('現場檢查／檢點表','formLibrary',false,restricted);
+    const primaryTasks='<section class="saas-card workbench-card workbench-start-actions"><h3>開始作業</h3><div class="workbench-quick workbench-key-actions">'+
+      (hasDraft?draftAction+todayAction+secondary:todayAction+secondary+draftAction)+'</div>'+
+      '<details class="workbench-first-guide workbench-more"><summary>其他常用功能</summary><div class="workbench-quick">'+
       button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
       button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
-      button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('查詢歷史紀錄','archive')+'</div>'+
-      '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依工項選擇合適的操作項目，不必按照固定流程，也不能將填表視為開工核准。</p><button type="button" class="workbench-link" onclick="professionalWorkflowGuide.focus()">開啟作業引導</button></details></section>'+
-      '<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
+      button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('查詢歷史紀錄','archive')+'</div></details></section>';
+    mount.innerHTML=head+
+      '<div class="workbench-title"><div><h2>今天要做什麼？</h2><p class="text-xs text-slate-600">選擇要做的事，未完成的文件可以繼續填。</p></div><span>'+esc(today)+'</span></div>'+
+      (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
+      primaryTasks+draftSummary+guide.render()+
+      '<div class="workbench-metrics">'+metric('今日已簽到',signed,'僅本機目前單據','continue')+
+      metric('待主管審核',metricCount(['records','plans','permits','formLibrary'],records+plans+permits+forms,'件'),'會議、計畫、許可、表單','pending')+
+      metric('未改善缺失',metricCount('inspections',findings,'件'),'查看改善與查核','inspections')+
+      metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
+      '<section id="workbenchPending" class="saas-card workbench-card"><h3 tabindex="-1">我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
       '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
       '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
       '<div class="workbench-task"><div><strong>工安表單待審核</strong><small>'+esc(displayCount('formLibrary',forms))+' 筆</small></div>'+button('查看','formLibrary')+'</div>'+
       '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div>'+
-      '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div>'+draftSummary+'</section></div>'+ 
+      '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div></section>'+
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
     revealSelectedGroup();
   };

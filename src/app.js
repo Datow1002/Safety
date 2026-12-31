@@ -512,6 +512,7 @@ function detectDeviceDynamicTypeScale() {
 function applyUserFontScale(modeId) {
   const mode = FONT_SCALE_MODES.find((m) => m.id === modeId) || FONT_SCALE_MODES[0];
   document.documentElement.style.setProperty('--user-font-scale', String(mode.mult));
+  document.documentElement.dataset.fontScale=mode.id;
   fitGoogleAccountHeader();
   try {
     localStorage.setItem(STORAGE_KEYS.FONT_SCALE, mode.id);

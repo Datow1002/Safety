@@ -614,6 +614,9 @@ img,video{
 .grid{
   display:grid;
 }
+.contents{
+  display:contents;
+}
 .hidden{
   display:none;
 }
@@ -4369,6 +4372,61 @@ main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px}
 .field-form-modal .field-form-fields label{min-width:0}
 .field-form-modal .work-plan-toolbar{display:flex;align-items:center;flex-shrink:0;gap:6px}
 @media (max-width:480px){.field-form-modal .field-form-guide{font-size:13px}.field-form-modal .work-plan-toolbar .permit-action{font-size:13px;min-height:44px}}
+.workbench-key-actions .workbench-action{min-height:52px;font-size:max(16px,1rem);line-height:1.4}
+.workbench-more .workbench-quick,.workbench-drafts .workbench-quick{margin-top:10px}
+.workbench-more summary,.workbench-drafts summary{min-height:44px;display:list-item;padding:8px 0;font-size:max(15px,.95rem)}
+.workbench-drafts{margin-top:0;padding:12px;scroll-margin-top:110px}
+#workbenchPending{scroll-margin-top:110px}
+.workbench-font-toggle{min-height:44px;font-size:max(14px,.875rem)}
+#professionalWorkflowGuide .workflow-guide-mode{font-size:max(15px,.94rem);min-height:48px}
+#professionalWorkflowGuide .workflow-guide-step-copy p{font-size:max(14px,.88rem)}
+.field-library-drafts{display:grid;gap:8px;padding:12px;border-radius:12px;border:1px solid #b9d8d3;background:#edf8f5}
+.field-form-library .permit-action,.field-form-modal .permit-action{min-height:44px;font-size:max(14px,.88rem);touch-action:manipulation}
+.field-editor-step{display:grid;gap:12px;min-width:0;padding:12px;background:#fff;border:1px solid #d6e1ea;border-radius:12px;scroll-margin-top:16px}
+.field-editor-step h4{font-size:max(16px,1rem);font-weight:800;color:#10283c;scroll-margin-top:16px}
+.field-editor-step label{font-size:max(16px,1rem)}
+.field-editor-step .field-form-guide{font-size:max(14px,.88rem);line-height:1.5}
+.field-editor-step input,.field-editor-step textarea{min-height:44px}
+.field-result-wrap{min-width:0}
+.field-choice-source{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;border:0!important;margin:0!important;clip-path:inset(50%);overflow:hidden}
+.field-result-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}
+.field-result-choice{min-height:48px;overflow-wrap:anywhere;line-height:1.3;text-align:center;background:#fff}
+.field-result-choice[aria-pressed=true]{border-color:#08786b;background:#e5f5ef;box-shadow:inset 0 0 0 1px #08786b;color:#005b52}
+.field-result-choice[aria-pressed=true]::before{content:'✓ ';font-weight:900}
+.field-form-footer{position:sticky;bottom:0;z-index:5;background:#f6f9fb;border:1px solid #c8d9e4;border-radius:12px;padding:9px;display:grid;gap:6px;min-width:0;box-shadow:0 -3px 12px #10283c13}
+.field-step-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.field-step-nav .permit-action{font-size:max(12px,.75rem);padding:5px 2px;overflow-wrap:anywhere;line-height:1.25;min-width:0}
+.field-step-nav [aria-current=step]{background:#10283c;border-color:#10283c;color:white}
+.field-footer-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.field-footer-actions .permit-action{padding:7px 4px;overflow-wrap:anywhere;line-height:1.3}
+.field-form-progress,.field-form-state,.field-form-footer [role=alert]{font-size:max(13px,.82rem);line-height:1.4;overflow-wrap:anywhere}
+.field-form-footer [role=alert]:empty{display:none}
+.field-form-modal:has(.field-form-footer){scroll-padding-bottom:170px}
+.field-form-modal:has(.field-form-footer) .permit-panel{padding-bottom:4px}
+.field-form-modal [inert] .field-form-state{color:#005e55;font-weight:700}
+.field-form-modal [inert] .field-form-state::before{content:'◌ ';display:inline-block;animation:notice-save-spin .8s linear infinite}
+@media (max-width:760px){
+  .field-form-footer{margin:0 -7px;padding:7px max(7px,env(safe-area-inset-right,0px)) max(7px,env(safe-area-inset-bottom,0px)) max(7px,env(safe-area-inset-left,0px))}
+  .field-form-modal:has(.field-form-footer) .permit-panel h3{overflow-wrap:anywhere}
+  .field-form-modal .field-form-footer .permit-action{font-size:max(13px,.8rem)}
+}
+@media (max-width:350px){.field-editor-step{padding:9px}.field-step-nav .permit-action{font-size:12px!important}.field-footer-actions .permit-action{font-size:13px!important}}
+@media (max-height:480px){.field-form-footer{position:static;box-shadow:none}.field-form-modal:has(.field-form-footer){scroll-padding-bottom:20px}}
+@media (prefers-reduced-motion:reduce){.field-form-modal [inert] .field-form-state::before{animation:none}}
+html[data-font-scale]:not([data-font-scale=auto]) .workbench-action,html[data-font-scale]:not([data-font-scale=auto]) .workbench-subnav button,html[data-font-scale]:not([data-font-scale=auto]) .workbench-module-links button{font-size:max(16px,1rem);white-space:normal;overflow-wrap:anywhere}
+html[data-font-scale]:not([data-font-scale=auto]) .workbench-muted,html[data-font-scale]:not([data-font-scale=auto]) .workbench-task strong,html[data-font-scale]:not([data-font-scale=auto]) .workbench-task small,html[data-font-scale]:not([data-font-scale=auto]) .workbench-metric span,html[data-font-scale]:not([data-font-scale=auto]) .workbench-metric small,html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .field-form-guide{font-size:max(15px,.9rem)}
+html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar h3{font-size:max(18px,1rem)}
+.long-doc-navigation{padding:8px 12px;border:1px solid #d3e1e9;border-radius:9px;background:#f4f9fa;color:#33596b}
+.long-doc-navigation summary{cursor:pointer;min-height:40px;padding:8px 0;font-weight:750;font-size:max(14px,.9rem)}
+.long-doc-navigation nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:6px}
+.long-doc-navigation button{min-height:44px;text-align:left;overflow-wrap:anywhere}
+.workbench-project-meta{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.workbench-project-meta .workbench-font-toggle{padding:7px 10px}
+.workbench-key-actions [data-workbench-target=drafts],.workbench-key-actions [data-workbench-target=newDay],.workbench-key-actions [data-workbench-target=continue]{grid-column:1/-1}
+@media (max-width:760px){
+  .workbench-subnav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible;gap:3px;padding:4px}
+  .workbench-subnav button{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.2;font-size:max(12px,.75rem);padding:6px 3px}
+}
 .a4-paper{
   justify-content:space-between;
   padding:24px 28px;
@@ -7301,6 +7359,7 @@ function detectDeviceDynamicTypeScale() {
 function applyUserFontScale(modeId) {
   const mode = FONT_SCALE_MODES.find((m) => m.id === modeId) || FONT_SCALE_MODES[0];
   document.documentElement.style.setProperty('--user-font-scale', String(mode.mult));
+  document.documentElement.dataset.fontScale=mode.id;
   fitGoogleAccountHeader();
   try {
     localStorage.setItem(STORAGE_KEYS.FONT_SCALE, mode.id);
@@ -17383,14 +17442,19 @@ const button=(label,cmd,primary=false)=>'<button type="button" class="permit-act
 function sync(row,p,u){if(current(p,u)){ent.formLibrary=[row,...rows().filter(r=>r.id!==row.id)];renderEnterpriseWorkspace();}}
 function panel(p){
 const custom=isPmOrAdmin(p)&&writable(p),docs=rows().filter(isFieldRecord);
-return '<div class="permit-panel field-form-library"><h3>工安表單範本庫</h3><p class="work-guide-banner">以下為現場填寫參考範本；請依實際風險、業主要求及適用規定增修。所有檢查皆須實際確認，核備不代表法規認證或開工許可。本專案成員可查閱；簽名及附件請勿填入非必要個資。</p>'+
-(ent.detailErrors?.includes('formLibrary')?'<p role="alert">部分表單未讀取，請重新整理。</p>':ent.partialDetails?.includes('formLibrary')?'<p>僅顯示已載入紀錄。'+button('載入完整資料','loadAllProjectDetails()')+'</p>':'')+
-(custom?button('建立自訂範本','workFieldForms.custom()',true):'')+'<label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div><h3>本專案表單紀錄</h3>'+
-(docs.length?docs.map(r=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date||'日期未填')+'｜'+esc(fieldFormState(r))+'｜'+esc(r.submittedBy)+'</small></div>'+button('檢視',"workFieldForms.view('"+eventArg(r.id)+"')")+
+const myDrafts=docs.filter(r=>r.status==='draft'&&own(r,ent.user));
+const history=docs.filter(r=>!myDrafts.includes(r));
+const recordCard=r=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date||'日期未填')+'｜'+esc(fieldFormState(r))+'｜'+esc(r.submittedBy)+'</small></div>'+button('檢視',"workFieldForms.view('"+eventArg(r.id)+"')")+
 (writable(p)&&r.status==='draft'&&own(r,ent.user)?button('繼續編輯',"workFieldForms.resume('"+eventArg(r.id)+"')",true):'')+
 (writable(p)&&r.status==='pending'&&isPmOrAdmin(p)?button('審核',"workFieldForms.review('"+eventArg(r.id)+"')",true):'')+
 (writable(p)&&r.status==='rejected'&&own(r,ent.user)?button('另開草稿',"workFieldForms.revise('"+eventArg(r.id)+"')"):'')+
-button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>').join(''):'<p>尚無表單紀錄。</p>')+'</div>';
+button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>';
+return '<div class="permit-panel field-form-library"><h3>工安表單範本庫</h3><p class="work-guide-banner">選擇要檢查的項目，依現場實際結果填寫。可先儲存草稿，再簽名送審或輸出 A4。核備不代表開工許可；請勿上傳非必要個資。</p>'+
+(ent.detailErrors?.includes('formLibrary')?'<p role="alert">部分表單未讀取，請重新整理。</p>':ent.partialDetails?.includes('formLibrary')?'<p>僅顯示已載入紀錄。'+button('載入完整資料','loadAllProjectDetails()')+'</p>':'')+
+'<section class="field-library-drafts"><h3>我的草稿（'+myDrafts.length+' 筆已載入）</h3><p>尚未送審，可以繼續編輯。</p>'+(myDrafts.length?myDrafts.map(recordCard).join(''):'<p>目前沒有已載入的草稿。</p>')+'</section>'+
+'<h3>選擇表單開始填寫</h3><label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div>'+
+(custom?button('建立自訂範本','workFieldForms.custom()'):'')+'<h3>本專案其他表單紀錄</h3>'+
+(history.length?history.map(recordCard).join(''):'<p>尚無其他表單紀錄。</p>')+'</div>';
 }
 function modal(title,markup){
 const d=document.createElement('dialog');d.className='permit-dialog work-plan-dialog field-form-modal';d.setAttribute('aria-label',title);
@@ -17424,6 +17488,57 @@ function open(id){const t=templates().find(x=>x.id===id);if(t)editor(t);}
 async function getFresh(p,u,id){const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'});if(!current(p,u)||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)throw Error('尚未取得最新表單');const r=snap.data();if(!isFieldRecord(r)||!validFieldSchema(r))throw Error('表單格式不符');return r;}
 async function resume(id){const p=getProj(),u=ent.user;try{const row=await getFresh(p,u,id);if(row.status!=='draft'||!own(row,u))throw Error('限原填寫者續填草稿');editor({id:row.templateId,title:row.title,category:row.category,version:row.templateVersion,fields:row.labels.map((label,i)=>fieldSpec(label,row.kinds[i],row.required[i]))},row);}catch(e){showToast(e.message,'error');}}
 async function revise(id){const p=getProj(),u=ent.user;try{const row=await getFresh(p,u,id);if(row.status!=='rejected'||!own(row,u))throw Error('限原填寫者另開草稿');editor({id:row.templateId,title:row.title,category:row.category,version:row.templateVersion,fields:row.labels.map((label,i)=>fieldSpec(label,row.kinds[i],row.required[i]))},null,row);}catch(e){showToast(e.message,'error');}}
+function guideFieldEditor(d,f,t,schema){
+const date=f.querySelector('[name=date]').closest('label'), fields=f.querySelector('.field-form-fields'), notes=f.querySelector('[name=notes]').closest('label'), attachments=f.querySelector('[name=attachments]').closest('label'), signature=f.querySelector('.permit-sign'), confirmation=f.querySelector('[name=confirmed]').closest('label');
+const actionBar=f.querySelector('[data-field-draft]').parentElement, alert=f.querySelector('[role=alert]');
+const extra=[];for(let el=attachments.nextElementSibling;el&&el!==signature;el=el.nextElementSibling)extra.push(el);
+const groups=[['基本資料',date],['檢查內容',fields,notes],['附件（選填）',attachments,...extra],['簽名與送審',signature,confirmation]];
+const sections=groups.map(([title,...nodes],index)=>{
+const section=document.createElement('section');section.className='field-editor-step';section.dataset.fieldStep=String(index);
+const heading=document.createElement('h4');heading.tabIndex=-1;heading.textContent=(index+1)+'．'+title;section.append(heading);
+nodes[0].before(section);section.append(...nodes);return section;
+});
+for(const sel of fields.querySelectorAll('select')){
+const label=sel.closest('label'),wrapper=document.createElement('div');wrapper.className='field-result-wrap';
+label.before(wrapper);wrapper.append(label);
+const group=document.createElement('div');group.className='field-result-choices';group.setAttribute('role','group');
+const name=t.fields[Number(sel.name.slice(1))].label;group.setAttribute('aria-label',name+'：實際檢查結果');
+group.setAttribute('aria-describedby',sel.getAttribute('aria-describedby'));
+const choices=[[FIELD_RESULTS[0],'符合'],[FIELD_RESULTS[1],'不符合／待改善'],[FIELD_RESULTS[2],'不適用'],['','待確認（先留白）']];
+const refresh=()=>{for(const b of group.querySelectorAll('button'))b.setAttribute('aria-pressed',String(!!sel.value&&b.dataset.value===sel.value));};
+for(const [value,text] of choices){
+const b=document.createElement('button');b.type='button';b.className='permit-action field-result-choice';b.textContent=text;b.setAttribute('aria-label',text);b.dataset.value=value;
+b.onclick=()=>{sel.value=value;sel.dispatchEvent(new Event('change',{bubbles:true}));};group.append(b);
+}
+sel.classList.add('field-choice-source');sel.tabIndex=-1;sel.setAttribute('aria-hidden','true');wrapper.append(group);
+sel.addEventListener('change',refresh);refresh();
+}
+const footer=document.createElement('div');footer.className='field-form-footer';
+footer.innerHTML='<p class="field-form-progress" role="status"></p><nav class="field-step-nav" aria-label="前往填寫區段"></nav><div class="field-footer-actions"></div>';
+const nav=footer.querySelector('nav'),actions=footer.querySelector('.field-footer-actions'),progress=footer.querySelector('.field-form-progress');
+const draft=actionBar.querySelector('[data-field-draft]'),submit=actionBar.querySelector('[type=submit]');
+const next=document.createElement('button');next.type='button';next.className='permit-action';next.dataset.fieldNext='';
+const state=document.createElement('p');state.className='field-form-state';state.textContent='尚未送審｜可隨時儲存草稿';
+const live=document.createElement('p');live.className='sr-only';live.setAttribute('role','status');live.setAttribute('aria-live','polite');d.append(live);
+const setState=text=>{state.textContent=text;live.textContent=text;};
+actionBar.before(footer);actions.append(draft,next,submit);footer.append(state,alert);actionBar.remove();
+let active=0;
+const jump=(index,target)=>{active=Math.max(0,Math.min(3,index));const node=target||sections[active].querySelector('h4');node.focus({preventScroll:true});node.scrollIntoView({block:'start',behavior:'auto'});refresh();};
+groups.forEach(([title],i)=>{const b=document.createElement('button');b.type='button';b.className='permit-action';b.textContent=(i+1)+' '+title;b.onclick=()=>jump(i);nav.append(b);});
+next.onclick=()=>jump(Math.min(3,active+1));
+function refresh(){
+const requiredCount=1+schema.required.filter(Boolean).length,done=Number(!!f.elements.date.value)+schema.required.reduce((n,req,i)=>n+Number(req&&!!String(f.elements['v'+i].value).trim()),0);
+progress.textContent='必填資料 '+done+'／'+requiredCount+' 項已填（不代表檢點完成）';
+for(const [i,b] of [...nav.children].entries())b.setAttribute('aria-current',i===active?'step':'false');
+next.textContent=active===3?'回到第一段':'下一段：'+groups[active+1][0];next.onclick=()=>jump(active===3?0:active+1);
+}
+f.addEventListener('change',refresh);f.addEventListener('input',refresh);
+d.addEventListener('scroll',()=>{const top=Math.max(d.getBoundingClientRect().top,f.querySelector('.permit-bar').getBoundingClientRect().bottom)+18;
+const at=sections.reduce((n,el,i)=>el.getBoundingClientRect().top<=top?i:n,0);if(at!==active){active=at;refresh();}
+},{passive:true});
+refresh();
+return {setState,alert,jump,sections,refresh};
+}
 function editor(t,prior=null,rejected=null){
 const p=getProj(),u=ent.user;if(!current(p,u)||!writable(p))return;
 const base=prior||rejected,initial=i=>esc(base?.values?.[i]||''),schema=fieldSchema(t);
@@ -17440,15 +17555,26 @@ return '<label>'+esc(field.label)+(field.required?'（必填）':'（選填）')
 }).join('');
 const {d,f}=modal(t.title,'<p class="work-guide-banner">範本 v'+esc(t.version)+'｜灰字為填寫提示，可點右上角「填寫範本」查看完整虛構示例。實際核對內容再填；不符合、不適用或尚未確認請於補充說明記錄原因及處置。草稿可續填，送審需重新親筆簽名。'+(rejected?' 此為退回紀錄的另開草稿，不複製簽名或附件。':'')+'</p><label>實際檢查／填寫日期<input type="date" name="date" value="'+esc(base?.date||'')+'"><small class="field-form-guide">填實際檢查或填寫的日期，不以預定日期代替。</small></label><div class="field-form-fields">'+fields+'</div><label>補充說明、異常處置及責任（如適用）<textarea name="notes" rows="3" maxlength="1500" placeholder="例：異常位置、處置方式、責任人、期限及複查結果">'+esc(base?.notes||'')+'</textarea><small class="field-form-guide">若有不符合、待確認或不適用，請依實際情況寫明原因及後續安排。</small></label><label>現場照片或 PDF（最多2份、PDF合計5 MB）<input type="file" name="attachments" accept="image/*,application/pdf,.pdf" multiple><small class="field-form-guide">可附現場照片、實際查驗紀錄或 PDF 原件；勿上傳與本次作業無關的個資。</small></label>'+(prior?.attachments?.length?'<p>原附件 '+prior.attachments.length+' 份</p><label class="permit-check"><input name="replace" type="checkbox">移除原附件並替換</label>':'')+signMarkup('填寫人簽名')+'<label class="permit-check"><input name="confirmed" type="checkbox">我已實際核對填寫內容及附件</label><div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-field-draft>儲存草稿</button><button type="submit" class="permit-action primary">簽認並送審</button></div>');
 bindReadOnlyWorkExample(f,()=>openFieldFormExample(t));
+const guided=guideFieldEditor(d,f,t,schema);
 const ink=bindInk(f),id=prior?.id||'FF-'+crypto.randomUUID().replaceAll('-','').toLowerCase();
-let dirty=false;f.addEventListener('input',()=>dirty=true);f.addEventListener('change',()=>dirty=true);f.querySelector('canvas').addEventListener('pointerdown',()=>dirty=true);
-const close=()=>!dirty||confirm('尚未儲存本次編輯，確定關閉？可先儲存草稿。');f.querySelector('[data-field-close]').onclick=()=>{if(close())d.close();};d.addEventListener('cancel',e=>{if(!close())e.preventDefault();});
+let dirty=false;const markDirty=()=>{dirty=true;guided.setState('有尚未儲存的編輯');};f.addEventListener('input',markDirty);f.addEventListener('change',markDirty);f.querySelector('canvas').addEventListener('pointerdown',markDirty);
+const inkObserver=new MutationObserver(markDirty);inkObserver.observe(f.querySelector('canvas'),{attributes:true,attributeFilter:['data-ink']});d.addEventListener('close',()=>inkObserver.disconnect(),{once:true});
+const close=()=>!f.inert&&(!dirty||confirm('尚未儲存本次編輯，確定關閉？可先儲存草稿。'));f.querySelector('[data-field-close]').onclick=()=>{if(close())d.close();};d.addEventListener('cancel',e=>{if(!close())e.preventDefault();});
 async function save(final){
-if(f.inert)return;f.inert=true;try{
+if(f.inert)return;
+let invalid=null;guided.alert.textContent='';guided.setState(final?'正在送審，請稍候…':'正在儲存草稿，請稍候…');
+f.inert=true;try{
 const data=new FormData(f),values=t.fields.map((_,i)=>String(data.get('v'+i)||'').trim()),date=String(data.get('date')||''),notes=String(data.get('notes')||'').trim();
-if(final&&(!date||values.some((v,i)=>schema.required[i]&&!v)||!data.has('confirmed')||values.some((v,i)=>schema.kinds[i]==='result'&&v&&v!==FIELD_RESULTS[0])&&!notes))throw Error('請填妥日期、必填欄位、實際確認及異常／不適用說明');
+if(final){
+if(!date){invalid=[0,f.elements.date];throw Error('請填寫實際檢查／填寫日期。');}
+const missing=values.findIndex((v,i)=>schema.required[i]&&!v);
+if(missing>=0){const el=f.elements['v'+missing];invalid=[1,el.classList.contains('field-choice-source')?el.closest('.field-result-wrap').querySelector('button'):el];throw Error('尚未填寫：'+t.fields[missing].label);}
+if(values.some((v,i)=>schema.kinds[i]==='result'&&v&&v!==FIELD_RESULTS[0])&&!notes){invalid=[1,f.elements.notes];throw Error('請於補充說明填寫異常／不適用原因及處置。');}
+if(!data.has('confirmed')){invalid=[3,f.elements.confirmed];throw Error('請確認已實際核對內容及附件。');}
+}
 if(values.some((v,i)=>v.length>1500||(schema.kinds[i]==='result'&&v&&!FIELD_RESULTS.includes(v))))throw Error('欄位格式不符');
-const signature=final?ink():'',files=data.getAll('attachments').filter(x=>x.size),keep=!data.has('replace');
+let signature='';if(final){try{signature=ink();}catch(e){invalid=[3,f.querySelector('[data-field-clear]')];throw e;}}
+const files=data.getAll('attachments').filter(x=>x.size),keep=!data.has('replace');
 if((keep?prior?.attachments?.length||0:0)+files.length>2)throw Error('附件最多2份');
 const prepared=await prepareWorkPlanAttachments(files,prior?.attachments,!keep,u,id,compressInspectionPhoto);
 if(!current(p,u))throw Error('帳號或專案已切換');
@@ -17462,7 +17588,7 @@ if(t.id.startsWith('FT-')){const tpl=(await tx.get(col.doc(t.id))).data();if(!is
 tx.set(doc,row);for(const chunk of prepared.chunks)tx.set(col.doc(chunk.id),chunk.data);
 });
 sync(row,p,u);dirty=false;d.close();showToast(final?'已送主管核備':'草稿已儲存，可由原填寫者續填','success');
-}catch(e){f.querySelector('[role=alert]').textContent=e.message;}finally{f.inert=false;}
+}catch(e){guided.alert.textContent=e.message;guided.setState('尚未完成儲存，請確認下方提示後再試。');}finally{f.inert=false;if(invalid&&d.open)guided.jump(...invalid);}
 }
 f.querySelector('[data-field-draft]').onclick=()=>save(false);f.onsubmit=e=>{e.preventDefault();void save(true);};
 }
@@ -19588,7 +19714,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       const active=document.activeElement;
       if(!form.contains(active) || !active.matches('input:not([type=checkbox]):not([type=file]), textarea, select'))return;
       const item=active.getBoundingClientRect(), frame=modal.getBoundingClientRect();
-      const top=Math.max(frame.top,header?.getBoundingClientRect().bottom||frame.top)+8, bottom=frame.bottom-14;
+      const top=Math.max(frame.top,header?.getBoundingClientRect().bottom||frame.top)+8;
+      const footer=form.querySelector('.field-form-footer');
+      const footTop=footer&&getComputedStyle(footer).position==='sticky'?footer.getBoundingClientRect().top:frame.bottom;
+      const bottom=Math.max(top+45,Math.min(frame.bottom-14,footTop-8));
       
       if(item.bottom>bottom)modal.scrollTop+=item.bottom-bottom;
       else if(item.top<top)modal.scrollTop+=item.top-top;
@@ -19620,6 +19749,25 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       mobile.removeEventListener?.('change',resize);
     };
   }
+  
+  
+  function bindLongDocumentSectionLinks(form){
+    const headings=[...form.querySelectorAll(':scope > h3')],submit=form.querySelector(':scope > button[type=submit]');
+    if(headings.length<2||!submit)return;
+    const sections=document.createElement('details');sections.className='long-doc-navigation';
+    sections.innerHTML='<summary>長表單：快速前往各區段</summary><nav aria-label="填寫區段"></nav>';
+    const nav=sections.querySelector('nav');
+    const first=form.querySelector(':scope > .permit-grid');
+    const go=(label,node)=>{
+      if(!node)return;const b=document.createElement('button');b.type='button';b.className='permit-action';b.textContent=label;
+      b.onclick=()=>{sections.open=false;node.scrollIntoView({block:'start',behavior:'auto'});if(node.matches('h3,div'))node.tabIndex=-1;node.focus({preventScroll:true});};
+      nav.append(b);
+    };
+    if(first&&first.compareDocumentPosition(headings[0])&Node.DOCUMENT_POSITION_FOLLOWING)go('前往：基本資料',first);
+    for(const h of headings)go('前往：'+h.textContent.trim(),h);
+    go('前往：儲存／送審',submit);
+    form.querySelector('.permit-bar').after(sections);
+  }
   function dialog(title, content, submitLabel, save, workPlan=false) {
     const modal = document.createElement('dialog');
     modal.className = workPlan ? 'permit-dialog work-plan-dialog' : 'permit-dialog';
@@ -19639,6 +19787,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     releaseGrowth=bindWorkDocumentGrowth(form);
     bindWorkPeople(form);
     if(workPlan)releaseChecklist=bindWorkPlanCompleteness(form);
+    if(save)bindLongDocumentSectionLinks(form);
     for (const canvas of form.querySelectorAll('canvas')) {
       bindPad(canvas, canvas.id.replace('permit-', 'hint-'), ()=>'#13283c', ink=>canvas.dataset.ink=String(ink), false);
     }
@@ -20014,7 +20163,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
 function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
   const esc=escapeHtml;
   const modes={
-    'new':{label:'新工項／新承商進場',intro:'先把本次工作、承攬範圍及危害釐清，再依需要安排告知、協調和開工前文件。',
+    'new':{label:'新工項或新承商進場',intro:'先把本次工作、承攬範圍及危害釐清，再依需要安排告知、協調和開工前文件。',
       steps:[
         ['釐清作業與風險','確認工作環境、作業內容、變更及危害；依適用要求完成自主評估、預防措施與計畫書。','plans'],
         ['承攬商與人員資格','交付承攬時依適用規定告知承攬商代表或授權代理人；另行確認實際人員與機具資格。','notices','qualifications'],
@@ -20022,7 +20171,7 @@ function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
         ['現場工班勤前告知','針對今日實際條件向作業人員進行 TBM，逐項確認防護及實際簽名；這與承攬商行前告知是不同紀錄。','tbm'],
         ['施工紀錄與歸檔','施作中巡查，異常時處置、追蹤及依需要重評；完成施工日誌與報表，依要求送審及留存。','inspections','dailylog','report','archive'],
       ]},
-    routine:{label:'今日例行施工',intro:'先核對前次資料是否仍適用，不必重複建立無需改版的文件，但不能直接假設今日條件與昨天相同。',
+    routine:{label:'每天正常施工',intro:'先核對前次資料是否仍適用，不必重複建立無需改版的文件，但不能直接假設今日條件與昨天相同。',
       steps:[
         ['確認今天是否有變更','核對工項、環境、工班、機具與防護措施；變更時依實況重新評估及告知，需修訂的計畫或許可先處理。','archive','plans','notices'],
         ['確認資格及共同作業','依今日工況核對資格證明、共同作業介面、責任分工與有效許可；若適用先協調或辦理許可。','qualifications','coordination','permits'],
@@ -20063,7 +20212,7 @@ function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
     return !!hasModule(target);
   }
   function actionLabel(target,c){
-    return target==='tbm'?(c.linked?'繼續今日 TBM':'另開今日 TBM'):
+    return target==='tbm'?(c.linked?'繼續今日工具箱會議':'開立今日工具箱會議'):
       target==='report'?'查看今日報表':moduleLabels[target]||target;
   }
   function action(target,c,step){
@@ -20077,11 +20226,11 @@ function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
     const selected=state.scenario,mode=modes[selected];
     const last=mode?.steps[state.lastStep],next=last?mode.steps[state.lastStep+1]:null;
     const guidance=last?'<p><strong>上次前往：</strong>第 '+(state.lastStep+1)+' 項・'+esc(last[0])+'（僅開啟頁面，不代表完成）</p>'+
-      '<p><strong>下一項參考：</strong>'+(next?esc(next[0])+'；請先確認上項是否適用及是否辦妥。':'如有尚待確認的事項，可返回前項核對。')+'</p>':'<p><strong>下一步：</strong>選擇第一個實際尚待確認的事項。</p>';
+      '<p><strong>下一項參考：</strong>'+(next?esc(next[0])+'；請先確認上項是否適用及是否辦妥。':'如有尚待確認的事項，可返回前項核對。')+'</p>':'<p><strong>建議從第一項開始。</strong> 已辦妥或不適用的項目可跳過。</p>';
     const current=c.restricted?'此專案處於封存／清除／還原狀態；僅提供檔案查閱引導。':c.loading?'專案資料載入中，先等同步後再操作。':
       c.linked?'本機已開立本專案今日 TBM；簽認、查驗及歸檔仍需核對。':'本專案今日 TBM：待確認。本機目前未顯示本專案今日單據。';
     return '<section id="professionalWorkflowGuide" class="saas-card workflow-guide" aria-labelledby="workflowGuideTitle">'+
-      '<div class="workflow-guide-heading"><div><h3 id="workflowGuideTitle">作業引導</h3><p>不知道下一步？選擇今天的工作情境。</p></div>'+(mode?'<button type="button" class="workbench-link workflow-guide-close" onclick="professionalWorkflowGuide.select(\''+selected+'\')">收合</button>':'')+'</div>'+
+      '<div class="workflow-guide-heading"><div><h3 id="workflowGuideTitle">作業引導</h3><p>第一次使用？先選今天的工作情境。</p></div>'+(mode?'<button type="button" class="workbench-link workflow-guide-close" onclick="professionalWorkflowGuide.select(\''+selected+'\')">收合</button>':'')+'</div>'+
 '<div class="workflow-guide-modes" role="group" aria-label="選擇作業情境">'+Object.entries(modes).map(([key,row])=>
 '<button type="button" class="workbench-action workflow-guide-mode" data-guide-mode="'+key+'" aria-controls="workflowGuideSteps" aria-expanded="'+String(selected===key)+'" aria-pressed="'+String(selected===key)+'" onclick="professionalWorkflowGuide.select(this.dataset.guideMode)">'+esc(row.label)+'</button>').join('')+'</div>'+
 '<div id="workflowGuideSteps" '+(!mode?'hidden':'')+'>'+
@@ -20130,7 +20279,7 @@ return '<div class="workflow-guide-return"><span>作業引導：'+esc(modes[stat
 function syncExternalBars(){
 const c=context();
 const show=!!(c&&state.scenario&&state.opened&&!c.restricted);
-const labels={1:'TBM 危害告知',2:'現場簽名',3:'報表'};
+const labels={1:'工具箱會議',2:'現場簽名',3:'報表'};
 for(const [id,label] of Object.entries(labels)){
 const panel=byId('tabPanel-'+id);if(!panel)continue;
 let bar=byId('workflowGuideBack-'+id);
@@ -21923,6 +22072,18 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
   
   window.openProfessionalShortcut = function (target) {
     if (!ent.user || !window.isEnterprisePlanActive()) return;
+    if(target==='prepare')return window.professionalWorkflowGuide?.focus();
+    if(target==='drafts'||target==='pending'){
+      window.openProfessionalWorkbenchHome();
+      requestAnimationFrame(()=>{
+        const section=byId(target==='drafts'?'workbenchDrafts':'workbenchPending');
+        if(!section)return;
+        if(section.tagName==='DETAILS')section.open=true;
+        section.scrollIntoView({block:'start',behavior:'auto'});
+        section.querySelector('summary,h3')?.focus({preventScroll:true});
+      });
+      return;
+    }
     if(target==='continue'){
       const p=getProj(),m=window.currentMeeting;
       if(p&&m?.enterpriseProjectId===p.id&&m.date===getLocalDateString())return switchTab(1);
@@ -21940,6 +22101,17 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
       if(target==='create')byId('entNewProjName')?.focus();
       if(target==='join')byId('entJoinCodeInput')?.focus();
     });
+  };
+  window.resumeWorkbenchDailyDraft=function(date){
+    if(!ent.user||!window.isEnterprisePlanActive()||!getProj()||isArchived(getProj())||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
+    window.setDailyLogDate(date);
+    window.openProfessionalShortcut('dailylog');
+  };
+  window.toggleWorkbenchLargeText=function(){
+    const mode=document.documentElement.dataset.fontScale||'auto';
+    applyUserFontScale(mode==='auto'?'lg':'auto');
+    renderProfessionalWorkbench();
+    byId('workbenchFontToggle')?.focus({preventScroll:true});
   };
   const WORKBENCH_GROUPS = [
     ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
@@ -21979,7 +22151,7 @@ for (const ch of String(value || '').replace(/[<>:"/\\|?*\x00-\x1f]/g,'-').trim(
     }
     if(window.activeTab!==5){mount.replaceChildren();return;}
     const esc=escapeHtml,p=getProj();
-    const button=(label,target,primary=false,disabled=false)=>'<button type="button" class="workbench-action'+(primary?' primary':'')+'" onclick="openProfessionalShortcut(\''+target+'\')" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
+    const button=(label,target,primary=false,disabled=false)=>'<button type="button" class="workbench-action'+(primary?' primary':'')+'" data-workbench-target="'+esc(target)+'" onclick="openProfessionalShortcut(\''+target+'\')" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
 const account='<details class="workbench-account"><summary>帳號與同步</summary><p>'+esc(ent.user.name||'')+'（'+esc(ent.user.email||'')+'）　企業版</p><div class="workbench-account-actions"><button type="button" class="workbench-action" onclick="refreshEnterpriseProjects()" '+(ent.busy?'disabled':'')+'>重新整理</button><button type="button" class="workbench-action" onclick="signOutEnterpriseAccount()">登出</button><button type="button" class="workbench-action workbench-danger" onclick="deleteEnterpriseAccount()">刪除帳號</button></div></details>';
 if(!p){
 mount.innerHTML='<section class="saas-card workbench-start"><h2>專業工作台</h2><p class="text-sm text-slate-600">'+(ent.busy?'正在載入企業專案…':'第一次使用？先建立工程專案或加入既有小組。')+'</p>'+(ent.workbenchView==='module'?'<button type="button" class="workbench-action" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button>':'<div class="workbench-quick">'+button('建立第一個工程專案','create',true,ent.busy)+button('輸入邀請碼加入工程','join',false,ent.busy)+'</div>')+account+'</section>';
@@ -22009,12 +22181,21 @@ const draftGroups=[
 ['formLibrary','工安表單',(ent.formLibrary||[]).filter(row=>ownDraft(row)&&isFieldRecord(row)&&row.status==='draft').length,'formLibrary']
 ];
 const draftTotal=draftGroups.reduce((sum,g)=>sum+g[2],0);
-const draftSummary=draftTotal||loading||['plans','permits','formLibrary'].some(k=>ent.partialDetails?.includes(k)||ent.detailErrors?.includes(k))
-? '<details class="workbench-first-guide"><summary>我的草稿／待簽認（'+esc(displayCount(['plans','permits','formLibrary'],draftTotal))+' 筆）</summary><p>未送審或未完成簽認的單據，不計入正式核備。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div></details>'
-: '';
+const draftValue=displayCount(['plans','permits','formLibrary'],draftTotal);
+const localPrefix=ent.user.uid+'::'+p.id+'::';
+const dates=new Set();let hasInspection=false;
+try{
+for(let i=0;i<localStorage.length;i++){
+const key=localStorage.key(i)||'',daily='tbm_dl_draft_'+localPrefix;
+if(key.startsWith(daily)&&/^\d{4}-\d{2}-\d{2}$/.test(key.slice(daily.length)))dates.add(key.slice(daily.length));
+if(key==='tbm_insp_draft_'+localPrefix+'inspection')hasInspection=true;
+}
+}catch{}
+const localDraftLinks=[...dates].sort().reverse().map(date=>'<button type="button" class="workbench-action" data-draft-date="'+esc(date)+'" onclick="resumeWorkbenchDailyDraft(this.dataset.draftDate)" '+(restricted?'disabled':'')+'>施工日誌｜'+esc(date)+'</button>').join('')+(hasInspection?button('稽查缺失（本機草稿）','inspections',false,restricted):'');
+const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>草稿尚未送審，待簽認不等於正式完成。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div>'+(localDraftLinks?'<p>本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'</details>';
 const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
 const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
-const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
+const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans','pending'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
 const currentGroup=ent.workbenchView==='home'?WORKBENCH_GROUPS[0]:WORKBENCH_GROUPS.find(x=>x[2].some(y=>y[0]===ent.activeSubTab))||WORKBENCH_GROUPS[3];
 const revealSelectedGroup=()=>requestAnimationFrame(()=>{
 const nav=mount.querySelector('.workbench-subnav'),active=nav?.querySelector('[aria-current=page]');
@@ -22023,32 +22204,39 @@ if(a.right>r.right)nav.scrollLeft+=a.right-r.right+5;
 else if(a.left<r.left)nav.scrollLeft-=r.left-a.left+5;
 });
 const subnav='<nav class="workbench-subnav" aria-label="專案功能">'+WORKBENCH_GROUPS.map(x=>'<button type="button" aria-current="'+(x[0]===currentGroup[0]?'page':'false')+'" onclick="openProfessionalGroup(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</nav>';
-const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><p class="workbench-muted">目前專案</p><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
+const fontLarge=document.documentElement.dataset.fontScale!=='auto'&&!!document.documentElement.dataset.fontScale;
+const fontToggle='<button id="workbenchFontToggle" type="button" class="workbench-action workbench-font-toggle" aria-pressed="'+fontLarge+'" onclick="toggleWorkbenchLargeText()">'+(fontLarge?'恢復標準字':'放大文字')+'</button>';
+const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><div class="workbench-project-meta"><p class="workbench-muted">目前專案</p>'+fontToggle+'</div><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
 if(ent.workbenchView==='module'){
 if(ent.workbenchProjectForm){mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>建立或加入工程專案</h2><button type="button" class="workbench-link" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div>'+guide.moduleBar('projectForm')+'</section>';revealSelectedGroup();return;}
 mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>'+esc(currentGroup[1])+'</h2><button class="workbench-link" type="button" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div><div class="workbench-module-links">'+currentGroup[2].map(x=>'<button type="button" aria-current="'+(x[0]===ent.activeSubTab?'page':'false')+'" class="workbench-action" onclick="setEnterpriseSubTab(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>'+guide.moduleBar(ent.activeSubTab)+'</section>';
 revealSelectedGroup();return;
 }
-mount.innerHTML=head+
-'<div class="workbench-title"><div><h2>今天要做什麼？</h2><p class="text-xs text-slate-600">最常用的工地作業集中在第一頁。</p></div><span>'+esc(today)+'</span></div>'+
-'<div class="workbench-metrics">'+metric('今日已簽到',signed,'僅本機目前單據','continue')+
-metric('待主管審核',metricCount(['records','plans','permits','formLibrary'],records+plans+permits+forms,'件'),'會議、計畫、許可、表單','plans')+
-metric('未改善缺失',metricCount('inspections',findings,'件'),'查看改善與查核','inspections')+
-metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
-(loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
-guide.render()+
-'<div class="workbench-columns"><section class="saas-card workbench-card"><h3>開始作業</h3><div class="workbench-quick">'+
-button(linked?'繼續今日危害告知':'開始今日作業',linked?'continue':'newDay',true,restricted)+
+const workflowPrimary=linked?'繼續今日工具箱會議':'開始今日工具箱會議';
+const hasDraft=!!(draftTotal||localDraftLinks);
+const draftAction=button(hasDraft?'繼續未完成文件':'查看我的草稿','drafts',hasDraft,restricted);
+const todayAction=button(workflowPrimary,linked?'continue':'newDay',!hasDraft,restricted);
+const secondary=button('開工前準備','prepare',false,restricted)+button('現場檢查／檢點表','formLibrary',false,restricted);
+const primaryTasks='<section class="saas-card workbench-card workbench-start-actions"><h3>開始作業</h3><div class="workbench-quick workbench-key-actions">'+
+(hasDraft?draftAction+todayAction+secondary:todayAction+secondary+draftAction)+'</div>'+
+'<details class="workbench-first-guide workbench-more"><summary>其他常用功能</summary><div class="workbench-quick">'+
 button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
 button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
-button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('查詢歷史紀錄','archive')+'</div>'+
-'<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依工項選擇合適的操作項目，不必按照固定流程，也不能將填表視為開工核准。</p><button type="button" class="workbench-link" onclick="professionalWorkflowGuide.focus()">開啟作業引導</button></details></section>'+
-'<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
+button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('查詢歷史紀錄','archive')+'</div></details></section>';
+mount.innerHTML=head+
+'<div class="workbench-title"><div><h2>今天要做什麼？</h2><p class="text-xs text-slate-600">選擇要做的事，未完成的文件可以繼續填。</p></div><span>'+esc(today)+'</span></div>'+
+(loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
+primaryTasks+draftSummary+guide.render()+
+'<div class="workbench-metrics">'+metric('今日已簽到',signed,'僅本機目前單據','continue')+
+metric('待主管審核',metricCount(['records','plans','permits','formLibrary'],records+plans+permits+forms,'件'),'會議、計畫、許可、表單','pending')+
+metric('未改善缺失',metricCount('inspections',findings,'件'),'查看改善與查核','inspections')+
+metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
+'<section id="workbenchPending" class="saas-card workbench-card"><h3 tabindex="-1">我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
 '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
 '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
 '<div class="workbench-task"><div><strong>工安表單待審核</strong><small>'+esc(displayCount('formLibrary',forms))+' 筆</small></div>'+button('查看','formLibrary')+'</div>'+
 '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div>'+
-'<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div>'+draftSummary+'</section></div>'+
+'<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div></section>'+
 '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
 revealSelectedGroup();
 };

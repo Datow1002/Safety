@@ -33,14 +33,19 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
  function sync(row,p,u){if(current(p,u)){ent.formLibrary=[row,...rows().filter(r=>r.id!==row.id)];renderEnterpriseWorkspace();}}
  function panel(p){
    const custom=isPmOrAdmin(p)&&writable(p),docs=rows().filter(isFieldRecord);
-   return '<div class="permit-panel field-form-library"><h3>工安表單範本庫</h3><p class="work-guide-banner">以下為現場填寫參考範本；請依實際風險、業主要求及適用規定增修。所有檢查皆須實際確認，核備不代表法規認證或開工許可。本專案成員可查閱；簽名及附件請勿填入非必要個資。</p>'+
+   const myDrafts=docs.filter(r=>r.status==='draft'&&own(r,ent.user));
+   const history=docs.filter(r=>!myDrafts.includes(r));
+   const recordCard=r=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date||'日期未填')+'｜'+esc(fieldFormState(r))+'｜'+esc(r.submittedBy)+'</small></div>'+button('檢視',"workFieldForms.view('"+eventArg(r.id)+"')")+
+     (writable(p)&&r.status==='draft'&&own(r,ent.user)?button('繼續編輯',"workFieldForms.resume('"+eventArg(r.id)+"')",true):'')+
+     (writable(p)&&r.status==='pending'&&isPmOrAdmin(p)?button('審核',"workFieldForms.review('"+eventArg(r.id)+"')",true):'')+
+     (writable(p)&&r.status==='rejected'&&own(r,ent.user)?button('另開草稿',"workFieldForms.revise('"+eventArg(r.id)+"')"):'')+
+     button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>';
+   return '<div class="permit-panel field-form-library"><h3>工安表單範本庫</h3><p class="work-guide-banner">選擇要檢查的項目，依現場實際結果填寫。可先儲存草稿，再簽名送審或輸出 A4。核備不代表開工許可；請勿上傳非必要個資。</p>'+
      (ent.detailErrors?.includes('formLibrary')?'<p role="alert">部分表單未讀取，請重新整理。</p>':ent.partialDetails?.includes('formLibrary')?'<p>僅顯示已載入紀錄。'+button('載入完整資料','loadAllProjectDetails()')+'</p>':'')+
-     (custom?button('建立自訂範本','workFieldForms.custom()',true):'')+'<label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div><h3>本專案表單紀錄</h3>'+
-      (docs.length?docs.map(r=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date||'日期未填')+'｜'+esc(fieldFormState(r))+'｜'+esc(r.submittedBy)+'</small></div>'+button('檢視',"workFieldForms.view('"+eventArg(r.id)+"')")+
-        (writable(p)&&r.status==='draft'&&own(r,ent.user)?button('繼續編輯',"workFieldForms.resume('"+eventArg(r.id)+"')",true):'')+
-        (writable(p)&&r.status==='pending'&&isPmOrAdmin(p)?button('審核',"workFieldForms.review('"+eventArg(r.id)+"')",true):'')+
-        (writable(p)&&r.status==='rejected'&&own(r,ent.user)?button('另開草稿',"workFieldForms.revise('"+eventArg(r.id)+"')"):'')+
-        button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>').join(''):'<p>尚無表單紀錄。</p>')+'</div>';
+     '<section class="field-library-drafts"><h3>我的草稿（'+myDrafts.length+' 筆已載入）</h3><p>尚未送審，可以繼續編輯。</p>'+(myDrafts.length?myDrafts.map(recordCard).join(''):'<p>目前沒有已載入的草稿。</p>')+'</section>'+
+     '<h3>選擇表單開始填寫</h3><label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div>'+
+     (custom?button('建立自訂範本','workFieldForms.custom()'):'')+'<h3>本專案其他表單紀錄</h3>'+
+      (history.length?history.map(recordCard).join(''):'<p>尚無其他表單紀錄。</p>')+'</div>';
  }
  function modal(title,markup){
    const d=document.createElement('dialog');d.className='permit-dialog work-plan-dialog field-form-modal';d.setAttribute('aria-label',title);
@@ -74,6 +79,60 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
  async function getFresh(p,u,id){const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'});if(!current(p,u)||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)throw Error('尚未取得最新表單');const r=snap.data();if(!isFieldRecord(r)||!validFieldSchema(r))throw Error('表單格式不符');return r;}
  async function resume(id){const p=getProj(),u=ent.user;try{const row=await getFresh(p,u,id);if(row.status!=='draft'||!own(row,u))throw Error('限原填寫者續填草稿');editor({id:row.templateId,title:row.title,category:row.category,version:row.templateVersion,fields:row.labels.map((label,i)=>fieldSpec(label,row.kinds[i],row.required[i]))},row);}catch(e){showToast(e.message,'error');}}
  async function revise(id){const p=getProj(),u=ent.user;try{const row=await getFresh(p,u,id);if(row.status!=='rejected'||!own(row,u))throw Error('限原填寫者另開草稿');editor({id:row.templateId,title:row.title,category:row.category,version:row.templateVersion,fields:row.labels.map((label,i)=>fieldSpec(label,row.kinds[i],row.required[i]))},null,row);}catch(e){showToast(e.message,'error');}}
+ function guideFieldEditor(d,f,t,schema){
+   const date=f.querySelector('[name=date]').closest('label'), fields=f.querySelector('.field-form-fields'), notes=f.querySelector('[name=notes]').closest('label'), attachments=f.querySelector('[name=attachments]').closest('label'), signature=f.querySelector('.permit-sign'), confirmation=f.querySelector('[name=confirmed]').closest('label');
+   const actionBar=f.querySelector('[data-field-draft]').parentElement, alert=f.querySelector('[role=alert]');
+   const extra=[];for(let el=attachments.nextElementSibling;el&&el!==signature;el=el.nextElementSibling)extra.push(el);
+   const groups=[['基本資料',date],['檢查內容',fields,notes],['附件（選填）',attachments,...extra],['簽名與送審',signature,confirmation]];
+   const sections=groups.map(([title,...nodes],index)=>{
+     const section=document.createElement('section');section.className='field-editor-step';section.dataset.fieldStep=String(index);
+     const heading=document.createElement('h4');heading.tabIndex=-1;heading.textContent=(index+1)+'．'+title;section.append(heading);
+     nodes[0].before(section);section.append(...nodes);return section;
+   });
+   // Preserve the native select and schema values, but present touch-friendly choices.
+   // "待確認" is a blank draft value, never a newly valid/approved result.
+   for(const sel of fields.querySelectorAll('select')){
+     const label=sel.closest('label'),wrapper=document.createElement('div');wrapper.className='field-result-wrap';
+     label.before(wrapper);wrapper.append(label);
+     const group=document.createElement('div');group.className='field-result-choices';group.setAttribute('role','group');
+     const name=t.fields[Number(sel.name.slice(1))].label;group.setAttribute('aria-label',name+'：實際檢查結果');
+     group.setAttribute('aria-describedby',sel.getAttribute('aria-describedby'));
+     const choices=[[FIELD_RESULTS[0],'符合'],[FIELD_RESULTS[1],'不符合／待改善'],[FIELD_RESULTS[2],'不適用'],['','待確認（先留白）']];
+     const refresh=()=>{for(const b of group.querySelectorAll('button'))b.setAttribute('aria-pressed',String(!!sel.value&&b.dataset.value===sel.value));};
+     for(const [value,text] of choices){
+       const b=document.createElement('button');b.type='button';b.className='permit-action field-result-choice';b.textContent=text;b.setAttribute('aria-label',text);b.dataset.value=value;
+       b.onclick=()=>{sel.value=value;sel.dispatchEvent(new Event('change',{bubbles:true}));};group.append(b);
+     }
+     sel.classList.add('field-choice-source');sel.tabIndex=-1;sel.setAttribute('aria-hidden','true');wrapper.append(group);
+     sel.addEventListener('change',refresh);refresh();
+   }
+   const footer=document.createElement('div');footer.className='field-form-footer';
+   footer.innerHTML='<p class="field-form-progress" role="status"></p><nav class="field-step-nav" aria-label="前往填寫區段"></nav><div class="field-footer-actions"></div>';
+   const nav=footer.querySelector('nav'),actions=footer.querySelector('.field-footer-actions'),progress=footer.querySelector('.field-form-progress');
+   const draft=actionBar.querySelector('[data-field-draft]'),submit=actionBar.querySelector('[type=submit]');
+   const next=document.createElement('button');next.type='button';next.className='permit-action';next.dataset.fieldNext='';
+   const state=document.createElement('p');state.className='field-form-state';state.textContent='尚未送審｜可隨時儲存草稿';
+   const live=document.createElement('p');live.className='sr-only';live.setAttribute('role','status');live.setAttribute('aria-live','polite');d.append(live);
+   const setState=text=>{state.textContent=text;live.textContent=text;};
+   actionBar.before(footer);actions.append(draft,next,submit);footer.append(state,alert);actionBar.remove();
+   let active=0;
+   const jump=(index,target)=>{active=Math.max(0,Math.min(3,index));const node=target||sections[active].querySelector('h4');node.focus({preventScroll:true});node.scrollIntoView({block:'start',behavior:'auto'});refresh();};
+   groups.forEach(([title],i)=>{const b=document.createElement('button');b.type='button';b.className='permit-action';b.textContent=(i+1)+' '+title;b.onclick=()=>jump(i);nav.append(b);});
+   next.onclick=()=>jump(Math.min(3,active+1));
+   function refresh(){
+     const requiredCount=1+schema.required.filter(Boolean).length,done=Number(!!f.elements.date.value)+schema.required.reduce((n,req,i)=>n+Number(req&&!!String(f.elements['v'+i].value).trim()),0);
+     progress.textContent='必填資料 '+done+'／'+requiredCount+' 項已填（不代表檢點完成）';
+     for(const [i,b] of [...nav.children].entries())b.setAttribute('aria-current',i===active?'step':'false');
+     next.textContent=active===3?'回到第一段':'下一段：'+groups[active+1][0];next.onclick=()=>jump(active===3?0:active+1);
+   }
+   f.addEventListener('change',refresh);f.addEventListener('input',refresh);
+   // Track manual scrolling without forcing any position or changing the document.
+   d.addEventListener('scroll',()=>{const top=Math.max(d.getBoundingClientRect().top,f.querySelector('.permit-bar').getBoundingClientRect().bottom)+18;
+     const at=sections.reduce((n,el,i)=>el.getBoundingClientRect().top<=top?i:n,0);if(at!==active){active=at;refresh();}
+   },{passive:true});
+   refresh();
+   return {setState,alert,jump,sections,refresh};
+ }
  function editor(t,prior=null,rejected=null){
    const p=getProj(),u=ent.user;if(!current(p,u)||!writable(p))return;
    const base=prior||rejected,initial=i=>esc(base?.values?.[i]||''),schema=fieldSchema(t);
@@ -90,15 +149,26 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    }).join('');
    const {d,f}=modal(t.title,'<p class="work-guide-banner">範本 v'+esc(t.version)+'｜灰字為填寫提示，可點右上角「填寫範本」查看完整虛構示例。實際核對內容再填；不符合、不適用或尚未確認請於補充說明記錄原因及處置。草稿可續填，送審需重新親筆簽名。'+(rejected?' 此為退回紀錄的另開草稿，不複製簽名或附件。':'')+'</p><label>實際檢查／填寫日期<input type="date" name="date" value="'+esc(base?.date||'')+'"><small class="field-form-guide">填實際檢查或填寫的日期，不以預定日期代替。</small></label><div class="field-form-fields">'+fields+'</div><label>補充說明、異常處置及責任（如適用）<textarea name="notes" rows="3" maxlength="1500" placeholder="例：異常位置、處置方式、責任人、期限及複查結果">'+esc(base?.notes||'')+'</textarea><small class="field-form-guide">若有不符合、待確認或不適用，請依實際情況寫明原因及後續安排。</small></label><label>現場照片或 PDF（最多2份、PDF合計5 MB）<input type="file" name="attachments" accept="image/*,application/pdf,.pdf" multiple><small class="field-form-guide">可附現場照片、實際查驗紀錄或 PDF 原件；勿上傳與本次作業無關的個資。</small></label>'+(prior?.attachments?.length?'<p>原附件 '+prior.attachments.length+' 份</p><label class="permit-check"><input name="replace" type="checkbox">移除原附件並替換</label>':'')+signMarkup('填寫人簽名')+'<label class="permit-check"><input name="confirmed" type="checkbox">我已實際核對填寫內容及附件</label><div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-field-draft>儲存草稿</button><button type="submit" class="permit-action primary">簽認並送審</button></div>');
    bindReadOnlyWorkExample(f,()=>openFieldFormExample(t));
+   const guided=guideFieldEditor(d,f,t,schema);
    const ink=bindInk(f),id=prior?.id||'FF-'+crypto.randomUUID().replaceAll('-','').toLowerCase();
-   let dirty=false;f.addEventListener('input',()=>dirty=true);f.addEventListener('change',()=>dirty=true);f.querySelector('canvas').addEventListener('pointerdown',()=>dirty=true);
-   const close=()=>!dirty||confirm('尚未儲存本次編輯，確定關閉？可先儲存草稿。');f.querySelector('[data-field-close]').onclick=()=>{if(close())d.close();};d.addEventListener('cancel',e=>{if(!close())e.preventDefault();});
+   let dirty=false;const markDirty=()=>{dirty=true;guided.setState('有尚未儲存的編輯');};f.addEventListener('input',markDirty);f.addEventListener('change',markDirty);f.querySelector('canvas').addEventListener('pointerdown',markDirty);
+   const inkObserver=new MutationObserver(markDirty);inkObserver.observe(f.querySelector('canvas'),{attributes:true,attributeFilter:['data-ink']});d.addEventListener('close',()=>inkObserver.disconnect(),{once:true});
+   const close=()=>!f.inert&&(!dirty||confirm('尚未儲存本次編輯，確定關閉？可先儲存草稿。'));f.querySelector('[data-field-close]').onclick=()=>{if(close())d.close();};d.addEventListener('cancel',e=>{if(!close())e.preventDefault();});
    async function save(final){
-     if(f.inert)return;f.inert=true;try{
+     if(f.inert)return;
+     let invalid=null;guided.alert.textContent='';guided.setState(final?'正在送審，請稍候…':'正在儲存草稿，請稍候…');
+     f.inert=true;try{
        const data=new FormData(f),values=t.fields.map((_,i)=>String(data.get('v'+i)||'').trim()),date=String(data.get('date')||''),notes=String(data.get('notes')||'').trim();
-       if(final&&(!date||values.some((v,i)=>schema.required[i]&&!v)||!data.has('confirmed')||values.some((v,i)=>schema.kinds[i]==='result'&&v&&v!==FIELD_RESULTS[0])&&!notes))throw Error('請填妥日期、必填欄位、實際確認及異常／不適用說明');
+       if(final){
+         if(!date){invalid=[0,f.elements.date];throw Error('請填寫實際檢查／填寫日期。');}
+         const missing=values.findIndex((v,i)=>schema.required[i]&&!v);
+         if(missing>=0){const el=f.elements['v'+missing];invalid=[1,el.classList.contains('field-choice-source')?el.closest('.field-result-wrap').querySelector('button'):el];throw Error('尚未填寫：'+t.fields[missing].label);}
+         if(values.some((v,i)=>schema.kinds[i]==='result'&&v&&v!==FIELD_RESULTS[0])&&!notes){invalid=[1,f.elements.notes];throw Error('請於補充說明填寫異常／不適用原因及處置。');}
+         if(!data.has('confirmed')){invalid=[3,f.elements.confirmed];throw Error('請確認已實際核對內容及附件。');}
+       }
        if(values.some((v,i)=>v.length>1500||(schema.kinds[i]==='result'&&v&&!FIELD_RESULTS.includes(v))))throw Error('欄位格式不符');
-       const signature=final?ink():'',files=data.getAll('attachments').filter(x=>x.size),keep=!data.has('replace');
+       let signature='';if(final){try{signature=ink();}catch(e){invalid=[3,f.querySelector('[data-field-clear]')];throw e;}}
+       const files=data.getAll('attachments').filter(x=>x.size),keep=!data.has('replace');
        if((keep?prior?.attachments?.length||0:0)+files.length>2)throw Error('附件最多2份');
        const prepared=await prepareWorkPlanAttachments(files,prior?.attachments,!keep,u,id,compressInspectionPhoto);
        if(!current(p,u))throw Error('帳號或專案已切換');
@@ -112,7 +182,7 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
          tx.set(doc,row);for(const chunk of prepared.chunks)tx.set(col.doc(chunk.id),chunk.data);
        });
        sync(row,p,u);dirty=false;d.close();showToast(final?'已送主管核備':'草稿已儲存，可由原填寫者續填','success');
-     }catch(e){f.querySelector('[role=alert]').textContent=e.message;}finally{f.inert=false;}
+     }catch(e){guided.alert.textContent=e.message;guided.setState('尚未完成儲存，請確認下方提示後再試。');}finally{f.inert=false;if(invalid&&d.open)guided.jump(...invalid);}
    }
    f.querySelector('[data-field-draft]').onclick=()=>save(false);f.onsubmit=e=>{e.preventDefault();void save(true);};
  }

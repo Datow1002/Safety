@@ -3,7 +3,7 @@
 function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
   const esc=escapeHtml;
   const modes={
-    'new':{label:'新工項／新承商進場',intro:'先把本次工作、承攬範圍及危害釐清，再依需要安排告知、協調和開工前文件。',
+    'new':{label:'新工項或新承商進場',intro:'先把本次工作、承攬範圍及危害釐清，再依需要安排告知、協調和開工前文件。',
       steps:[
         ['釐清作業與風險','確認工作環境、作業內容、變更及危害；依適用要求完成自主評估、預防措施與計畫書。','plans'],
         ['承攬商與人員資格','交付承攬時依適用規定告知承攬商代表或授權代理人；另行確認實際人員與機具資格。','notices','qualifications'],
@@ -11,7 +11,7 @@ function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
         ['現場工班勤前告知','針對今日實際條件向作業人員進行 TBM，逐項確認防護及實際簽名；這與承攬商行前告知是不同紀錄。','tbm'],
         ['施工紀錄與歸檔','施作中巡查，異常時處置、追蹤及依需要重評；完成施工日誌與報表，依要求送審及留存。','inspections','dailylog','report','archive'],
       ]},
-    routine:{label:'今日例行施工',intro:'先核對前次資料是否仍適用，不必重複建立無需改版的文件，但不能直接假設今日條件與昨天相同。',
+    routine:{label:'每天正常施工',intro:'先核對前次資料是否仍適用，不必重複建立無需改版的文件，但不能直接假設今日條件與昨天相同。',
       steps:[
         ['確認今天是否有變更','核對工項、環境、工班、機具與防護措施；變更時依實況重新評估及告知，需修訂的計畫或許可先處理。','archive','plans','notices'],
         ['確認資格及共同作業','依今日工況核對資格證明、共同作業介面、責任分工與有效許可；若適用先協調或辦理許可。','qualifications','coordination','permits'],
@@ -52,7 +52,7 @@ function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
     return !!hasModule(target);
   }
   function actionLabel(target,c){
-    return target==='tbm'?(c.linked?'繼續今日 TBM':'另開今日 TBM'):
+    return target==='tbm'?(c.linked?'繼續今日工具箱會議':'開立今日工具箱會議'):
       target==='report'?'查看今日報表':moduleLabels[target]||target;
   }
   function action(target,c,step){
@@ -66,11 +66,11 @@ function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
     const selected=state.scenario,mode=modes[selected];
     const last=mode?.steps[state.lastStep],next=last?mode.steps[state.lastStep+1]:null;
     const guidance=last?'<p><strong>上次前往：</strong>第 '+(state.lastStep+1)+' 項・'+esc(last[0])+'（僅開啟頁面，不代表完成）</p>'+
-      '<p><strong>下一項參考：</strong>'+(next?esc(next[0])+'；請先確認上項是否適用及是否辦妥。':'如有尚待確認的事項，可返回前項核對。')+'</p>':'<p><strong>下一步：</strong>選擇第一個實際尚待確認的事項。</p>';
+      '<p><strong>下一項參考：</strong>'+(next?esc(next[0])+'；請先確認上項是否適用及是否辦妥。':'如有尚待確認的事項，可返回前項核對。')+'</p>':'<p><strong>建議從第一項開始。</strong> 已辦妥或不適用的項目可跳過。</p>';
     const current=c.restricted?'此專案處於封存／清除／還原狀態；僅提供檔案查閱引導。':c.loading?'專案資料載入中，先等同步後再操作。':
       c.linked?'本機已開立本專案今日 TBM；簽認、查驗及歸檔仍需核對。':'本專案今日 TBM：待確認。本機目前未顯示本專案今日單據。';
     return '<section id="professionalWorkflowGuide" class="saas-card workflow-guide" aria-labelledby="workflowGuideTitle">'+
-      '<div class="workflow-guide-heading"><div><h3 id="workflowGuideTitle">作業引導</h3><p>不知道下一步？選擇今天的工作情境。</p></div>'+(mode?'<button type="button" class="workbench-link workflow-guide-close" onclick="professionalWorkflowGuide.select(\''+selected+'\')">收合</button>':'')+'</div>'+
+      '<div class="workflow-guide-heading"><div><h3 id="workflowGuideTitle">作業引導</h3><p>第一次使用？先選今天的工作情境。</p></div>'+(mode?'<button type="button" class="workbench-link workflow-guide-close" onclick="professionalWorkflowGuide.select(\''+selected+'\')">收合</button>':'')+'</div>'+
       '<div class="workflow-guide-modes" role="group" aria-label="選擇作業情境">'+Object.entries(modes).map(([key,row])=>
         '<button type="button" class="workbench-action workflow-guide-mode" data-guide-mode="'+key+'" aria-controls="workflowGuideSteps" aria-expanded="'+String(selected===key)+'" aria-pressed="'+String(selected===key)+'" onclick="professionalWorkflowGuide.select(this.dataset.guideMode)">'+esc(row.label)+'</button>').join('')+'</div>'+
       '<div id="workflowGuideSteps" '+(!mode?'hidden':'')+'>'+
@@ -119,7 +119,7 @@ function createProfessionalWorkflowGuide({ent,getProj,isArchived,hasModule}){
   function syncExternalBars(){
     const c=context();
     const show=!!(c&&state.scenario&&state.opened&&!c.restricted);
-    const labels={1:'TBM 危害告知',2:'現場簽名',3:'報表'};
+    const labels={1:'工具箱會議',2:'現場簽名',3:'報表'};
     for(const [id,label] of Object.entries(labels)){
       const panel=byId('tabPanel-'+id);if(!panel)continue;
       let bar=byId('workflowGuideBack-'+id);

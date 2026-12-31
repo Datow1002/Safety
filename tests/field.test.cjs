@@ -1838,7 +1838,8 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   assert.equal(await p.evaluate(()=>window.activeTab),5);
   assert.equal(await p.locator('#tabPanel-4').isVisible(),false);
   assert.match(await mount.innerText(),/廠房/);
-  assert.equal(await mount.getByRole('button',{name:'開始今日作業',exact:true}).count(),1);
+  assert.equal(await mount.getByRole('button',{name:'開始今日工具箱會議',exact:true}).count(),1);
+  await mount.getByText('其他常用功能',{exact:true}).click();
   await mount.getByRole('button',{name:'建立作業計畫書',exact:true}).click();
   assert.equal(await p.evaluate(()=>window.activeTab),5);
   assert.ok(await p.locator('#tabPanel-5 .plan-types button').count()>0);
@@ -1848,6 +1849,7 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   await p.locator('#mobNav-5').click();
   assert.deepEqual(await p.locator('.workbench-subnav button').allTextContents(),['工作台','計畫與許可','現場作業','文件檔案室','團隊與設定']);
   assert.equal(await p.locator('#enterpriseWorkbenchSlot').isVisible(),false,'overview is not followed by the old archive shell');
+  await mount.getByText('其他常用功能',{exact:true}).click();
   await mount.getByRole('button',{name:'新增工安缺失',exact:true}).click();
   assert.equal(await p.evaluate(()=>window.activeTab),5);
   assert.match(await p.locator('#tabPanel-5 #enterpriseProjectsMount').innerText(),/新增工安稽查缺失單/);
@@ -2304,7 +2306,7 @@ test('professional scenario guide guides novices with optional existing routes, 
   assert.equal(await panel.isVisible(),false,'guide initially compact');
   assert.deepEqual(await mount.locator('.workbench-subnav button').allTextContents(),['工作台','計畫與許可','現場作業','文件檔案室','團隊與設定']);
   const oldQuick=mount.locator('.workbench-quick button');
-  assert.ok((await oldQuick.allTextContents()).includes('開始今日作業'));
+  assert.ok((await oldQuick.allTextContents()).includes('開始今日工具箱會議'));
   assert.ok((await oldQuick.allTextContents()).includes('承攬商行前危害告知'));
   const begin=await p.evaluate(()=>JSON.stringify(currentMeeting));
   const mode=key=>guide.locator('[data-guide-mode="'+key+'"]');
@@ -2821,4 +2823,94 @@ test('all 12 field library templates have read-only contextual examples and no a
  }
  const generic=await p.evaluate(()=>fieldFormGuide({id:'custom',version:1},{label:'業主特殊欄位',kind:'long'},0));
  assert.match(generic.help,/實際情況/);assert.match(generic.example,/情況／依據/);
+});
+
+test('novice workbench and guided form offer big controls, scoped draft recovery and explicit real inspection outcomes',async t=>{
+ const p=await permitFixture(t);await p.evaluate(()=>openProfessionalWorkbenchHome());
+ const mount=p.locator('#professionalWorkbenchMount');
+ const keys=mount.locator('.workbench-key-actions button');
+ assert.equal(await keys.count(),4);
+ assert.equal(await mount.locator('.workbench-more').getAttribute('open'),null);
+ await mount.getByRole('button',{name:'放大文字',exact:true}).click();
+ assert.equal(await p.evaluate(()=>document.documentElement.dataset.fontScale),'lg');
+ for(const width of [320,390,1280]){
+   await p.setViewportSize({width,height:844});
+   assert.ok(await mount.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+   assert.ok(await keys.evaluateAll(bs=>bs.every(b=>b.getBoundingClientRect().height>=44)));
+ }
+ await p.setViewportSize({width:390,height:844});
+ await mount.getByRole('button',{name:'恢復標準字',exact:true}).click();
+ await mount.getByRole('button',{name:'開工前準備',exact:true}).click();
+ await p.locator('#professionalWorkflowGuide').waitFor();
+ assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+ await mount.getByRole('button',{name:'現場檢查／檢點表',exact:true}).click();
+ const module=p.locator('[data-workbench-module=formLibrary]');
+ const scaffold=module.locator('.field-form-cards .permit-row').filter({hasText:'施工架及作業平台使用前檢點'});
+ await scaffold.getByRole('button',{name:'填寫',exact:true}).click();
+ let editor=p.locator('dialog.field-form-modal');
+ assert.equal(await editor.locator('.field-editor-step').count(),4);
+ assert.match(await editor.locator('.field-form-progress').innerText(),/0／7/);
+ assert.equal(await editor.locator('.field-result-choice[aria-pressed=true]').count(),0);
+ for(const width of [320,390,1280]){
+   await p.setViewportSize({width,height:844});
+   assert.ok(await editor.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+   assert.ok(await editor.locator('.field-result-choice').evaluateAll(bs=>bs.every(b=>b.getBoundingClientRect().height>=44)));
+ }
+ await p.setViewportSize({width:390,height:844});
+ await editor.locator('[name=date]').fill('2026-12-31');
+ await editor.locator('[name=v0]').fill('A棟架體');
+ const result=editor.locator('.field-result-choices').first();
+ await result.getByRole('button',{name:'不符合／待改善',exact:true}).click();
+ assert.equal(await editor.locator('[name=v1]').inputValue(),'不符合／待改善');
+ await result.getByRole('button',{name:'待確認（先留白）',exact:true}).click();
+ assert.equal(await editor.locator('[name=v1]').inputValue(),'');
+ assert.equal(await result.locator('[aria-pressed=true]').count(),0);
+ await result.getByRole('button',{name:'不符合／待改善',exact:true}).click();
+ assert.match(await editor.locator('.field-form-progress').innerText(),/3／7/);
+ await editor.getByRole('button',{name:'簽認並送審',exact:true}).click();
+ assert.match(await editor.locator('[role=alert]').innerText(),/尚未填寫/);
+ assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+ await editor.getByRole('button',{name:'儲存草稿',exact:true}).click();
+ await editor.waitFor({state:'hidden'});
+ const saved=await p.evaluate(()=>[...qaPlanRows.values()][0]);assert.equal(saved.status,'draft');assert.equal(saved.values[1],'不符合／待改善');assert.equal(saved.ink,'');
+ await p.evaluate(()=>openProfessionalWorkbenchHome());
+ await mount.getByRole('button',{name:'繼續未完成文件',exact:true}).click();
+ const drafts=mount.locator('#workbenchDrafts');await drafts.locator('button').first().waitFor();
+ assert.match(await drafts.locator('summary').innerText(),/1 筆雲端/);
+ await drafts.getByRole('button',{name:'工安表單 1',exact:true}).click();
+ assert.ok(await module.locator('.field-library-drafts').evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('.field-form-cards'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+ await module.locator('.field-library-drafts').getByRole('button',{name:'繼續編輯',exact:true}).click();
+ editor=p.locator('dialog.field-form-modal');
+ assert.equal(await editor.locator('[name=v0]').inputValue(),'A棟架體');
+ assert.equal(await editor.locator('.field-result-choices').first().getByRole('button',{name:'不符合／待改善',exact:true}).getAttribute('aria-pressed'),'true');
+ await editor.getByRole('button',{name:'關閉',exact:true}).click();
+ await p.evaluate(()=>{
+   localStorage.setItem('tbm_dl_draft_pm::site::2026-12-30',JSON.stringify({savedAt:123,workItems:'本案草稿',photos:[]}));
+   localStorage.setItem('tbm_dl_draft_pm::other::2026-12-30',JSON.stringify({savedAt:123,workItems:'其他專案',photos:[]}));
+   localStorage.setItem('tbm_dl_draft_peer::site::2026-12-30',JSON.stringify({savedAt:123,workItems:'他人草稿',photos:[]}));
+   openProfessionalWorkbenchHome();
+ });
+ await mount.getByRole('button',{name:'繼續未完成文件',exact:true}).click();
+ assert.equal(await mount.locator('#workbenchDrafts [data-draft-date]').count(),1);
+ await mount.locator('#workbenchDrafts [data-draft-date]').click();
+ assert.equal(await p.locator('#entDailyDate').inputValue(),'2026-12-30');
+ assert.equal(await p.locator('#entDailyWorkItems').inputValue(),'本案草稿');
+});
+
+test('long paper-compatible plan editors offer section navigation without modifying any document data',async t=>{
+ const p=await permitFixture(t);await p.evaluate(()=>openProfessionalShortcut('plans'));
+ await p.locator('.plan-types button[onclick*="hotwork"]').click();
+ const modal=p.locator('dialog.work-plan-dialog[open]');
+ const nav=modal.locator('.long-doc-navigation');assert.equal(await nav.count(),1);
+ assert.equal(await nav.getAttribute('open'),null);
+ const before=await modal.evaluate(el=>[...new FormData(el.querySelector('form'))].map(([k,v])=>[k,typeof v==='string'?v:v.name]));
+ await nav.locator('summary').click();
+ await nav.getByRole('button',{name:'前往：施工方法與人員配置',exact:true}).click();
+ assert.equal(await nav.getAttribute('open'),null);
+ assert.equal(await p.evaluate(()=>document.activeElement.textContent),'施工方法與人員配置');
+ await nav.locator('summary').click();
+ await nav.getByRole('button',{name:'前往：儲存／送審',exact:true}).click();
+ assert.equal(await p.evaluate(()=>document.activeElement.type),'submit');
+ assert.deepEqual(await modal.evaluate(el=>[...new FormData(el.querySelector('form'))].map(([k,v])=>[k,typeof v==='string'?v:v.name])),before);
+ assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
