@@ -1004,6 +1004,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     renderEnterpriseWorkspace,field,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature,openPermit:open});
   const notices=createContractorNotices({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,
     dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
+  const coordination=createCoordinationMeetings({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
   const submission=createEnterpriseSubmissionPack({ent,getProj,getDb,dialog:(title,content)=>dialog(title,content),plans,notices,buildPermitPdfBlob});
-  return {panel,open,fromPlan,view,pdf,start,plans,notices,submission,filter(value){filter=value;renderEnterpriseWorkspace();}};
+  return {panel,open,fromPlan,view,pdf,start,plans,notices,coordination,submission,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }

@@ -75,7 +75,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
         return '<div class="permit-row"><div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(row.recipientName||'負責人未填')+'</strong><small>'+esc(row.task||'作業名稱未填')+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>'+esc(stateLabel(row))+'・'+esc(row.id)+'</small></div>'+
           action('檢視',"workPermits.notices.view('"+id+"')")+
           action(signed?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+id+"')")+
-          (writable(project)&&signed?action('依此重開新版',"workPermits.notices.edit('"+id+"')")+action('帶入 TBM',"startWorkDay('project','',[],'',true,'"+id+"')",true):'')+
+          (writable(project)&&signed?action('依此重開新版',"workPermits.notices.edit('"+id+"')")+action('建立共同作業協調',"workPermits.coordination.start('"+id+"')")+action('帶入 TBM',"startWorkDay('project','',[],'',true,'"+id+"')",true):'')+
           (writable(project)&&own?action('續填／簽認',"workPermits.notices.resume('"+id+"')",true):'')+
           (writable(project)&&((own&&row.status==='waiting-recipient')||localQr)?action(own&&row.status==='waiting-recipient'?'QR 遠端回簽':'QR 暫存清理',"workPermits.notices.qrReturn('"+id+"')",true):'')+
           '</div>';
