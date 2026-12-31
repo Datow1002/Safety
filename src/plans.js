@@ -303,11 +303,12 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       const deletable=row.status==='draft'&&canEdit&&row.author===ent.user?.uid&&row.submittedBy===ent.user?.email;
       return `<div class="permit-row${deletable?' draft-delete-card':''}">${deletable?draftDeleteButton('plan',row.id):''}<div class="plan-meta"><strong>${esc(name(row))} · ${esc(row.task)}</strong>
         <small>${esc(row.id)} ｜ ${esc(row.contractor)} ｜ ${esc(row.location)}</small>
-        <small>${esc(row.period)} ｜ ${esc(statuses[row.status])}</small></div>
+        <small>${esc(row.period)} ｜ ${esc(statuses[row.status])}${isPlanCranePreliminary(row)?'・預定吊車規劃（待查驗）':''}</small></div>
         ${row.status==='draft'&&canEdit&&row.author===ent.user?.uid?action('繼續編輯',`workPermits.plans.edit('${row.type}','${id}')`):''}
         ${action(review?'檢視與審核':'檢視計畫',`workPermits.plans.view('${id}')`)}
         ${row.status==='draft'?'':action('一鍵送審包 ZIP',`workPermits.plans.submissionPackage('${id}')`,true)}
         ${action('預覽 A4',`workPermits.plans.pdf('${id}',true)`)}${action('A4 PDF',`workPermits.plans.pdf('${id}')`)}
+        ${deletable&&isPlanCranePreliminary(row)?action('開現場吊掛許可（規劃參考）',`workPermits.plans.issuePreliminary('${id}')`,true):''}
         ${canEdit && !row.successor && ['approved','rejected'].includes(row.status) ?
           action('建立新版',`workPermits.plans.edit('${row.type}','${id}')`) : ''}
         ${canEdit && row.status==='approved' ? (row.type==='article213' ? action('帶入 TBM',`workPermits.plans.issue('${id}')`,true) : action('產生作業許可',`workPermits.plans.issue('${id}')`,true)):''}</div>`;
@@ -429,7 +430,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       const data=new FormData(form),value=key=>String(data.get(key)||'').trim(),snapshot=draftSnapshot(form);
       const attachments=data.has('removeFiles')?[]:(previous?.attachments||[]);
       const row={...Object.fromEntries(['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'].map(k=>[k,value(k)])),
-        id,type,title,project:project.name,client:project.client||'',status:'draft',details:readDetails(data),
+        id,type,title,project:project.name,client:project.client||'',status:'draft',details:readDetails(data),draftFields:snapshot.draftFields,
         risks:encodeWorkPlanRiskRows(draftRiskValues(snapshot)),riskChecks:data.getAll('riskStatus'),riskMethod:data.get('riskMethod'),
         recipient:recipient||value('recipient'),reason:value('reason')||'初版',planner:user.name||'',submittedBy:user.email,
         submittedAt:previous?.submittedAt||'尚未儲存',plannerInk:'',diagram:await livePreviewImage(data.get('diagram'),previous?.diagram,compressInspectionPhoto),
@@ -489,6 +490,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const persistPlan=async(data,ink,snapshot=null)=>{
         const imported=source() || draft?.draftSource;
         const isDraft=!!snapshot;
+        if(!isDraft&&type==='lifting'&&data.get('planCranePhase')==='planning')throw Error('預定吊車規劃不可正式送審；請先切換正式明細並完成實際查驗。');
         const value = key=>String(data.get(key)||'').trim();
         const {entries,...ratings}=isDraft?{entries:draftRiskValues(snapshot),riskMethod:data.get('riskMethod')}:workRiskParse(data,riskLabels);
         const details = [...(equipment?equipment.read(data,!isDraft):labels.map((label,i)=>({label,value:value('detail'+i)}))),...compliance.read(form,!isDraft)];
@@ -642,15 +644,20 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       `<div class="plan-image"><strong>${esc(label)}</strong><img src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
     const signatureLine = (label,url) => imageSource(url) ?
       `<div><strong>${esc(label)}</strong><img style="max-height:72px" src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
+    const preliminary=isPlanCranePreliminary(row);
     return [
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
-        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(row.reusedSourceId?[line('文字資料來源（非核准）',noticeDisplayCode(row.reusedSourceId))]:[])]],
-      ['施工流程與配置', [...workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]],
+        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(preliminary?[line('規劃狀態','預定規劃，待實際機具進場查驗；非核准吊掛計畫或開工許可')]:[]),...(row.reusedSourceId?[line('文字資料來源（非核准）',noticeDisplayCode(row.reusedSourceId))]:[])]],
+      ...(preliminary?[
+        ['施工流程與動線檢討',[line('預定施工程序與時程',row.procedure||'尚待填寫'),line('動線、警戒與停工條件',row.controls||'尚待確認'),image('進場路線／吊掛動線及現場配置圖',row.diagram)||line('實際動線及配置圖','尚未附圖，須依現場完成路線、站位、警戒、障礙及交叉作業檢討；通用示意不得代替。')]],
+        ['預定物料清單',planCranePreliminaryCargoRows(row)]
+      ]:[['施工流程與配置', [...workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]]]),
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...workPlanRiskRows(row).map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
-      ['緊急應變與配置圖',[...planEmergencyDiagramRows(row),image('現場配置圖',row.diagram)]],
+      ...(preliminary?[['預定吊車及進場查驗',[...planCranePreliminaryRows(row),...planCraneDiagramRows(row)]]]:[]),
+      [preliminary?'緊急應變與演練':'緊急應變與配置圖',[...planEmergencyDiagramRows(row),...(preliminary?[]:[image('現場配置圖',row.diagram)])]],
       ['附件',((row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
         line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : (row.previewFiles?.length?[]:[line('附件','無補充附件')])).concat((row.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),(row.previewPhotos||[]).map((url,i)=>image('本次選取的照片 '+(i+1)+'（尚未儲存）',url)))],
       ['簽核紀錄',[...(paper?[]:[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt)]),signatureLine('編製人簽名',row.plannerInk),
@@ -919,6 +926,24 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     finally{packaging=false;}
   }
 
+  let openingPreliminary=false;
+  async function issuePreliminary(id){
+    const p=getProj(),u=ent.user,chosen=find(id);
+    const current=()=>writable(getProj())&&getProj()?.id===p?.id&&ent.user?.uid===u?.uid&&ent.user?.email===u?.email&&!window.switchingWorkspace;
+    const owns=row=>row?.author===u?.uid&&row?.submittedBy===u?.email;
+    if(openingPreliminary||!current()||!isPlanCranePreliminary(chosen)||!owns(chosen))return;
+    openingPreliminary=true;
+    try{
+      const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'}),fresh=snap.data();
+      if(!current()||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||fresh?.id!==id||!owns(fresh)||!isPlanCranePreliminary(fresh))
+        throw Error('預定規劃草稿已變更或尚未同步，請重新開啟。');
+      const groups=planCranePlanningGroups(fresh.details);
+      if(!fresh.task?.trim()||!fresh.location?.trim()||!groups.size||[...groups.values()].some(g=>!planCraneNumeric(g.tonnage)||!g.scope?.trim()))throw Error('請先完成規劃工項、地點及各台預計吊車噸級與施工範圍。');
+      const suffix='\n（預定規劃參考：'+id+'；非核准計畫）',task=String(fresh.task);
+      openPermit('lifting',null,null,false,{id,task:task.length+suffix.length<=650?task+suffix:task,location:fresh.location,contractor:fresh.contractor||'',summary:[...groups].map(([key,g])=>key+'｜概估 '+g.tonnage+' t｜'+g.scope).join('\n')});
+    }catch(e){showToast('開啟吊掛許可失敗：'+e.message,'error');}
+    finally{openingPreliminary=false;}
+  }
   function issue(id) {
     const row = find(id);
     if (row?.status==='approved') {
@@ -926,5 +951,5 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       openPermit(row.type,row);
     }
   }
-  return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment,submissionPackage,buildPlanPdfBlob};
+  return {panel,edit,view,pdf,issue,issuePreliminary,quickSelected,downloadAttachment,submissionPackage,buildPlanPdfBlob};
 }
