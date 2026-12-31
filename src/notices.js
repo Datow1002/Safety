@@ -3,6 +3,10 @@ const CONTRACTOR_NOTICE_KIND='contractor-prework-notice-v1';
 const CONTRACTOR_NOTICE_TYPE='contractor-notice';
 const CONTRACTOR_NOTICE_TITLE='承攬商行前危害告知';
 const isContractorNotice=row=>row?.kind===CONTRACTOR_NOTICE_KIND && row?.type===CONTRACTOR_NOTICE_TYPE;
+// A purged notice retains only an immutable audit marker; never treat it as a form.
+const isPurgeableVoidedNotice=row=>isContractorNotice(row)&&row.status==='voided'&&
+  /^CN-[a-f0-9]{32}$/.test(row.id)&&row.confirmed===false&&row.recipientInk===''&&
+  typeof row.issuerInk==='string'&&row.issuerInk.startsWith('data:image/png;base64,')&&row.issuerInk.length>30;
 const isNoticeDraft=row=>isContractorNotice(row)&&['draft','waiting-recipient'].includes(row.status);
 // Eight-character display code only. All Firestore paths, revision checks,
 // encryption and persisted references continue using the complete UUID.
@@ -14,8 +18,8 @@ function displayNoticeRefs(text) {
   return String(text??'').replace(/\bCN-[a-f0-9]{32}\b/gi,id=>noticeDisplayCode(id));
 }
 
-function createContractorNotices({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,dialog,action,signature}){
-  const esc=escapeHtml, find=id=>ent.plans.find(row=>row.id===id && isContractorNotice(row));
+function createContractorNotices({ent,getProj,getDb,withProject,writable,isPmOrAdmin,renderEnterpriseWorkspace,dialog,action,signature}){
+  const esc=escapeHtml, find=id=>ent.plans.find(row=>row.id===id && isContractorNotice(row) && row.status!=='purged');
   const labels={
     task:'工程／承攬作業名稱',location:'作業地點／區域',issuerCompany:'交付承攬單位',issuerName:'告知人姓名',issuerRole:'告知人職務',
     contractor:'受告知承攬商／再承攬商',recipientName:'受告知人姓名',recipientRole:'受告知人身分',
@@ -74,7 +78,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
   const stateLabel=row=>row.status==='voided'?'已作廢待簽單（保留原告知人簽名）':row.status==='signed'?'雙方簽認紀錄':row.status==='waiting-recipient'?'已存・待承攬商簽認':'未簽認草稿';
   const ownDraft=(row,user)=>isNoticeDraft(row)&&row.author===user?.uid&&row.submittedBy===user?.email;
   function panel(project){
-    const all=ent.plans.filter(isContractorNotice),rows=all.filter(row=>row.status!=='voided'),voided=all.filter(row=>row.status==='voided');
+    const all=ent.plans.filter(row=>isContractorNotice(row)&&row.status!=='purged'),rows=all.filter(row=>row.status!=='voided'),voided=all.filter(row=>row.status==='voided');
     const codeCounts=new Map();
     for(const row of rows){const code=noticeDisplayCode(row.id);codeCounts.set(code,(codeCounts.get(code)||0)+1);}
 
@@ -93,7 +97,13 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
           (writable(project)&&((own&&row.status==='waiting-recipient')||localQr)?action(own&&row.status==='waiting-recipient'?'QR 遠端回簽':'QR 暫存清理',"workPermits.notices.qrReturn('"+id+"')",true):'')+
           '</div>';
       }).join('')||'<p>尚無行前危害告知紀錄。</p>')+
-      (voided.length?'<details class="work-guide-banner"><summary>已作廢待簽單（'+voided.length+' 筆）</summary><p>原告知人簽認內容保留唯讀；本單不能續簽、產生 QR、帶入 TBM 或協調。</p>'+voided.map(row=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(noticeDisplayCode(row.id))+'</strong><small>已作廢・非正式雙方告知</small></div>'+action('檢視',"workPermits.notices.view('"+eventArg(row.id)+"')")+'</div>').join('')+'</details>':'')+
+      (voided.length?'<details class="work-guide-banner"><summary>已作廢待簽單（'+voided.length+' 筆）</summary><p>原告知人簽認內容保留唯讀；本單不能續簽、產生 QR、帶入 TBM 或協調。僅管理者確認從未實際告知、交付或回簽的誤建／測試單方可永久刪除內容。</p>'+voided.map(row=>{
+        const canPurge=writable(project)&&isPmOrAdmin(project)&&isPurgeableVoidedNotice(row);
+        return '<div class="permit-row'+(canPurge?' draft-delete-card':'')+'" data-notice-id="'+esc(row.id)+'">'+
+          (canPurge?draftDeleteButton('voided-notice',row.id,'永久刪除作廢測試單'):'')+
+          '<div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(noticeDisplayCode(row.id))+'</strong><small>已作廢・非正式雙方告知</small></div>'+
+          action('檢視',"workPermits.notices.view('"+eventArg(row.id)+"')")+'</div>';
+      }).join('')+'</details>':'')+
       (ent.partialDetails?.includes('plans')?action('載入完整紀錄','loadAllProjectDetails()'):'')+'</div>';
   }
   let opening=false;

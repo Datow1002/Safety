@@ -3500,7 +3500,7 @@ test('draft x requires two confirmations, removes only owner draft and own PDF c
  await notices.getByRole('button',{name:'作廢待簽單'}).click();
  await p.waitForFunction(id=>qaPlanRows.get(id).status==='voided',ids.notice);
  assert.match(await p.evaluate(id=>qaPlanRows.get(id).issuerInk,ids.notice),/^data:image\/png/);
- assert.equal(await notices.locator('.draft-delete-btn').count(),0);
+ assert.equal(await notices.locator('.draft-delete-btn').count(),1);
  assert.match(await notices.innerText(),/已作廢待簽單/);
  // Simulate a concurrent update after both confirmations but before transaction.
  const racing=await p.evaluate(()=>{
@@ -3559,4 +3559,62 @@ test('local unsigned TBM draft x uses two confirmations, leaves signed copies un
  await p.locator('[onclick="resolveConfirmDialog(true)"]').click();
  await p.waitForFunction(id=>!savedMeetings.some(m=>m.docNo===id),ids.draft);
  assert.ok(await p.evaluate(id=>savedMeetings.some(m=>m.docNo===id),ids.other));
+});
+
+
+test('voided test notice permanent purge requires manager, non-delivery attestation and matching code; only minimal marker survives',async t=>{
+  const p=await permitFixture(t);
+  const ids=await p.evaluate(()=>{
+    firebase.firestore.FieldValue={serverTimestamp:()=>({serverTime:'QA'})};
+    const id='CN-'+'a'.repeat(32),signedId='CN-'+'b'.repeat(32),waitingId='CN-'+'c'.repeat(32);
+    const base={id,kind:CONTRACTOR_NOTICE_KIND,type:CONTRACTOR_NOTICE_TYPE,status:'voided',author:'other',submittedBy:'other@example.test',issuerInk:'data:image/png;base64,'+'A'.repeat(60),recipientInk:'',confirmed:false,updatedAt:1,task:'合成測試作業',contractor:'測試承商',recipientName:'虛構代表'};
+    const signed={...base,id:signedId,status:'signed',confirmed:true,recipientInk:base.issuerInk};
+    const waiting={...base,id:waitingId,status:'waiting-recipient'};
+    for(const row of [base,signed,waiting])qaPlanRows.set(row.id,row);
+    enterpriseState.plans=[base,signed,waiting];openProfessionalShortcut('notices');
+    return {id,signedId,waitingId};
+  });
+  const panel=p.locator('[data-workbench-module=notices]');
+  const btn=panel.getByRole('button',{name:'永久刪除作廢測試單'});
+  await panel.locator('summary').click();
+  assert.equal(await btn.count(),1);
+  let stage='cancel',dialogs=[];
+  const handler=async d=>{
+    dialogs.push(d.message());
+    if(stage==='cancel'||(stage==='cancel2'&&d.type()==='prompt'))await d.dismiss();
+    else if(d.type()==='prompt')await d.accept(stage==='wrong'?'INVALID':'AAAAAAAA');
+    else await d.accept();
+  };
+  p.on('dialog',handler);
+  await btn.click();await p.waitForTimeout(150);
+  assert.equal(dialogs.length,1);assert.match(dialogs[0],/從未實際告知/);
+  assert.equal(await p.evaluate(id=>qaPlanRows.get(id).status,ids.id),'voided');
+  stage='cancel2';dialogs=[];await btn.click();await p.waitForTimeout(150);
+  assert.equal(dialogs.length,2);assert.equal(await p.evaluate(id=>qaPlanRows.get(id).status,ids.id),'voided');
+  stage='wrong';dialogs=[];await btn.click();await p.waitForTimeout(150);
+  assert.equal(dialogs.length,2);assert.equal(await p.evaluate(id=>qaPlanRows.get(id).status,ids.id),'voided');
+  stage='ok';dialogs=[];
+  await p.evaluate(id=>sessionStorage.setItem('safesite-cn-qr-v1:other:site:'+id,'QA'),ids.id);
+  await btn.click();await p.waitForTimeout(150);assert.equal(dialogs.length,0);
+  await p.evaluate(id=>sessionStorage.removeItem('safesite-cn-qr-v1:other:site:'+id),ids.id);
+  // Account role can change after the list was rendered: the handler rejects.
+  await p.evaluate(()=>{enterpriseState.user={uid:'other',email:'other@example.test'};openProfessionalShortcut('notices');});
+  const nonManager=panel.getByRole('button',{name:'永久刪除作廢測試單'});
+  assert.equal(await nonManager.count(),0);
+  await p.evaluate(id=>deleteProjectDraft('voided-notice',id),ids.id);
+  assert.equal(dialogs.length,0);
+  await p.evaluate(()=>{enterpriseState.user={uid:'pm',email:'lead@example.test'};openProfessionalShortcut('notices');});
+  await panel.locator('summary').click();
+  await btn.click();await p.waitForFunction(id=>qaPlanRows.get(id)?.status==='purged',ids.id);
+  assert.equal(dialogs.length,2);
+  const marker=await p.evaluate(id=>qaPlanRows.get(id),ids.id);
+  assert.deepEqual(Object.keys(marker).sort(),['id','kind','type','status','purgedBy','purgedByEmail','purgedAt','purgeReason','attestation'].sort());
+  assert.equal(marker.purgedBy,'pm');assert.equal(marker.status,'purged');
+  await p.waitForFunction(id=>!enterpriseState.plans.some(row=>row.id===id),ids.id);
+  assert.equal(await btn.count(),0);
+  assert.equal(await p.evaluate(id=>qaPlanRows.get(id).status,ids.signedId),'signed');
+  assert.equal(await p.evaluate(id=>qaPlanRows.get(id).status,ids.waitingId),'waiting-recipient');
+  await p.evaluate(id=>{enterpriseState.plans.push(qaPlanRows.get(id));openProfessionalShortcut('notices');},ids.id);
+  assert.equal(await btn.count(),0);assert.doesNotMatch(await panel.innerText(),/已作廢待簽單/);
+  p.off('dialog',handler);
 });
