@@ -2001,3 +2001,10 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
   }
   input::placeholder, textarea::placeholder {font-size:inherit !important;}
 }
+.cn-qr-recovery{display:grid;gap:9px;padding:12px;border:1px solid #d2dee8;border-radius:12px;background:white}
+.cn-qr-recovery>summary{cursor:pointer;font-weight:700}
+.cn-qr-recovery input{width:100%;min-width:0;font-size:16px}
+.cn-qr-recovery .permit-action{min-height:44px;width:100%}
+.cn-qr-recovery [data-cn-export-result]{display:grid;gap:8px}
+.cn-qr-recovery[hidden],.cn-qr-recovery [hidden]{display:none!important}
+.cn-qr-recovery [role=alert]{font-size:13px;color:#9f1239}

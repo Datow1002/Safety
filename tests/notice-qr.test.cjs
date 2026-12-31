@@ -28,7 +28,7 @@ async function fixture(t){
       const [,key,part]=parts;
       const session=state.sessions.get(key)||{},brief=session.brief;
       if(method==='GET'){
-        if(part==='brief'&&(host&&brief||brief&&!brief.closed&&brief.expiresAt>Date.now()))return response(brief);
+        if(part==='brief'&&(host&&brief||brief&&!brief.closed&&brief.expiresAt>(state.serverNow||Date.now())))return response(brief);
         if(part==='return'&&host&&brief)return response(session.return||null);
         return response({},403);
       }
@@ -46,24 +46,27 @@ async function fixture(t){
   t.after(async()=>{for(const c of contexts)await c.close();assert.deepEqual(errors,[]);});
   const host=await page(false);await host.goto(url);await host.waitForFunction(()=>window.currentMeeting&&document.querySelector('#hazardPresetsGrid button'));
   const id='CN-'+'a'.repeat(32),issuer='data:image/png;base64,'+fs.readFileSync(path.join(__dirname,'../icons/icon-192.png')).toString('base64');
-  await host.evaluate(({id,issuer})=>{
+  async function hydrate(p,seed=null){await p.evaluate(({id,issuer,seed})=>{
     const project={id:'qr-site',code:'QA-QR',name:'送審廠房',client:'測試業主',pmEmail:'lead@example.test',contractors:['指定承攬商']},user={uid:'pm',email:project.pmEmail,name:'告知人王工'};
-    const row={id,kind:CONTRACTOR_NOTICE_KIND,type:CONTRACTOR_NOTICE_TYPE,status:'waiting-recipient',project:project.name,projectCode:project.code,previousId:'',author:user.uid,submittedBy:user.email,submittedAt:'2026-12-30T12:00:00+08:00',updatedAt:Date.now()-50,
+    const row=seed||{id,kind:CONTRACTOR_NOTICE_KIND,type:CONTRACTOR_NOTICE_TYPE,status:'waiting-recipient',project:project.name,projectCode:project.code,previousId:'',author:user.uid,submittedBy:user.email,submittedAt:'2026-12-30T12:00:00+08:00',updatedAt:Date.now()-50,
       task:'指定工程測試',location:'A區',issuerCompany:'交付方',issuerName:user.name,issuerRole:'工程師',contractor:'指定承攬商',recipientName:'代表人陳工',recipientRole:'承攬人代表人',method:'書面／電子文件',contractDate:'2026-12-30',noticeDate:'2026-12-30',noticeTime:'08:00',startDate:'2027-01-01',startTime:'08:00',scope:'工作範圍',environment:'工作環境',assessmentRef:'測試風險評估',hazards:'現場危害',controls:'防護措施',followup:'後續查核',emergency:'緊急撤離',issuerInk:issuer,recipientInk:'',confirmed:false};
     window.qaQrRows=new Map([[id,row]]);window.qaQrWrites=[];
     const root={get:async()=>({exists:true,data:()=>project}),collection:()=>({doc:docId=>({id:docId,get:async()=>({exists:qaQrRows.has(docId),data:()=>qaQrRows.get(docId),metadata:{fromCache:false,hasPendingWrites:false}})}),where:()=>({get:async()=>({docs:[]})})})};
     firebase={apps:[{}],firestore:()=>({collection:()=>({doc:()=>root}),runTransaction:async fn=>fn({get:ref=>ref.get(),set:(ref,data)=>{qaQrWrites.push({...data});qaQrRows.set(ref.id,data);}})})};
     Object.assign(enterpriseState,{plan:'enterprise',user,projects:[project],selectedProjectId:project.id,plans:[row]});
-    window.relayIdentity=async(host,expected)=>({uid:'pm',token:'host-token'});
+    window.relayIdentity=async(host,expected)=>host?{uid:'pm',token:'host-token'}:{uid:'guest-host-other',token:'guest-token'};
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.qaCopied=text;}}});
     Object.defineProperty(navigator,'share',{value:async data=>{window.qaShared=data;},configurable:true});
     switchTab(5);setEnterpriseSubTab('notices');window.qaMeetingBefore=JSON.stringify(currentMeeting);
-  },{id,issuer});
-  return {host,page,state,id,issuer};
+  },{id,issuer,seed});}
+  await hydrate(host);
+  return {host,page,state,id,issuer,hydrate};
 }
 async function openQr(host){
   await host.getByRole('button',{name:'QR 遠端回簽',exact:true}).click();
   const modal=host.getByRole('dialog',{name:'承攬商告知 QR 回簽'});
+  await modal.locator('[data-cn-create], [data-cn-link]').first().waitFor({state:'visible'});
+  if(await modal.locator('[data-cn-create]').isVisible())await modal.locator('[data-cn-create]').click();
   await modal.locator('[data-cn-link]').waitFor({state:'visible'});
   const link=await modal.locator('[data-cn-link]').inputValue();
   assert.ok(link);
@@ -254,7 +257,7 @@ test('notice QR return dialog has mobile-safe card layout, accessible controls, 
   assert.match(await modal.locator('.cn-qr-essential').innerText(),/非身分證明.*勿登出/s);
   assert.match(await modal.locator('.cn-qr-meta').innerText(),/代表人陳工.*指定承攬商.*有效期限.*台灣時間/s);
   await modal.locator('.cn-qr-safety summary').click();
-  assert.match(await modal.locator('.cn-qr-safety').innerText(),/不得登出、換帳號、換分頁或清除瀏覽資料.*關閉視窗只收合/s);
+  assert.match(await modal.locator('.cn-qr-safety').innerText(),/原告知人.*加密備份檔.*復原碼.*關閉視窗只收合/s);
   await modal.locator('.cn-qr-safety summary').click();
   for(const width of [320,390,1280]){
     await host.setViewportSize({width,height:width>400?900:780});
@@ -359,4 +362,80 @@ test('recipient PDF is generated only after confirmed return; failure retries lo
   const duplicate=await page(true);await signGuest(duplicate,link);
   await duplicate.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.includes('尚未確認回傳'));
   assert.equal(await duplicate.locator('[data-cn-receipt-download]').count(),0);
+});
+
+test('explicit encrypted host recovery across isolated browser contexts rejects tamper, wrong scope/version, missing/revoked/expired tickets and retains actual guest signature',async t=>{
+ const {host,page,state,id,hydrate}=await fixture(t),{modal,link}=await openQr(host);
+ const rawKey=new URL(link).hash.slice(3);
+ const savedOriginal=await host.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('safesite-cn-qr-v1:')).map(k=>JSON.parse(sessionStorage.getItem(k)))[0]);
+ await modal.locator('[data-cn-export-area] summary').click();
+ await modal.locator('[data-cn-export]').click();
+ await modal.locator('[data-cn-export-code]').waitFor({state:'visible'});
+ const code=await modal.locator('[data-cn-export-code]').inputValue();assert.match(code,/^[A-Za-z0-9_-]{43}$/);assert.notEqual(code,rawKey);
+ const dl=host.waitForEvent('download');await modal.locator('[data-cn-download-recovery]').click();const d=await dl;
+ const buffer=fs.readFileSync(await d.path()),encrypted=JSON.parse(buffer.toString());
+ assert.deepEqual(Object.keys(encrypted).sort(),['ct','iv','kind']);
+ for(const secret of [rawKey,code,id,'qr-site','代表人陳工','ownerUid'])assert.equal(buffer.toString().includes(secret),false);
+ assert.equal(await host.evaluate(code=>JSON.stringify(Object.entries(localStorage)).includes(code)||JSON.stringify(Object.entries(sessionStorage)).includes(code),code),false);
+ const original=await host.evaluate(id=>qaQrRows.get(id),id);
+ const route=[...state.sessions.keys()][0],initialBrief={...state.sessions.get(route).brief};
+ const replacement=await page(false);await replacement.goto(url);await replacement.waitForFunction(()=>window.currentMeeting);await hydrate(replacement,original);
+ assert.equal(await replacement.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('safesite-cn-qr-v1:'))),false);
+ await replacement.getByRole('button',{name:'QR 遠端回簽',exact:true}).click();
+ const m=replacement.getByRole('dialog',{name:'承攬商告知 QR 回簽'});await m.locator('[data-cn-recover]').waitFor();
+ const writes=()=>state.calls.filter(x=>x[0]==='PUT').length;
+ const before=writes();assert.equal(before,1);
+ const file=async obj=>m.locator('[data-cn-recovery-file]').setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(obj))});
+ const attempt=async(obj,c)=>{
+   await file(obj);await m.locator('[data-cn-recovery-code]').fill(c);await m.locator('[data-cn-recover]').click();
+ };
+ const deny=async(obj,c,pattern)=>{
+   await attempt(obj,c);await replacement.waitForFunction(()=>document.querySelector('[data-cn-recovery-error]')?.textContent);
+   assert.match(await m.locator('[data-cn-recovery-error]').innerText(),pattern);
+   assert.equal(writes(),before);assert.equal(await m.locator('[data-cn-link]').count(),0);
+   assert.equal(await replacement.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('safesite-cn-qr-v1:'))),false);
+ };
+ await deny(encrypted,'A'.repeat(43),/解密|格式/);
+ const tampered={...encrypted,ct:(encrypted.ct[0]==='A'?'B':'A')+encrypted.ct.slice(1)};
+ await deny(tampered,code,/解密/);
+ // Authenticated envelope is not itself an authorization proof.
+ const verified=await host.evaluate(({encrypted,code})=>unsealNoticeRecovery(encrypted,code),{encrypted,code});
+ for(const field of ['ownerUid','projectId','id']){
+   const forged=await host.evaluate(async({verified,field,code})=>{
+     const t={...verified,[field]:field==='id'?'CN-'+'b'.repeat(32):'another'};
+     const sealed=await e2eeEncryptJson(t,code);return {kind:NOTICE_RECOVERY_KIND,iv:sealed.iv,ct:sealed.ct};
+   },{verified,field,code});
+   await deny(forged,code,/不屬於/);
+ }
+ await replacement.evaluate(id=>{const r=qaQrRows.get(id);qaQrRows.set(id,{...r,updatedAt:r.updatedAt+1,task:'異動'});},id);
+ await deny(encrypted,code,/已變更/);
+ await replacement.evaluate(row=>qaQrRows.set(row.id,row),original);
+ state.sessions.delete(route);await deny(encrypted,code,/未確認|遺失|不符/);state.sessions.set(route,{brief:{...initialBrief}});
+ state.sessions.get(route).brief={...initialBrief,ownerUid:'other'};await deny(encrypted,code,/不符/);
+ state.sessions.get(route).brief={ownerUid:'pm',revision:initialBrief.revision,expiresAt:initialBrief.expiresAt,closed:true};
+ await deny(encrypted,code,/已作廢|不符/);state.sessions.get(route).brief={...initialBrief};
+ state.serverNow=initialBrief.expiresAt+1;await deny(encrypted,code,/未確認|已失效/);delete state.serverNow;
+ // Prior recipient actually returns through the original link, not a second ticket.
+ const guest=await page(true);await signGuest(guest,link);await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.startsWith('已安全回傳'));
+ const putsAfterGuest=writes();assert.equal(putsAfterGuest,before+1);
+ await attempt(encrypted,code);await m.locator('[data-cn-link]').waitFor({state:'visible'});
+ assert.equal(await m.locator('[data-cn-link]').inputValue(),link);assert.equal(writes(),putsAfterGuest);
+ const installed=await replacement.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('safesite-cn-qr-v1:')).map(k=>JSON.parse(sessionStorage.getItem(k)))[0]);
+ assert.equal(installed.key,rawKey);assert.equal(installed.expiresAt,savedOriginal.expiresAt);assert.equal(installed.recovered,true);
+ assert.ok(state.calls.some(x=>x[2]==='guest-token'&&x[0]==='GET'));
+ // Reopened recovered key cannot republish if its server route disappears.
+ await m.getByRole('button',{name:'關閉視窗'}).click();
+ const originalSession=state.sessions.get(route);state.sessions.delete(route);
+ await replacement.getByRole('button',{name:'QR 遠端回簽',exact:true}).click();
+ await replacement.waitForFunction(()=>document.querySelector('[data-cn-host-status]')?.textContent.includes('不會建立替代連結'));
+ assert.equal(writes(),putsAfterGuest);assert.equal(await m.locator('[data-cn-link]').count(),0);
+ await m.getByRole('button',{name:'關閉視窗'}).click();state.sessions.set(route,originalSession);
+ const restored=await openQr(replacement);assert.equal(restored.link,link);
+ await restored.modal.getByRole('button',{name:'確認收到回簽'}).click();
+ await restored.modal.locator('[data-cn-accept]').waitFor();
+ assert.equal(await replacement.evaluate(()=>qaQrWrites.length),0);
+ await restored.modal.locator('[data-cn-accept-check]').check();await restored.modal.locator('[data-cn-accept]').click();
+ await replacement.waitForFunction(()=>qaQrWrites.length===1);
+ assert.equal(await replacement.evaluate(id=>qaQrRows.get(id).status,id),'signed');
+ assert.equal(state.sessions.get(route).brief.closed,true);
 });
