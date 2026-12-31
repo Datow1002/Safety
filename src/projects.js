@@ -433,7 +433,7 @@
   };
 
   window.signOutEnterpriseAccount = async function () {
-    if(window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號未歸檔的本機施工日誌及稽查草稿；已明確儲存雲端的個人草稿可於重新登入後取回。未同步的本機變更會遺失。確定登出？'))return;
+    if(window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號未歸檔的本機施工日誌、稽查、計畫書草稿及應變底稿；已明確儲存雲端的個人草稿可於重新登入後取回。未同步的本機變更會遺失。確定登出？'))return;
     suppressAutoFirebaseSync = true;
     if (window.firebase?.apps.length) { await window.firebase.auth().signOut(); showToast('已登出企業專案檔案室', 'info'); }
   };
@@ -2921,10 +2921,17 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     catch{showToast('正式紀錄已歸檔，但本機草稿清除失敗，請手動清理。','warning');}
     if(ent.fieldDraftErrors)delete ent.fieldDraftErrors[key];
   }
+  function ownLocalPlanKey(key,uid,project=''){
+    if(!key||!uid)return false;
+    const prefix=['safesite_plan_autosave_v1:','safesite_plan_emergency_preset_v1:'].find(p=>key.startsWith(p));
+    if(!prefix)return false;
+    const [pid,owner]=key.slice(prefix.length).split('|');
+    return owner===uid&&(!project||pid===project);
+  }
   window.hasFieldDrafts=()=>{
     const uid=ent.user?.uid;if(!uid)return false;const prefix=uid+'::';
     if([ent.dailyLogDrafts,ent.inspectionDrafts].some(map=>Object.keys(map||{}).some(k=>k.startsWith(prefix))))return true;
-    try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k.startsWith('tbm_dl_draft_'+prefix)||k.startsWith('tbm_insp_draft_'+prefix)))return true;}}catch{}return false;
+    try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k.startsWith('tbm_dl_draft_'+prefix)||k.startsWith('tbm_insp_draft_'+prefix)||ownLocalPlanKey(k,ent.user?.uid)))return true;}}catch{}return false;
   };
   window.deleteLocalWorkDraft=function(kind,date){
     const p=getProj(),uid=ent.user?.uid;
@@ -2943,9 +2950,10 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }catch(e){showToast('本機草稿未能清除：'+e.message,'warning');}
   };
   function purgeFieldDrafts(uid,project=''){
+    window.dispatchEvent(new CustomEvent('safesite-clear-plan-drafts',{detail:{uid,project}}));
     const prefix=uid+'::'+(project?project+'::':'');
     for(const map of [ent.dailyLogDrafts,ent.inspectionDrafts,ent.fieldDraftErrors,ent.fieldCloudDraftState,ent.fieldCloudDraftBusy])for(const k of Object.keys(map||{}))if(k.startsWith(prefix))delete map[k];
-    try{const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k.startsWith('tbm_dl_draft_'+prefix)||k.startsWith('tbm_insp_draft_'+prefix)))keys.push(k);}keys.forEach(k=>localStorage.removeItem(k));}
+    try{const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k.startsWith('tbm_dl_draft_'+prefix)||k.startsWith('tbm_insp_draft_'+prefix)||ownLocalPlanKey(k,uid,project)))keys.push(k);}keys.forEach(k=>localStorage.removeItem(k));}
     catch{showToast('本機草稿清除失敗，請手動清理。','warning');}
   }
   // Explicit, owner-private cross-device drafts. These are not official records or project backup rows.
