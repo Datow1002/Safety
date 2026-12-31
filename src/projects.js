@@ -2179,15 +2179,47 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       forms=(ent.formLibrary||[]).filter(x=>isFieldRecord(x)&&x.status==='pending').length,
       findings=ent.inspections.filter(x=>x.status!=='closed').length;
     const ownDraft=row=>row.author===ent.user.uid&&row.submittedBy===ent.user.email;
+    // Draft badges remain scoped to this user/project and keep the legacy
+    // draft/waiting count separate from the additional document-flow summary.
+    // Some historical, directly submitted plans contain the email but not an
+    // author UID; accept those only for non-draft plan history.
+    const ownPlanHistory=row=>ownDraft(row)||(row.status!=='draft'&&!row.author&&row.submittedBy===ent.user.email);
     const draftGroups=[
-      ['plans','計畫／評估',ent.plans.filter(row=>ownDraft(row)&&row.status==='draft'&&Object.hasOwn(WORK_PLANS,row.type)).length,'plans'],
-      ['permits','作業許可',ent.permits.filter(row=>ownDraft(row)&&row.status==='draft').length,'permits'],
-      ['plans','承攬商告知',ent.plans.filter(row=>ownDraft(row)&&isContractorNotice(row)&&['draft','waiting-recipient'].includes(row.status)).length,'notices'],
-      ['plans','共同作業協調',ent.plans.filter(row=>ownDraft(row)&&isCoordinationDoc(row)&&row.status==='draft').length,'coordination'],
-      ['formLibrary','工安表單',(ent.formLibrary||[]).filter(row=>ownDraft(row)&&isFieldRecord(row)&&row.status==='draft').length,'formLibrary']
+      ['plans','計畫／評估',ent.plans.filter(row=>Object.hasOwn(WORK_PLANS,row.type)&&ownPlanHistory(row)),'plans'],
+      ['permits','作業許可',ent.permits.filter(row=>ownDraft(row)&&Object.hasOwn(PERMIT_TYPES,row.type)),'permits'],
+      ['plans','承攬商告知',ent.plans.filter(row=>ownDraft(row)&&isContractorNotice(row)&&row.status!=='purged'),'notices'],
+      ['plans','共同作業協調',ent.plans.filter(row=>ownDraft(row)&&isCoordinationDoc(row)),'coordination'],
+      ['formLibrary','工安表單',(ent.formLibrary||[]).filter(row=>ownDraft(row)&&isFieldRecord(row)),'formLibrary']
     ];
-    const draftTotal=draftGroups.reduce((sum,g)=>sum+g[2],0);
+    const draftCount=rows=>rows.filter(row=>['draft','waiting-recipient'].includes(row.status)).length;
+    const draftTotal=draftGroups.reduce((sum,g)=>sum+draftCount(g[2]),0);
     const draftValue=displayCount(['plans','permits','formLibrary'],draftTotal);
+    const docState=(target,row)=>{
+      if(row.status==='draft')return 'editing';
+      if(['superseded','voided'].includes(row.status)||(target==='plans'&&row.status==='rejected'&&row.successor))return 'history';
+      if(target==='permits'&&isPermitDraft(row))return 'unknown';
+      if((['plans','formLibrary'].includes(target)&&row.status==='approved')||
+          (target==='permits'&&row.status==='closed')||
+          (['notices','coordination'].includes(target)&&row.status==='signed'))return 'complete';
+      if(['pending','waiting-recipient','rejected'].includes(row.status)||(target==='permits'&&row.status==='approved'))return 'incomplete';
+      return 'unknown';
+    };
+    const docLabels={complete:'已完成',incomplete:'未完成',editing:'編輯中',history:'歷史／作廢',unknown:'待確認',none:'無文件'};
+    const docBadge=(state,label=docLabels[state],id='')=>'<span class="workbench-doc-state state-'+state+'"'+(id?' id="'+esc(id)+'"':'')+'>'+esc(label)+'</span>';
+    const groupSummary=(key,rows,target)=>{
+      if(loading||ent.detailErrors?.includes(key))return docBadge('unknown','資料待確認');
+      const partial=ent.partialDetails?.includes(key);
+      const counts={complete:0,incomplete:0,editing:0,history:0,unknown:0};
+      for(const row of rows)counts[docState(target,row)]++;
+      const positive=Object.keys(counts).filter(state=>counts[state]>0);
+      const summary=positive.map(state=>docBadge(state,docLabels[state]+' '+(partial?'至少 ':'')+counts[state])).join('');
+      return summary||docBadge(partial?'unknown':'none',partial?'資料尚未完整':'無文件');
+    };
+    const draftGroupButton=([key,label,rows,target])=>{
+      const title=label+' '+displayCount(key,draftCount(rows)),desc='workbench-doc-summary-'+target;
+      return '<button type="button" class="workbench-action workbench-doc-button" data-workbench-target="'+esc(target)+'" aria-label="'+esc(title)+'" aria-describedby="'+desc+'" onclick="openProfessionalShortcut(this.dataset.workbenchTarget)" '+(restricted?'disabled':'')+'><span>'+esc(title)+'</span><span id="'+desc+'" class="workbench-doc-badges">'+groupSummary(key,rows,target)+'</span></button>';
+    };
+    const draftStateButton=(label,target,state,stateLabel,disabled=false,descId='workbench-doc-summary-'+target)=>'<button type="button" class="workbench-action workbench-doc-button" data-workbench-target="'+esc(target)+'" aria-label="'+esc(label)+'" aria-describedby="'+descId+'" onclick="openProfessionalShortcut(this.dataset.workbenchTarget)" '+(disabled?'disabled':'')+'><span>'+esc(label)+'</span><span class="workbench-doc-badges">'+docBadge(state,stateLabel,descId)+'</span></button>';
     // Only current user's current project's local draft keys; no reading the contents or other projects.
     const localPrefix=ent.user.uid+'::'+p.id+'::';
     const dates=new Set();let hasInspection=false;
@@ -2198,8 +2230,29 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         if(key==='tbm_insp_draft_'+localPrefix+'inspection')hasInspection=true;
       }
     }catch{}
-    const localDraftLinks=[...dates].sort().reverse().map(date=>'<div class="permit-row draft-delete-card"><button type="button" class="workbench-action" data-draft-date="'+esc(date)+'" onclick="resumeWorkbenchDailyDraft(this.dataset.draftDate)" '+(restricted?'disabled':'')+'>施工日誌｜'+esc(date)+'</button><button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機施工日誌草稿 '+esc(date)+'" data-local-draft-date="'+esc(date)+'" onclick="deleteLocalWorkDraft(\'daily\',this.dataset.localDraftDate)">×</button></div>').join('')+(hasInspection?'<div class="permit-row draft-delete-card">'+button('稽查缺失（本機草稿）','inspections',false,restricted)+'<button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機稽查草稿" onclick="deleteLocalWorkDraft(\'inspection\',\'\')">×</button></div>':'');
-    const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>草稿尚未送審，待簽認不等於正式完成。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div>'+(localDraftLinks?'<p>日誌／稽查本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'<p>施工日誌／稽查個人雲端草稿（獨立於上方專案文件統計）</p><div class="workbench-quick">'+button('查看個人雲端草稿','privateCloudDrafts')+'</div><p>整合送審文件包（僅本裝置、同帳號與專案；未送審）</p><div class="workbench-quick">'+button('續填整合送審包','submissionDraft',false,restricted)+'</div></details>';
+    const localDraftLinks=[...dates].sort().reverse().map(date=>'<div class="permit-row draft-delete-card"><button type="button" class="workbench-action workbench-doc-button" data-draft-date="'+esc(date)+'" aria-label="施工日誌｜'+esc(date)+'" aria-describedby="workbench-daily-state-'+esc(date)+'" onclick="resumeWorkbenchDailyDraft(this.dataset.draftDate)" '+(restricted?'disabled':'')+'><span>施工日誌｜'+esc(date)+'</span><span class="workbench-doc-badges">'+docBadge('editing','編輯中・本機草稿','workbench-daily-state-'+date)+'</span></button><button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機施工日誌草稿 '+esc(date)+'" data-local-draft-date="'+esc(date)+'" onclick="deleteLocalWorkDraft(&quot;daily&quot;,this.dataset.localDraftDate)">×</button></div>').join('')+(hasInspection?'<div class="permit-row draft-delete-card">'+draftStateButton('稽查缺失（本機草稿）','inspections','editing','編輯中・本機草稿',restricted)+'<button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機稽查草稿" onclick="deleteLocalWorkDraft(&quot;inspection&quot;,&quot;&quot;)">×</button></div>':'');
+    // Only count versions already known from this session; do not broaden
+    // cloud reads or treat an unqueried list as empty.
+    const knownCloudDrafts=Object.entries(ent.fieldCloudDraftState||{}).filter(([key,state])=>key.startsWith(localPrefix)&&/^(?:inspection|\d{4}-\d{2}-\d{2})$/.test(key.slice(localPrefix.length))&&Number.isSafeInteger(state?.version)&&state.version>0&&!state.error).length;
+    const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>各項名稱旁的數字仍為草稿／待簽認件數；下方色標為自己的文件狀態。完成僅指系統核准計畫／表單、已簽認告知／協調、已結案許可，不代表現場或法規已確認。</p><div class="workbench-doc-legend" aria-label="文件狀態圖例">'+docBadge('complete')+docBadge('incomplete')+docBadge('editing')+docBadge('none','無文件／待確認')+'</div><div class="workbench-quick">'+draftGroups.map(draftGroupButton).join('')+'</div>'+(localDraftLinks?'<p>日誌／稽查本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'<p>施工日誌／稽查個人雲端草稿（獨立於上方專案文件統計）</p><div class="workbench-quick">'+draftStateButton('查看個人雲端草稿','privateCloudDrafts',knownCloudDrafts?'editing':'unknown',knownCloudDrafts?'編輯中・已知 '+knownCloudDrafts+' 筆':'雲端清單待確認')+'</div><p>整合送審文件包（僅本裝置、同帳號與專案；未送審）</p><div class="workbench-quick">'+draftStateButton('續填整合送審包','submissionDraft','unknown','本機草稿待確認',restricted)+'</div></details>';
+    const updateLocalSubmissionDraftBadge=async()=>{
+      const badge=byId('workbench-doc-summary-submissionDraft'),uid=ent.user.uid,projectId=p.id;
+      const current=()=>badge?.isConnected&&ent.user?.uid===uid&&getProj()?.id===projectId;
+      if(!current())return;
+      // The submission package is stored in IndexedDB, not localStorage.
+      // Read the exact scoped key's existence only, without opening contents.
+      let db;
+      try{
+        db=await openTbmIndexedDb();
+        if(!current())return;
+        const found=await new Promise((resolve,reject)=>{
+          const tx=db.transaction('kv','readonly'),store=tx.objectStore('kv');
+          const key='tbm_submission_draft_v1:'+encodeURIComponent(uid)+':'+encodeURIComponent(projectId);
+          const req=store.getKey(key);req.onsuccess=()=>resolve(req.result!==undefined);req.onerror=()=>reject(req.error);
+        });
+        if(current()){badge.className='workbench-doc-state state-'+(found?'editing':'none');badge.textContent=found?'編輯中・本機草稿':'無本機草稿';}
+      }catch{}finally{db?.close();}
+    };
     const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
     const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
     const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans','pending'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
@@ -2245,6 +2298,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div></section>'+
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
     revealSelectedGroup();
+    void updateLocalSubmissionDraftBadge();
   };
 
   function renderEnterpriseWorkspace() {

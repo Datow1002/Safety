@@ -1,0 +1,10 @@
+/* Workbench document-flow labels: high contrast, not just color-coded. */
+.workbench-doc-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;overflow-wrap:anywhere}
+.workbench-doc-badges,.workbench-doc-legend{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px 8px;line-height:1.45}
+.workbench-doc-legend{justify-content:flex-start;margin-top:6px}
+.workbench-doc-state{font-weight:700;font-size:max(12px,.76rem);white-space:normal;overflow-wrap:anywhere}
+.workbench-doc-state.state-complete{color:#087047}
+.workbench-doc-state.state-incomplete{color:#b42318}
+.workbench-doc-state.state-editing{color:#925600}
+.workbench-doc-state.state-history,.workbench-doc-state.state-unknown,.workbench-doc-state.state-none{color:#5a6874}
+html[data-font-scale]:not([data-font-scale=auto]) .workbench-doc-state{font-size:max(13px,.85rem)}

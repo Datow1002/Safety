@@ -492,6 +492,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         const value = key=>String(data.get(key)||'').trim();
         const {entries,...ratings}=isDraft?{entries:draftRiskValues(snapshot),riskMethod:data.get('riskMethod')}:workRiskParse(data,riskLabels);
         const details = [...(equipment?equipment.read(data,!isDraft):labels.map((label,i)=>({label,value:value('detail'+i)}))),...compliance.read(form,!isDraft)];
+        if(type==='lifting')details.push(...planCranePlanningDetails(form,details,!isDraft));
         const files = data.getAll('attachments').filter(file=>file.size);
         const referenced=await getQualificationEvidence(form,ent,getProj,getDb,project,user);
         const previousFiles=data.has('removeFiles')?[]:(previous?.attachments||[]);
@@ -528,13 +529,17 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       };
     }});
     restoreDraft(form,draft);
+    bindPlanEmergencyDiagram(form);
+    if(type==='lifting')bindPlanCraneDiagram(form,previous);
     compliance.bind(form);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistPlan(data,null,snapshot));
     bindWorkPlanExample(form,type);
-    bindPlanLivePreview(form,project,user,id,type,title,previous,data=>[
-      ...(equipment?equipment.read(data,false):labels.map((label,i)=>({label,value:String(data.get('detail'+i)||'').trim()}))),...compliance.read(form,false)
-    ]);
+    bindPlanLivePreview(form,project,user,id,type,title,previous,data=>{
+      const details=[...(equipment?equipment.read(data,false):labels.map((label,i)=>({label,value:String(data.get('detail'+i)||'').trim()}))),...compliance.read(form,false)];
+      if(type==='lifting')details.push(...planCranePlanningDetails(form,details,false));
+      return details;
+    });
   }
 
   function article213Picker() {
@@ -623,6 +628,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       };
     workRiskBind(form,quickRiskLine);
     restoreDraft(form,draft);
+    bindPlanEmergencyDiagram(form);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistArticle(data,null,snapshot));
     bindWorkPlanExample(form,'article213',presets);
@@ -638,11 +644,11 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
         line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(row.reusedSourceId?[line('文字資料來源（非核准）',noticeDisplayCode(row.reusedSourceId))]:[])]],
-      ['施工流程與配置', [...workEquipmentDisplayDetails(row.details,row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
+      ['施工流程與配置', [...workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]],
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...workPlanRiskRows(row).map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
-      ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
+      ['緊急應變與配置圖',[...planEmergencyDiagramRows(row),image('現場配置圖',row.diagram)]],
       ['附件',((row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
         line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : (row.previewFiles?.length?[]:[line('附件','無補充附件')])).concat((row.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),(row.previewPhotos||[]).map((url,i)=>image('本次選取的照片 '+(i+1)+'（尚未儲存）',url)))],
       ['簽核紀錄',[...(paper?[]:[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt)]),signatureLine('編製人簽名',row.plannerInk),

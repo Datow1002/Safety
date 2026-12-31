@@ -168,6 +168,10 @@ test('professional workbench distinguishes own unfinished drafts from documents 
     enterpriseState.loadingDetails=false;enterpriseState.detailErrors=[];enterpriseState.partialDetails=[];
     const owned=enterpriseState.plans.find(r=>r.status==='draft');
     enterpriseState.plans.push({...owned,id:'PL-PEER-DRAFT',author:'peer',submittedBy:'peer@example.test'});
+    enterpriseState.plans.push({...owned,id:'PL-PEER-APPROVED',status:'approved',author:'peer',submittedBy:'peer@example.test'});
+    const active=enterpriseState.permits.find(r=>r.status==='approved');
+    active.author=enterpriseState.user.uid;
+    enterpriseState.permits.push({...active,id:'PERMIT-CLOSED',status:'closed'});
     const draft={id:'FF-test',kind:'field-form-record-v1',type:'field-form-record',author:enterpriseState.user.uid,submittedBy:enterpriseState.user.email,status:'draft'};
     enterpriseState.formLibrary=[draft,{...draft,id:'FF-pending',status:'pending'}];
     openProfessionalWorkbenchHome();
@@ -179,6 +183,28 @@ test('professional workbench distinguishes own unfinished drafts from documents 
   assert.match(await metric.innerText(),/2 件/);
   await details.locator('summary').click();
   assert.equal(await details.getByRole('button',{name:'工安表單 1',exact:true}).count(),1);
+  const plans=details.locator('#workbench-doc-summary-plans'),permits=details.locator('#workbench-doc-summary-permits');
+  assert.equal(await plans.locator('.state-complete').innerText(),'已完成 2');
+  assert.equal(await plans.locator('.state-editing').innerText(),'編輯中 1');
+  assert.equal(await plans.locator('.state-incomplete').innerText(),'未完成 1');
+  assert.equal(await permits.locator('.state-complete').innerText(),'已完成 1');
+  assert.equal(await permits.locator('.state-incomplete').innerText(),'未完成 1');
+  assert.equal(await details.locator('#workbench-doc-summary-coordination .state-none').innerText(),'無文件');
+  assert.equal(await plans.locator('.state-complete').evaluate(el=>getComputedStyle(el).color),'rgb(8, 112, 71)');
+  assert.equal(await plans.locator('.state-incomplete').evaluate(el=>getComputedStyle(el).color),'rgb(180, 35, 24)');
+  assert.equal(await plans.locator('.state-editing').evaluate(el=>getComputedStyle(el).color),'rgb(146, 86, 0)');
+  for(const width of [320,390,1280]){
+    await p.setViewportSize({width,height:844});
+    assert.ok(await details.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+  }
+  await p.evaluate(()=>{enterpriseState.partialDetails=['plans'];openProfessionalWorkbenchHome();});
+  await card.locator('#workbenchDrafts').evaluate(el=>el.open=true);
+  assert.match(await plans.locator('.state-complete').innerText(),/至少 2/);
+  await p.evaluate(()=>{enterpriseState.detailErrors=['plans'];openProfessionalWorkbenchHome();});
+  await card.locator('#workbenchDrafts').evaluate(el=>el.open=true);
+  assert.equal(await plans.locator('.state-unknown').innerText(),'資料待確認');
+  await p.evaluate(()=>{enterpriseState.partialDetails=[];enterpriseState.detailErrors=[];openProfessionalWorkbenchHome();});
+  await card.locator('#workbenchDrafts').evaluate(el=>el.open=true);
   await details.getByRole('button',{name:'計畫／評估 1',exact:true}).click();
   assert.match(await card.innerText(),/計畫與許可/);
   assert.equal(await p.evaluate(()=>qaWrites.length),0);

@@ -3767,3 +3767,56 @@ test('mobile document preview is explicit single-column, daily and inspection pa
   await preview.getByRole('button',{name:'關閉',exact:true}).click();
   assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
+
+test('plan emergency and crane diagrams update live, persist per machine in draft, and export A4 without replacing actual rigging requirements',async t=>{
+  const p=await permitFixture(t,{desktop:true});
+  await p.evaluate(()=>{if(!window.isPcSplitMode)togglePcSplitMode();openProfessionalShortcut('plans');workPermits.plans.edit('lifting');});
+  const modal=p.locator('dialog.permit-dialog[open]'),paper=modal.locator('.work-live-paper');
+  await modal.waitFor();
+  const radius=modal.locator('[name=detail3]'),capacity=modal.locator('[name=detail5]');
+  const originalRadius=await radius.inputValue(),originalCapacity=await capacity.inputValue();
+  await modal.locator('[name=emergency]').fill('原本現場補充說明，保留此句。');
+  await modal.locator('[data-plan-emergency-toggle]').click();
+  for(const [key,value] of Object.entries({site:'測試工安 0900-000-000',owner:'測試業主窗口',target:'立即',rescue:'受訓急救人員到場並聯絡救護',route:'A區集合點及北門救護車動線',branch:'停工隔離並依實際事故分工',follow:'會同勞工代表調查改善回報'}))
+    await modal.locator('[data-plan-emergency-field='+key+']').fill(value);
+  const crane=modal.locator('[data-plan-crane-machine=M01]');
+  await crane.locator('[data-plan-crane-toggle]').click();
+  await crane.locator('[data-plan-crane-input=tonnage]').fill('50');
+  await crane.locator('[data-plan-crane-input=scope]').fill('A區設備預計吊運範圍');
+  await crane.locator('[data-plan-crane-input=height]').fill('12');
+  assert.equal(await radius.inputValue(),originalRadius);
+  assert.equal(await capacity.inputValue(),originalCapacity);
+  assert.equal(await modal.locator('[name=diagram]').evaluate(el=>el.required),true);
+  await paper.locator('[data-plan-emergency-diagram]').waitFor();
+  await p.waitForFunction(()=>document.querySelector('.work-live-paper [data-plan-crane-sheet=M01]')?.textContent.includes('A區設備預計吊運範圍'));
+  assert.match((await paper.locator('[data-plan-emergency-diagram]').allTextContents()).join(' '),/明知或可得而知起八小時內/);
+  assert.match((await paper.locator('[data-plan-crane-sheet=M01]').allTextContents()).join(' '),/非機型荷重／作業能力圖/);
+  await p.evaluate(()=>{const add=document.querySelector('[data-transport-add=machines]');add.click();});
+  await modal.locator('[data-plan-crane-machine=M02]').waitFor();
+  await modal.locator('[data-plan-crane-machine=M02] [data-plan-crane-toggle]').click();
+  await modal.locator('[data-plan-crane-machine=M02] [data-plan-crane-input=scope]').fill('第二台待確認');
+  // Incomplete optional diagram remains saveable as a draft, but native formal validation prevents approval.
+  assert.equal(await modal.locator('[data-plan-crane-machine=M02] [data-plan-crane-input=tonnage]').evaluate(el=>el.validity.valueMissing),true);
+  await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  const saved=await p.evaluate(()=>[...qaPlanRows.values()].find(x=>x.type==='lifting'&&x.status==='draft'));
+  assert.ok(saved.emergency.includes('原本現場補充說明'));
+  assert.ok(saved.emergency.includes('測試工安 0900-000-000'));
+  assert.equal(saved.details.find(x=>x.id==='M01'&&x.key==='cranePlanningTonnageV1').value,'50');
+  assert.equal(saved.details.find(x=>x.id==='M02'&&x.key==='cranePlanningTonnageV1').value,'');
+  assert.equal(saved.plannerInk,'');
+  await p.evaluate(id=>workPermits.plans.edit('lifting',id),saved.id);
+  await modal.waitFor();
+  assert.equal(await modal.locator('[data-plan-emergency-field=site]').inputValue(),'測試工安 0900-000-000');
+  assert.equal(await modal.locator('[data-plan-crane-machine=M01] [data-plan-crane-input=tonnage]').inputValue(),'50');
+  assert.equal(await modal.locator('[data-plan-crane-machine=M02] [data-plan-crane-input=scope]').inputValue(),'第二台待確認');
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  const rendered=await p.evaluate(async row=>{
+    const pages=await workPermits.plans.buildPlanPdfBlob(row,()=>true,true);
+    const all=pages.join('');
+    const blob=await workPermits.plans.buildPlanPdfBlob(row,()=>true,false);
+    return {emergency:all.includes('data-plan-emergency-diagram'),cranes:(all.match(/data-plan-crane-sheet=/g)||[]).length,header:new TextDecoder().decode(await blob.slice(0,5).arrayBuffer())};
+  },saved);
+  assert.deepEqual(rendered,{emergency:true,cranes:2,header:'%PDF-'});
+});
