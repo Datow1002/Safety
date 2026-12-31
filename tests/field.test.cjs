@@ -3085,3 +3085,37 @@ test('managed project custom templates can be explicitly copied without copying 
  await p.evaluate(()=>{enterpriseState.user={uid:'member',email:'worker@example.test',name:'施工員'};renderEnterpriseWorkspace();});
  assert.equal(await module.getByRole('button',{name:'從其他專案複製範本',exact:true}).count(),0);
 });
+
+test('opt-in opening-project backup only uploads with same private Drive account, rate-limits retries, and never triggers a local download',async t=>{
+ const p=await permitFixture(t);
+ await p.evaluate(()=>{
+   const project=enterpriseState.projects[0];Object.assign(project,{code:'AUTO-1',name:'自動備份測試',adminEmails:[project.pmEmail]});
+   window.qaBackupRead=0;window.qaAutoUploads=[];window.qaAutoFailure=false;window.qaAutoDownloads=0;
+   const ref={get:async()=>({data:()=>project}),collection:()=>({get:async()=>{qaBackupRead++;return {docs:[],metadata:{fromCache:false,hasPendingWrites:false}};}})};
+   firebase.firestore=()=>({collection:()=>({doc:()=>ref})});
+   triggerBlobDownload=()=>{qaAutoDownloads++;};
+   uploadEnterpriseBackupToDrive=async(blob,filename,owner,current)=>{if(!current())throw Error('wrong account');qaAutoUploads.push({filename,owner,pack:JSON.parse(await blob.text())});if(qaAutoFailure)throw Error('測試 Drive 失敗');};
+   Object.assign(googleAuthState,{accessToken:'synthetic',expiresAt:Date.now()+3600000,user:{email:'wrong@example.test'}});
+   setLocalWorkspaceOwnerEmail('wrong@example.test');setEnterpriseSubTab('settings');
+ });
+ const select=p.locator('#entAutoBackupInterval');assert.equal(await select.inputValue(),'0');
+ await p.waitForTimeout(850);assert.equal(await p.evaluate(()=>qaBackupRead),0);
+ p.once('dialog',d=>d.dismiss());await select.selectOption('7');assert.equal(await select.inputValue(),'0');
+ p.once('dialog',d=>d.accept());await select.selectOption('7');
+ assert.match(await p.locator('#entAutoBackupStatus').innerText(),/等候相同 Google Drive 帳號連線/);
+ await p.waitForTimeout(850);assert.equal(await p.evaluate(()=>qaBackupRead),0);
+ await p.evaluate(()=>{googleAuthState.user.email='lead@example.test';setLocalWorkspaceOwnerEmail('lead@example.test');renderProfessionalWorkbench();});
+ await p.waitForFunction(()=>qaAutoUploads.length===1&&JSON.parse(localStorage.getItem('tbm_backup_receipt_v1:pm:site')).autoResult==='success');
+ assert.equal(await p.evaluate(()=>qaAutoDownloads),0);
+ assert.equal(await p.evaluate(()=>qaAutoUploads[0].owner),'lead@example.test');
+ assert.match(await p.locator('#entBackupReceipt').innerText(),/最近產檔：本機無紀錄｜最近 Drive 儲存確認：20/);
+ await p.evaluate(()=>{renderProfessionalWorkbench();renderProfessionalWorkbench();});await p.waitForTimeout(850);assert.equal(await p.evaluate(()=>qaAutoUploads.length),1);
+ const receipt=await p.evaluate(()=>{const key='tbm_backup_receipt_v1:pm:site',r=JSON.parse(localStorage.getItem(key));r.driveAt=Date.now()-8*86400000;r.autoAttemptAt=Date.now()-8*86400000;localStorage.setItem(key,JSON.stringify(r));qaAutoFailure=true;renderProfessionalWorkbench();return r;});
+ await p.waitForFunction(()=>qaAutoUploads.length===2&&JSON.parse(localStorage.getItem('tbm_backup_receipt_v1:pm:site')).autoResult==='failed');
+ assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('tbm_backup_receipt_v1:pm:site')).driveAt),receipt.driveAt);
+ await p.evaluate(()=>renderProfessionalWorkbench());await p.waitForTimeout(850);assert.equal(await p.evaluate(()=>qaAutoUploads.length),2);
+ await select.selectOption('0');assert.equal(await select.inputValue(),'0');
+ await p.evaluate(()=>{qaAutoFailure=false;renderEnterpriseWorkspace();});await p.waitForTimeout(850);assert.equal(await p.evaluate(()=>qaAutoUploads.length),2);
+ await p.locator('button[onclick="exportEnterpriseHandoverPack(true)"]').click();await p.waitForFunction(()=>qaAutoUploads.length===3);
+ assert.equal(await p.evaluate(()=>qaAutoDownloads),1,'manual backup remains available');
+});
