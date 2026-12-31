@@ -574,7 +574,8 @@ input[type='checkbox'] {
   background: #fff2d4;
   color: #7b4404;
 }
-/* Mobile navigation is a normal-flow footer, not a floating overlay. */
+/* Mobile navigation is fixed to the viewport, not the end of the document.
+   Reserve its measured height so the final card can scroll completely above it. */
 #hostMobileBottomNav {
   padding-bottom: var(--safe-bottom);
   background: white;
@@ -608,6 +609,24 @@ input[type='checkbox'] {
 }
 #hostMobileBottomNav [onclick='openSoloFullscreenSignature()'] span {
   font-size: 11px;
+}
+@media (max-width:1023px) {
+  #hostMobileBottomNav {
+    position:fixed; left:0; right:0; bottom:0; width:100%; z-index:45;
+    padding-left:env(safe-area-inset-left,0px);
+    padding-right:env(safe-area-inset-right,0px);
+    box-sizing:border-box;
+  }
+  #mainWorkspace {padding-bottom:calc(1.5rem + var(--host-nav-height,calc(65px + var(--safe-bottom))));}
+  html {scroll-padding-bottom:calc(12px + var(--host-nav-height,calc(65px + var(--safe-bottom))));}
+  /* Do not float the navigation over the iOS software keyboard. Keep its
+     measurable box, but release the reserved space while the keyboard is open. */
+  html.host-nav-keyboard #hostMobileBottomNav {visibility:hidden;pointer-events:none;}
+  html.host-nav-keyboard #mainWorkspace {padding-bottom:calc(1.5rem + var(--safe-bottom));}
+  html.host-nav-keyboard {scroll-padding-bottom:12px;}
+}
+@media (max-width:1023px) and (max-height:560px) and (orientation:landscape) {
+  #hostMobileBottomNav > div {min-height:52px;}
 }
 #toastContainer {
   pointer-events: none;

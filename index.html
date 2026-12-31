@@ -811,6 +811,9 @@ img,video{
 .flex-1{
   flex:1 1 0%;
 }
+.shrink{
+  flex-shrink:1;
+}
 .shrink-0{
   flex-shrink:0;
 }
@@ -3122,6 +3125,22 @@ input[type='checkbox']{
 }
 #hostMobileBottomNav [onclick='openSoloFullscreenSignature()'] span{
   font-size:11px;
+}
+@media (max-width:1023px){
+  #hostMobileBottomNav{
+    position:fixed; left:0; right:0; bottom:0; width:100%; z-index:45;
+    padding-left:env(safe-area-inset-left,0px);
+    padding-right:env(safe-area-inset-right,0px);
+    box-sizing:border-box;
+  }
+  #mainWorkspace{padding-bottom:calc(1.5rem + var(--host-nav-height,calc(65px + var(--safe-bottom))))}
+  html{scroll-padding-bottom:calc(12px + var(--host-nav-height,calc(65px + var(--safe-bottom))))}
+  html.host-nav-keyboard #hostMobileBottomNav{visibility:hidden;pointer-events:none}
+  html.host-nav-keyboard #mainWorkspace{padding-bottom:calc(1.5rem + var(--safe-bottom))}
+  html.host-nav-keyboard{scroll-padding-bottom:12px}
+}
+@media (max-width:1023px) and (max-height:560px) and (orientation:landscape){
+  #hostMobileBottomNav > div{min-height:52px}
 }
 #toastContainer{
   pointer-events:none;
@@ -7649,6 +7668,39 @@ window.workerRoster = [...DEFAULT_WORKERS];
 }
 initRoster(bestBundle);
 }
+function initHostMobileNavigation() {
+const nav=document.getElementById('hostMobileBottomNav');
+if(!nav||nav.dataset.viewportBound)return;
+nav.dataset.viewportBound='true';
+const root=document.documentElement,mobile=matchMedia('(max-width:1023px)'),vv=window.visualViewport;
+let baseHeight=vv?.height||innerHeight,lastWidth=innerWidth,keyboard=false,frame=0;
+const editable=()=>{
+const el=document.activeElement;
+return !!el?.closest('#mainWorkspace')&&el.matches('textarea,input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=reset]):not([type=date]):not([type=time]):not([type=range]):not([type=color]),[contenteditable]:not([contenteditable=false])');
+};
+const sync=()=>{
+frame=0;
+const mobileMode=mobile.matches,rect=nav.getBoundingClientRect();
+const height=mobileMode&&getComputedStyle(nav).display!=='none'?Math.ceil(rect.height):0;
+const measured=height+'px';
+if(root.style.getPropertyValue('--host-nav-height')!==measured)root.style.setProperty('--host-nav-height',measured);
+const viewHeight=vv?.height||innerHeight,scale=vv?.scale||1;
+const changedWidth=Math.abs(innerWidth-lastWidth)>40;
+if(changedWidth){baseHeight=viewHeight;lastWidth=innerWidth;keyboard=false;}
+const focus=editable(),gap=Math.max(0,document.documentElement.clientHeight-viewHeight-(vv?.offsetTop||0));
+const shrunken=gap>120||baseHeight-viewHeight>120;
+keyboard=mobileMode&&Math.abs(scale-1)<.05&&(focus||keyboard)&&shrunken;
+if(!keyboard&&!focus)baseHeight=viewHeight;
+else if(!keyboard&&viewHeight>baseHeight)baseHeight=viewHeight;
+root.classList.toggle('host-nav-keyboard',keyboard);
+};
+const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
+document.addEventListener('focusin',schedule);document.addEventListener('focusout',schedule);
+window.addEventListener('resize',schedule);window.addEventListener('orientationchange',schedule);
+vv?.addEventListener('resize',schedule);vv?.addEventListener('scroll',schedule);
+if(typeof ResizeObserver!=='undefined')new ResizeObserver(schedule).observe(nav);
+sync();
+}
 function switchTab(tabNum) {
 if(tabNum===5 && !(window.enterpriseState?.user && window.isEnterprisePlanActive?.()))tabNum=1;
 window.activeTab = tabNum;
@@ -8096,6 +8148,7 @@ await restoreAllLocalState();
 } finally {
 for (const id of ['hostMainHeader', 'mainWorkspace', 'hostMobileBottomNav']) byId(id).inert = false;
 }
+initHostMobileNavigation();
 initMeetingEvents();
 syncFormFromCurrentMeeting();
 const hasValidSession = restoreGoogleAuthFromStorage();
