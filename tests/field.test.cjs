@@ -146,6 +146,28 @@ async function ink(p, id) {
   await p.mouse.up();
   if(id.startsWith('permit-')) assert.equal(await target.getAttribute('data-ink'),'true','pointer handwriting captured on the correct pad');
 }
+async function expandedInk(p,id,{rotate=false}={}) {
+  const target=p.locator('#'+id), opener=target.locator('..').locator('[data-expand-signature]');
+  assert.equal(await opener.count(),1,'every document pad has exactly one local expand button');
+  await opener.click();
+  const overlay=p.locator('dialog.field-sign-fullscreen');
+  await overlay.waitFor({state:'visible'});
+  assert.equal(await overlay.locator('h2').textContent(),await target.getAttribute('aria-label'));
+  assert.equal(await overlay.locator('[data-field-sign-confirm]').isEnabled(),false);
+  await ink(p,'fieldFullscreenSigCanvas');
+  assert.equal(await overlay.locator('[data-field-sign-confirm]').isEnabled(),true);
+  if(rotate){
+    await p.setViewportSize({width:844,height:390});
+    await p.waitForFunction(()=>document.querySelector('#fieldFullscreenSigCanvas').getBoundingClientRect().width>600);
+    assert.equal(await overlay.locator('[data-field-sign-confirm]').isEnabled(),true);
+    await p.setViewportSize(mobile);
+    await p.waitForFunction(()=>document.querySelector('#fieldFullscreenSigCanvas').getBoundingClientRect().width<400);
+  }
+  await overlay.locator('[data-field-sign-confirm]').click();
+  await overlay.waitFor({state:'hidden'});
+  assert.equal(await target.getAttribute('data-ink'),'true');
+  assert.ok(await target.evaluate(el=>!!cropSignatureCanvasToDataUrl(el)),'confirmed ink persisted to original canvas');
+}
 async function fsSign(p, name = '測試甲', more = false) {
   await p.fill('#fsSignerName', name);
   await ink(p, 'fullscreenSigCanvas');
@@ -1057,15 +1079,15 @@ test('enterprise work permits require signatures, review and current approval be
     if (type === 'lifting') await modal.locator('[type=file]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
     await submit.click();
     assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
-    await ink(p,'permit-applicant');
-    if (type==='hotwork') await ink(p,'permit-watch');
+    await expandedInk(p,'permit-applicant');
+    if (type==='hotwork') await expandedInk(p,'permit-watch');
     await submit.click();
     await modal.waitFor({state:'hidden'});
     await p.getByText('檢視與審核',{exact:true}).click();
     assert.match(await modal.locator('.work-paper-review').innerText(),/業主／監造紙本簽核（留白）/);
     await modal.locator('select').selectOption('approved');
     await modal.locator('[name=comment]').fill('核對完成');
-    await ink(p,'permit-review');
+    await expandedInk(p,'permit-review');
     await submit.click();
     await modal.waitFor({state:'hidden'});
   }
@@ -1087,7 +1109,7 @@ test('enterprise work permits require signatures, review and current approval be
   await modal.locator('[name=note]').fill('監火巡視完成');
   await modal.locator('[name=result]').fill('完工後復查完成');
   await modal.locator('[name=close]').check();
-  await ink(p,'permit-close');
+  await expandedInk(p,'permit-close');
   await submit.click();
   await modal.waitFor({state:'hidden'});
   assert.equal(await p.locator('[name=tbmPermit]').count(),1);
@@ -1136,7 +1158,7 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   await p.waitForFunction(()=>!document.querySelector('.work-plan-dialog [name=attachments]').validationMessage);
   assert.match(await modal.locator('[data-work-file-list]').innerText(),/QA-機具檢查證明.pdf/);
   assert.match(await modal.locator('[data-work-progress]').innerText(),/必填項目/);
-  await ink(p,'permit-planner');
+  await expandedInk(p,'permit-planner');
   await submit.click();
   await modal.waitFor({state:'hidden'});
   const uploaded=await p.evaluate(()=>({plan:enterpriseState.plans[0],parts:[...qaPlanRows.values()].filter(r=>r.kind==='work-plan-pdf-chunk-v1')}));
@@ -1198,7 +1220,7 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   assert.equal(await modal.locator('[data-person-role="起重機操作人員"] [data-person-part=phone]').inputValue(),'0900-000-000');
   assert.equal(await modal.locator('[data-person-role="吊掛人員"] [data-person-row]').count(),2);
   await modal.locator('[name=reason]').fill('變更吊運路線');
-  await ink(p,'permit-planner');
+  await expandedInk(p,'permit-planner');
   await submit.click();
   await modal.waitFor({state:'hidden'});
   await approve();
@@ -1275,7 +1297,7 @@ test('21-3 grouped bank, quick self assessment, signed revision, PDF and combine
   for(const input of await modal.locator('[name=riskStatus]').all()) await input.selectOption('尚未確認');
   await submit.click();
   assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
-  await ink(p,'permit-planner');
+  await expandedInk(p,'permit-planner');
   await submit.click();
   await modal.waitFor({state:'hidden'});
   assert.equal(await p.getByText('帶入 TBM',{exact:true}).count(),0);
@@ -1284,7 +1306,7 @@ test('21-3 grouped bank, quick self assessment, signed revision, PDF and combine
   assert.match(await modal.locator('.work-paper-review').innerText(),/業主／監造紙本簽核（留白）/);
   await modal.locator('[name=decision]').selectOption('approved');
   await modal.locator('[name=comment]').fill('核備評估紀錄，未完成現場查核');
-  await ink(p,'permit-review');
+  await expandedInk(p,'permit-review');
   await submit.click();
   await modal.waitFor({state:'hidden'});
   const row=await p.evaluate(()=>enterpriseState.plans[0]);
@@ -2182,7 +2204,7 @@ test('notice cloud drafts resume across devices, preserve exact issuer ink, prin
   await modal.locator('[name=contractDate]').fill('2026-12-31');
   await modal.locator('[name=noticeDate]').fill('2026-12-31');await modal.locator('[name=noticeTime]').fill('08:00');
   await modal.locator('[name=startDate]').fill('2027-01-01');await modal.locator('[name=startTime]').fill('08:00');
-  await ink(p,'permit-noticeIssuer');
+  await expandedInk(p,'permit-noticeIssuer');
   await save.click();await modal.waitFor({state:'hidden'});
   let pending=await p.evaluate(id=>qaPlanRows.get(id),row.id);
   assert.equal(pending.status,'waiting-recipient');assert.equal(pending.confirmed,false);assert.equal(pending.recipientInk,'');
@@ -2206,6 +2228,7 @@ test('notice cloud drafts resume across devices, preserve exact issuer ink, prin
   await record.getByRole('button',{name:'續填／簽認',exact:true}).click();await modal.waitFor();
   assert.equal(await modal.locator('[data-saved-notice-label]').isVisible(),true);
   assert.equal(await modal.locator('#permit-noticeIssuer').isVisible(),false);
+  assert.equal(await modal.locator('#permit-noticeIssuer').locator('..').locator('[data-expand-signature]').isVisible(),false);
   assert.equal(await modal.locator('img[alt="原告知人簽名"]').getAttribute('src'),pending.issuerInk);
   assert.equal(await modal.locator('[name=noticeTime]').inputValue(),'08:00');
   await modal.locator('[name=hazards]').fill('異動後危害');
@@ -2220,7 +2243,7 @@ test('notice cloud drafts resume across devices, preserve exact issuer ink, prin
   await record.getByRole('button',{name:'續填／簽認',exact:true}).click();await modal.waitFor();
   await modal.locator('[name=confirmed]').check();
   await submit.click();assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
-  await ink(p,'permit-noticeRecipient');
+  await expandedInk(p,'permit-noticeRecipient');
   await p.evaluate(id=>{const old=qaPlanRows.get(id);qaPlanRows.set(id,{...old,updatedAt:old.updatedAt+1});},row.id);
   await submit.click();assert.match(await modal.locator('[role=alert]').innerText(),/其他裝置修改/);
   assert.equal((await p.evaluate(id=>qaPlanRows.get(id),row.id)).status,'waiting-recipient');
@@ -2388,6 +2411,7 @@ test('joint work coordination imports signed notice references, allows draft and
   await theme.locator('[data-decision=decision]').fill('本次決議：分時段進行，保持通道及查核措施。');
   await theme.locator('[data-decision=company]').fill('甲工程');await theme.locator('[data-decision=owner]').fill('實際負責人');
   await theme.locator('[data-decision=due]').fill('2027-01-01');await theme.locator('[data-decision=followup]').fill('現場依實際安排複核。');
+  assert.equal(await modal.locator('[data-expand-signature]').count(),5);
   await modal.locator('[data-coord-save]').click();await modal.waitFor({state:'hidden'});
   const draft=await p.evaluate(()=>[...qaPlanRows.values()].find(x=>x.kind==='contractor-coordination-v1'));
   assert.equal(draft.status,'draft');assert.equal(draft.participants.name.length,4);assert.ok(draft.participants.ink.every(x=>!x));
@@ -2419,7 +2443,7 @@ test('joint work coordination imports signed notice references, allows draft and
   await modal.locator('[name=scope]').fill('依實際重填的共同作業內容');
   assert.equal(await modal.locator('canvas[data-ink=true]').count(),0);
   assert.equal(await modal.locator('[name=confirmed]').isChecked(),false);
-  await ink(p,'permit-coord-organizer');for(const pad of pads)await ink(p,pad);
+  await expandedInk(p,'permit-coord-organizer');for(const pad of pads)await expandedInk(p,pad);
   await modal.locator('[name=confirmed]').check();
   await p.evaluate(id=>{const r=qaPlanRows.get(id);qaPlanRows.set(id,{...r,updatedAt:101});},notices[1].id);
   await submit.click();assert.match(await modal.locator('[role=alert]').innerText(),/來源行前告知版本已變更/);
@@ -2510,5 +2534,31 @@ test('notice eight-character display code preserves full IDs, parallel reads and
   await record.getByRole('button',{name:'檢視',exact:true}).click();await modal.waitFor();
   assert.ok(!(await modal.innerText()).includes(row.id));assert.match(await modal.innerText(),new RegExp(code));
   await modal.getByText('查看完整識別碼（追溯用）',{exact:true}).click();assert.match(await modal.innerText(),new RegExp(row.id));
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+});
+
+test('full-screen document signatures isolate fields, preserve cancellation and survive rotation without saving',async t=>{
+  const p=await permitFixture(t),modal=p.locator('.permit-dialog');
+  await p.locator('.permit-types button[onclick*="hotwork"]').click();
+  const source=modal.locator('#permit-applicant'),other=modal.locator('#permit-watch');
+  await p.setViewportSize({width:320,height:720});
+  await expandedInk(p,'permit-applicant',{rotate:true});
+  assert.notEqual(await other.getAttribute('data-ink'),'true');
+  const before=await source.evaluate(el=>cropSignatureCanvasToDataUrl(el));
+  await source.locator('..').locator('[data-expand-signature]').click();
+  const overlay=p.locator('dialog.field-sign-fullscreen');await overlay.waitFor();
+  assert.equal(await overlay.locator('[data-field-sign-confirm]').isEnabled(),true);
+  await overlay.locator('[data-field-sign-clear]').click();
+  assert.equal(await overlay.locator('[data-field-sign-confirm]').isEnabled(),false);
+  await overlay.locator('[data-field-sign-cancel]').click();await overlay.waitFor({state:'hidden'});
+  assert.equal(await source.evaluate(el=>cropSignatureCanvasToDataUrl(el)),before,'cancel preserves original ink');
+  await other.locator('..').locator('[data-expand-signature]').click();await overlay.waitFor();
+  await ink(p,'fieldFullscreenSigCanvas');
+  // Programmatic form edits invalidate an in-progress expanded signature.
+  await p.evaluate(()=>{const field=document.querySelector('.permit-dialog input[name=task]')||document.querySelector('.permit-dialog input');field.dispatchEvent(new Event('input',{bubbles:true}));});
+  await overlay.locator('[data-field-sign-confirm]').click();await overlay.waitFor({state:'hidden'});
+  assert.notEqual(await other.getAttribute('data-ink'),'true');
+  assert.equal(await source.evaluate(el=>cropSignatureCanvasToDataUrl(el)),before);
+  await expandedInk(p,'permit-watch');assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
   await modal.getByRole('button',{name:'關閉',exact:true}).click();
 });

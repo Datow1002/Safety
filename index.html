@@ -392,6 +392,9 @@ img,video{
 .pointer-events-auto{
   pointer-events:auto;
 }
+.\!visible{
+  visibility:visible!important;
+}
 .visible{
   visibility:visible;
 }
@@ -3954,6 +3957,33 @@ body.kb-open #hostMobileBottomNav{
 .permit-sign button{ padding:4px 8px; margin-left:12px; }
 .permit-sign canvas{ margin-top:8px; width:100%; height:125px; background:#f6f9fb; touch-action:none; }
 .permit-sign span{ position:absolute; top:57%; left:35%; pointer-events:none; color:#63778b; }
+.permit-sign .field-sign-expand{ margin-left:6px; margin-top:4px; min-height:34px; color:#006b61; border-color:#9bcac3; background:#f0faf7; }
+.permit-sign .field-sign-expand[hidden]{ display:none; }
+.field-sign-fullscreen{
+  position:fixed; inset:0; width:100vw; height:100dvh; max-width:none; max-height:none;
+  border:0; border-radius:0; margin:0; box-sizing:border-box; background:#edf4f7; color:#10283c;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  overflow:hidden; overscroll-behavior:contain;
+}
+.field-sign-fullscreen[open]{ display:flex; flex-direction:column; gap:10px; }
+.field-sign-fullscreen::backdrop{ background:#10283cbb; }
+.field-sign-header{ display:flex; gap:12px; justify-content:space-between; align-items:center; flex:none; }
+.field-sign-header h2{ font-size:clamp(17px,3.8vw,24px); font-weight:800; line-height:1.25; overflow-wrap:anywhere; margin:0; }
+.field-sign-header small{color:#006b61;font-weight:750}
+.field-sign-header button{ flex:none; }
+.field-sign-paper{ min-height:0; flex:1; position:relative; border:2px solid #9eb9c9; border-radius:16px; overflow:hidden; background:white; }
+.field-sign-paper canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.field-sign-paper p{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#64798a;white-space:nowrap;pointer-events:none;margin:0}
+.field-sign-help{flex:none;font-size:13px;color:#526a7d;margin:0}
+.field-sign-footer{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px;flex:none}
+.field-sign-footer button,.field-sign-header button{min-height:44px;font-size:16px}
+.field-sign-footer button:disabled{opacity:.45;cursor:not-allowed}
+@media (max-height:420px){
+ .field-sign-fullscreen[open]{gap:6px;padding-top:max(6px,env(safe-area-inset-top));padding-bottom:max(6px,env(safe-area-inset-bottom))}
+ .field-sign-help{font-size:11px} .field-sign-header small{font-size:11px} .field-sign-header h2{font-size:16px}
+ .field-sign-footer button,.field-sign-header button{min-height:38px;padding:5px 10px}
+}
+
 .permit-sheet{ border:1px solid #d2dee8; background:white; overflow-wrap:anywhere; }
 .permit-sheet > div{ display:grid; grid-template-columns:32% minmax(0,1fr); border-bottom:1px solid #d2dee8; }
 .permit-sheet strong{ background:#edf4f8; }
@@ -4265,6 +4295,68 @@ body.kb-open #hostMobileBottomNav{
 }
 @keyframes notice-save-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.notice-save-spinner{animation:none}}
+.cn-qr-dialog.permit-dialog{width:min(640px,calc(100vw - 24px));max-width:none;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);padding:0;margin:auto;border:1px solid #d6e1ea;border-radius:16px;box-shadow:0 16px 40px #10283c33;overflow:auto;overscroll-behavior:contain;scroll-padding-top:90px;scroll-padding-bottom:16px}
+.cn-qr-panel.permit-panel{padding:14px;gap:12px;font-size:max(.87rem,14px);line-height:1.5}
+.cn-qr-header{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin:-14px -14px 0;padding:12px 14px;background:#f6f9fb;border-bottom:1px solid #d6e1ea}
+.cn-qr-title{min-width:0;overflow-wrap:anywhere}
+.cn-qr-title p{color:#527184;font-size:.8rem;font-weight:650}
+.cn-qr-title h3{font-size:max(1.15rem,18px);line-height:1.25;margin:1px 0 3px}
+.cn-qr-title small{display:block;color:#50677b;line-height:1.35}
+.cn-qr-dialog .permit-action{min-height:44px;max-width:100%;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+.cn-qr-close{flex-shrink:0;font-size:.8rem;padding:8px 10px;align-self:center}
+.cn-qr-state{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;background:#fff;border:1px solid #d6e1ea;border-radius:10px;min-width:0}
+.cn-qr-state p{flex:1;min-width:0;color:#33465a;overflow-wrap:anywhere}
+.cn-qr-badge{display:inline-block;flex:0 1 auto;max-width:45%;padding:3px 9px;border-radius:6px;font-size:.77rem;line-height:1.4;font-weight:800;overflow-wrap:anywhere;background:#edf2f5;color:#405a71}
+.cn-qr-badge[data-tone=active]{background:#e3f4ef;color:#006b61}
+.cn-qr-badge[data-tone=warning]{background:#fff4d9;color:#895c0a}
+.cn-qr-badge[data-tone=danger]{background:#feece9;color:#a33325}
+.cn-qr-essential{color:#37576a;background:#edf7f5;border-inline-start:3px solid #08786b;padding:8px 10px;font-size:.84rem;line-height:1.45}
+.cn-qr-host-body{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+.cn-qr-meta{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:12px;padding:12px;border:1px solid #d6e1ea;background:#fff;border-radius:12px}
+.cn-qr-meta>div{min-width:0;overflow-wrap:anywhere}
+.cn-qr-meta span,.cn-qr-meta small{display:block;color:#527184;font-size:.78rem;line-height:1.5}
+.cn-qr-meta strong{display:block;color:#10283c;font-size:max(.95rem,15px);line-height:1.4;margin:3px 0}
+.cn-qr-expiry{border-inline-start:1px solid #e3ebf0;padding-inline-start:12px}
+.cn-qr-expiry strong{font-variant-numeric:tabular-nums;color:#006b61;font-size:max(1.12rem,18px)}
+.cn-qr-delivery:not([hidden]){display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);grid-template-areas:'scan primary' 'scan other';gap:10px 14px;padding:12px;background:#fff;border:1px solid #d6e1ea;border-radius:12px;align-items:center}
+.cn-qr-scan{grid-area:scan;display:grid;place-items:center;gap:6px;margin:0;min-width:0}
+.cn-qr-frame{width:min(100%,252px);padding:24px;border:1px solid #d6e1ea;border-radius:12px;background:#fff;display:flex;justify-content:center;align-items:center;box-sizing:border-box}
+.cn-qr-frame img,.cn-qr-frame canvas{max-width:100%;height:auto}
+.cn-qr-scan figcaption{text-align:center;color:#527184;font-size:.82rem}
+.cn-qr-share-primary{grid-area:primary}
+.cn-qr-share-panel{grid-area:other}
+.cn-qr-share-primary,.cn-qr-share-panel{display:grid;gap:8px;min-width:0}
+.cn-qr-share-primary h4,.cn-qr-receive h4{font-size:1rem;font-weight:800;color:#10283c}
+.cn-qr-share-primary p,.cn-qr-share-panel p,.cn-qr-receive p{color:#527184;font-size:.82rem}
+.cn-qr-copy,.cn-qr-check{width:100%}
+.cn-qr-share-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.cn-qr-share-actions .permit-action:not([hidden]){width:100%}
+.cn-qr-share-actions.single{grid-template-columns:minmax(0,1fr)}
+.cn-qr-panel .cn-qr-url{font-size:.78rem;color:#527184;font-weight:650;min-width:0;display:block}
+.cn-qr-panel .cn-qr-url input{font-size:16px;text-align:left;direction:ltr;min-height:44px;line-height:1.35;text-overflow:ellipsis;margin-top:4px;padding:9px 10px}
+.cn-qr-panel .cn-qr-url input:focus{text-overflow:clip}
+.cn-qr-share-panel .cn-qr-link-help{font-size:.76rem;line-height:1.45}
+.cn-qr-receive{padding:12px;background:#fff;border:1px solid #d6e1ea;border-radius:12px;display:grid;gap:8px;min-width:0}
+.cn-qr-check:not(.primary){background:#f4fbf8;color:#006b61;border-color:#88bcb4}
+.cn-qr-review:not(:empty){border-top:1px solid #d6e1ea;padding-top:10px;display:grid;gap:10px;min-width:0}
+.cn-qr-review img{display:block;margin-inline:auto;border:1px solid #d6e1ea;border-radius:8px}
+.cn-qr-review .permit-check{align-items:flex-start;padding:10px;background:#f6f9fb;border-radius:8px}
+.cn-qr-end{display:grid;gap:5px;justify-items:center;text-align:center}
+.cn-qr-dialog .cn-qr-danger{border-color:#e8b9b3;color:#a33325;background:#fff;max-width:100%}
+.cn-qr-end small{color:#527184;font-size:.76rem}
+.cn-qr-safety{border:1px solid #d6e1ea;border-radius:10px;background:#fff;min-width:0}
+.cn-qr-safety summary{min-height:44px;cursor:pointer;padding:11px 12px;color:#426079;font-weight:700;line-height:1.4}
+.cn-qr-safety p{margin:0 12px 10px;color:#426079;font-size:.82rem;line-height:1.5}
+.cn-qr-alert{padding:11px;border:1px solid #edd6a5;background:#fffbec;border-radius:10px;display:grid;gap:9px;color:#765017}
+.cn-qr-dialog :focus-visible{outline:2px solid #08786b;outline-offset:2px}
+.cn-qr-dialog button:disabled{opacity:.6;cursor:not-allowed}
+@media (max-width:560px){.cn-qr-dialog.permit-dialog{width:calc(100vw - 16px);max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);border-radius:13px}.cn-qr-panel.permit-panel{padding:12px;gap:10px}.cn-qr-header{margin:-12px -12px 0;padding:10px 12px}.cn-qr-delivery:not([hidden]){grid-template-columns:minmax(0,1fr);grid-template-areas:'primary' 'scan' 'other';gap:13px}.cn-qr-share-primary h4{font-size:.95rem}.cn-qr-share-actions{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:350px){.cn-qr-header{gap:6px}.cn-qr-close{padding-inline:7px}.cn-qr-meta{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:10px}.cn-qr-expiry{padding-inline-start:8px}.cn-qr-share-actions{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:300px){.cn-qr-meta{grid-template-columns:minmax(0,1fr)}.cn-qr-expiry{border-inline-start:0;border-top:1px solid #e3ebf0;padding:8px 0 0}}
+main.permit-panel>[data-cn-guest-content]:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+main.permit-panel>[data-cn-guest-content] .permit-sheet strong,main.permit-panel>[data-cn-guest-content] .permit-sheet span{overflow-wrap:anywhere}
+main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px}
+@media (max-width:350px){main.permit-panel>[data-cn-guest-content] .permit-sheet>div{grid-template-columns:minmax(0,1fr)}}
 .a4-paper{
   justify-content:space-between;
   padding:24px 28px;
@@ -12263,6 +12355,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
   const ctx = canvas.getContext('2d');
   const pad = {
     strokes: [],
+    revision: 0,
     pointer: null,
     pointerType: null,
     pointerStartAt: 0,
@@ -12284,6 +12377,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     const [x, y] = stroke.points.at(-1);
     if (Math.hypot(pt[0] - x, pt[1] - y) < 0.3) return;
     stroke.points.push(pt);
+    pad.revision++;
     paintStrokeSegment(ctx, stroke);
     pad.hint.hidden = true;
     markInk(true);
@@ -12326,6 +12420,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     pad.pointerType = e.pointerType || 'mouse';
     pad.pointerStartAt = Date.now();
     const startPt = position(e);
+    pad.revision++;
     pad.strokes.push({
       color: color(),
       width: fullscreen ? 4.2 : 3.2,
@@ -12387,9 +12482,12 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
   };
   canvas.addEventListener('pointermove', move);
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(event, stop);
-  if (typeof ResizeObserver === 'function')
-    new ResizeObserver(() => resizeCanvasPreserveInk(canvas, ctx)).observe(canvas);
+  if (typeof ResizeObserver === 'function') {
+    pad.observer = new ResizeObserver(() => resizeCanvasPreserveInk(canvas, ctx));
+    pad.observer.observe(canvas);
+  }
   resizeCanvasPreserveInk(canvas, ctx);
+  if (canvas.closest('.permit-sign')) bindFieldSignatureExpansion(canvas, color);
 }
 
 function resizeCanvasPreserveInk(canvas, ctx, preRect) {
@@ -12423,12 +12521,118 @@ function clearPad(canvas) {
   const pad = padState.get(canvas);
   if (!pad) return;
   pad.strokes = [];
+  pad.revision++;
   pad.pointer = null;
   pad.pointerType = null;
   pad.pointerStartAt = 0;
   pad.hint.hidden = false;
   pad.markInk(false);
   canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+}
+
+
+let fieldSignatureDialog = null;
+function fitFieldSignature(strokes, width, height) {
+  const points=strokes.flatMap(stroke=>stroke.points);
+  if(!points.length)return [];
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const [x,y] of points){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+  const bw=Math.max(x1-x0,8),bh=Math.max(y1-y0,8);
+  const padding=Math.min(20,width*.07,height*.12);
+  const scale=Math.min((width-padding*2)/bw,(height-padding*2)/bh,3);
+  const dx=(width-(x1-x0)*scale)/2,dy=(height-(y1-y0)*scale)/2;
+  return strokes.map(s=>{
+    const ps=s.points.map(([x,y])=>[(x-x0)*scale+dx,(y-y0)*scale+dy]);
+    return {color:s.color,width:Math.max(1.6,Math.min(4.5,s.width*scale)),
+      points:ps,basePoints:ps.map(p=>p.slice()),baseW:width,baseH:height};
+  });
+}
+function bindFieldSignatureExpansion(canvas, color) {
+  const section=canvas.closest('.permit-sign');
+  if(!section||section.querySelector('[data-expand-signature]'))return;
+  const button=document.createElement('button');
+  button.type='button';button.className='permit-action field-sign-expand';button.dataset.expandSignature='';
+  button.textContent='全螢幕簽名';
+  button.setAttribute('aria-label', (canvas.getAttribute('aria-label')||'親筆簽名')+'｜全螢幕簽名');
+  button.onclick=()=>openFieldSignatureExpansion(canvas,color,button);
+  canvas.before(button);
+}
+function openFieldSignatureExpansion(target,color,opener) {
+  const source=padState.get(target),parentDialog=target.closest('dialog'),form=target.closest('form');
+  const visible=()=>{
+    if(!target.isConnected||target.hidden||target.closest('[inert],[hidden]')||(parentDialog&&!parentDialog.open))return false;
+    const rect=target.getBoundingClientRect();
+    return rect.width>10&&rect.height>10;
+  };
+  if(fieldSignatureDialog||!source||!visible()||source.pointer!=null)return;
+  const sourceCtx=target.getContext('2d');
+  resizeCanvasPreserveInk(target,sourceCtx);
+  const originalRev=source.revision;
+  let invalid=false;
+  const invalidate=()=>{invalid=true;};
+  
+  
+  form?.addEventListener('input',invalidate);
+  form?.addEventListener('change',invalidate);
+  document.activeElement?.blur?.();
+  const modal=document.createElement('dialog');
+  modal.className='field-sign-fullscreen';
+  modal.setAttribute('aria-labelledby','fieldSignatureTitle');
+  modal.innerHTML='<div class="field-sign-header"><div><small>全螢幕簽名</small><h2 id="fieldSignatureTitle"></h2></div><button type="button" class="permit-action" data-field-sign-cancel>取消</button></div>'+
+    '<div class="field-sign-paper"><canvas id="fieldFullscreenSigCanvas" aria-label="放大簽名畫布"></canvas><p id="fieldFullscreenSigHint">請在此親筆簽名</p></div>'+
+    '<p class="field-sign-help">確認後返回原簽名欄，尚未送出或儲存單據。</p>'+
+    '<div class="field-sign-footer"><button type="button" class="permit-action" data-field-sign-clear>清除重寫</button><button type="button" class="permit-action primary" data-field-sign-confirm disabled>使用簽名</button></div>';
+  modal.querySelector('h2').textContent=target.getAttribute('aria-label')||'親筆簽名';
+  const canvas=modal.querySelector('canvas'),confirmButton=modal.querySelector('[data-field-sign-confirm]');
+  const ctx=canvas.getContext('2d');
+  fieldSignatureDialog=modal;document.body.appendChild(modal);
+  const viewport=window.visualViewport;
+  const resize=()=>{
+    if(!modal.isConnected||!modal.open)return;
+    const w=Math.round(viewport?.width||innerWidth),h=Math.round(viewport?.height||innerHeight);
+    Object.assign(modal.style,{left:(viewport?.offsetLeft||0)+'px',top:(viewport?.offsetTop||0)+'px',width:w+'px',height:h+'px'});
+    resizeCanvasPreserveInk(canvas,ctx);
+  };
+  const cleanup=()=>{
+    window.removeEventListener('resize',resize);
+    viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize);
+    form?.removeEventListener('input',invalidate);form?.removeEventListener('change',invalidate);
+    padState.get(canvas)?.observer?.disconnect();
+    padState.delete(canvas);
+    if(fieldSignatureDialog===modal)fieldSignatureDialog=null;
+    modal.remove();
+    if(visible())opener.focus({preventScroll:true});
+  };
+  modal.addEventListener('close',cleanup,{once:true});
+  modal.querySelector('[data-field-sign-cancel]').onclick=()=>modal.close();
+  modal.querySelector('[data-field-sign-clear]').onclick=()=>clearPad(canvas);
+  try {
+    modal.showModal();resize();
+    bindPad(canvas,'fieldFullscreenSigHint',color,v=>{confirmButton.disabled=!v;},true);
+    const editor=padState.get(canvas);
+    if(source.strokes.length&&editor.width>10&&editor.height>10){
+      editor.strokes=fitFieldSignature(source.strokes,editor.width,editor.height);
+      redrawPad(canvas,ctx,editor);
+    }
+    window.addEventListener('resize',resize);
+    viewport?.addEventListener('resize',resize);viewport?.addEventListener('scroll',resize);
+    confirmButton.onclick=()=>{
+      if(!editor.strokes.length||editor.pointer!=null)return;
+      if(invalid||!visible()||padState.get(target)!==source||source.revision!==originalRev){
+        modal.close();showToast('原簽名欄或資料已變更，請重新親簽。','warning');return;
+      }
+      resizeCanvasPreserveInk(target,sourceCtx);
+      if(source.width<10||source.height<10){modal.close();showToast('原簽名欄已關閉，請重新開啟。','warning');return;}
+      const strokes=fitFieldSignature(editor.strokes,source.width,source.height);
+      if(!strokes.length)return;
+      source.strokes=strokes;source.revision++;
+      redrawPad(target,sourceCtx,source);
+      modal.close();
+    };
+  } catch(e) {
+    if(modal.open)modal.close();else cleanup();
+    showToast('無法展開簽名板，仍可在原欄位簽名。','warning');
+  }
 }
 
 function resetSignerIdentity(e) {
@@ -17083,6 +17287,7 @@ restoredSignature.append(savedBlock);
 function updateSaved(){
 const has=!!savedInk;
 savedBlock.hidden=!has;issuerCanvas.hidden=has;issuerHint.hidden=has;originalClear.hidden=has;
+const expand=restoredSignature.querySelector('[data-expand-signature]');if(expand)expand.hidden=has;
 const img=savedBlock.querySelector('img');if(has)img.src=savedInk;else img.removeAttribute('src');
 }
 function discardSaved(){savedInk='';updateSaved();}
@@ -17633,10 +17838,16 @@ const p=getProj(),u=ent.user;
 const live=()=>current(p,u)&&writable(getProj());
 if(!live()||!/^CN-[a-f0-9]{32}$/.test(id))return;
 const modal=document.createElement('dialog');
-modal.className='permit-dialog';modal.setAttribute('aria-label','承攬商告知 QR 回簽');modal.dataset.cnOwner=u.uid;
-modal.innerHTML='<section class="permit-panel"><div class="permit-bar"><h3>承攬商告知 QR 回簽｜'+escapeHtml(noticeDisplayCode(id))+'</h3><button type="button" class="permit-action" data-cn-close>關閉視窗</button></div><p class="work-guide-banner">專供本單指定代表人回簽，請私下交付完整連結。不是身分證實；歸檔前須人工核對本人。僅原登入帳號及目前瀏覽分頁可取回加密簽名（可重新整理）；不得登出、換帳號、換分頁或清除瀏覽資料。若中斷請改紙本。</p><p role="status" data-cn-host-status>正在讀取原告知單…</p><section data-cn-host-body></section></section>';
+modal.className='permit-dialog cn-qr-dialog';modal.setAttribute('aria-label','承攬商告知 QR 回簽');modal.dataset.cnOwner=u.uid;
+modal.innerHTML='<section class="permit-panel cn-qr-panel"><header class="cn-qr-header"><div class="cn-qr-title"><p>承攬商行前危害告知</p><h3>QR 遠端回簽</h3><small>單號 '+escapeHtml(noticeDisplayCode(id))+'</small></div><button type="button" autofocus class="permit-action cn-qr-close" data-cn-close>關閉視窗</button></header>'+
+'<div class="cn-qr-state"><span class="cn-qr-badge" data-cn-badge data-tone="neutral">確認中</span><p role="status" aria-live="polite" data-cn-host-status>正在讀取原告知單…</p></div>'+
+'<p class="cn-qr-essential">僅私訊指定本人；連結非身分證明，歸檔前須核對。勿登出、換頁或清除資料。</p>'+
+'<section class="cn-qr-host-body" data-cn-host-body></section>'+
+'<details class="cn-qr-safety"><summary>安全及收件說明</summary><p>專供本單指定代表人回簽，請私下交付完整連結，不得轉傳或代簽。這不是身分證實；歸檔前須由告知人人工核對本人及實際告知。</p><p>僅原登入帳號及目前瀏覽分頁可取回加密簽名（可重新整理）；不得登出、換帳號、換分頁或清除瀏覽資料。若中斷請改用紙本。</p><p>關閉視窗只收合畫面，連結仍依有效期限開放。若告知內容變更或連結須停用，請先作廢再建立新場次。</p></details></section>';
 document.body.appendChild(modal);modal.showModal();
 const status=modal.querySelector('[data-cn-host-status]'),body=modal.querySelector('[data-cn-host-body]'),active=()=>live()&&modal.open&&modal.isConnected;
+const badge=modal.querySelector('[data-cn-badge]');
+function setBadge(label,tone='neutral'){badge.textContent=label;badge.dataset.tone=tone;}
 const keyName=storageKey(p,u,id);
 modal.querySelector('[data-cn-close]').onclick=()=>modal.close();
 let linkExpiryTimer=0;
@@ -17667,15 +17878,15 @@ if(!img.width||!img.height||img.width*img.height>10000000)throw Error('簽名圖
 return plain;
 }
 function staleTicketPanel(message){
-body.innerHTML='<p class="work-guide-banner">原收件連結已不適用目前單據，不得採用其回簽。最多仍可在原有效期限內讀取舊版；請先作廢連結再開新場次。</p><button type="button" class="permit-action" data-cn-cancel-stale>作廢舊連結並清除暫存</button>'+ (Date.now()>=ticket.expiresAt?'<button type="button" class="permit-action" data-cn-forget-expired>捨棄到期本機金鑰（不保證雲端清理）</button>':'');
-status.textContent=message;
+body.innerHTML='<div class="cn-qr-alert"><p>原收件連結已不適用目前單據，不得採用其回簽。最多仍可在原有效期限內讀取舊版；請先作廢連結再開新場次。</p><button type="button" class="permit-action cn-qr-danger" data-cn-cancel-stale>作廢舊連結並清除暫存</button>'+ (Date.now()>=ticket.expiresAt?'<button type="button" class="permit-action" data-cn-forget-expired>捨棄到期本機金鑰（不保證雲端清理）</button>':'')+'</div>';
+setBadge('舊場次待處理','warning');status.textContent=message;
 const cancel=body.querySelector('[data-cn-cancel-stale]');
 const forget=body.querySelector('[data-cn-forget-expired]');
-if(forget)forget.onclick=()=>{if(!active()||!confirm('僅忘記本分頁金鑰，無法確認雲端密文是否清理，亦無法再使用舊回簽。舊連結以伺服器時限失效。確定？'))return;sessionStorage.removeItem(keyName);body.replaceChildren();status.textContent='已捨棄本機金鑰；未確認雲端清理。請關閉視窗，重新建立場次或使用紙本。';};
+if(forget)forget.onclick=()=>{if(!active()||!confirm('僅忘記本分頁金鑰，無法確認雲端密文是否清理，亦無法再使用舊回簽。舊連結以伺服器時限失效。確定？'))return;sessionStorage.removeItem(keyName);body.replaceChildren();setBadge('未確認清理','warning');status.textContent='已捨棄本機金鑰；未確認雲端清理。請關閉視窗，重新建立場次或使用紙本。';};
 cancel.onclick=async()=>{
 if(!active()||cancel.disabled||!confirm('確定作廢原連結並清除未歸檔回簽？'))return;
 cancel.disabled=true;
-try{await revoke();await cleanup();body.replaceChildren();status.textContent='舊場次已作廢並清除暫存。可關閉並重新開啟本單 QR。';}
+try{await revoke();await cleanup();body.replaceChildren();setBadge('已作廢','neutral');status.textContent='舊場次已作廢並清除暫存。可關閉並重新開啟本單 QR。';}
 catch(e){cancel.disabled=false;status.textContent='尚無法確認作廢或清理：'+e.message+'。舊連結有效至 '+new Date(ticket.expiresAt).toLocaleString('zh-TW')+'，請勿使用其回簽。';}
 };
 }
@@ -17707,21 +17918,26 @@ existing=await noticeQrRequest(ticket,'brief',{owner:true});
 }
 if(!active()||existing?.ownerUid!==u.uid||existing.revision!==ticket.revision||existing.expiresAt!==ticket.expiresAt)throw Error('收件場次無法確認。');
 if(!existing.closed&&Date.now()<ticket.expiresAt)await noticeQrReadBrief(ticket,true);
-body.innerHTML='<p>指定人員：<strong>'+escapeHtml(content.recipientName)+'</strong>｜'+escapeHtml(content.contractor)+'</p>'+
-'<p>有效期限：'+escapeHtml(new Date(ticket.expiresAt).toLocaleString('zh-TW'))+'</p>'+
-'<div data-cn-qrbox></div><div data-cn-linkarea hidden><label>精簡私密回簽連結<input readonly spellcheck="false" autocapitalize="none" data-cn-link></label>'+
-'<p class="text-xs">可直接私訊指定本人，無須登入或安裝。完整網址含加密金鑰（#n= 後方字串），勿截短、貼在公開群組或轉傳；若通訊軟體內建瀏覽器有問題，請複製完整網址至 Safari／Chrome 開啟。</p>'+
-'<div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-cn-copy>一鍵複製回簽連結</button><button type="button" class="permit-action" data-cn-copy-message>複製傳送文字</button><button type="button" class="permit-action" data-cn-share hidden>手機分享</button></div></div>'+
-'<button type="button" class="permit-action" data-cn-check>確認收到回簽</button> <button type="button" class="permit-action" data-cn-revoke>結束收件並清除暫存</button><section data-cn-review></section>';
+const expiry=new Date(ticket.expiresAt),expiryDate=expiry.toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei'}),expiryTime=expiry.toLocaleTimeString('zh-TW',{timeZone:'Asia/Taipei',hour12:false,hour:'2-digit',minute:'2-digit',second:'2-digit'});
+body.innerHTML='<div class="cn-qr-meta"><div class="cn-qr-recipient"><span>指定簽認人</span><strong>'+escapeHtml(content.recipientName)+'</strong><small>'+escapeHtml(content.contractor)+'</small></div>'+
+'<div class="cn-qr-expiry"><span>有效期限</span><strong>'+escapeHtml(expiryTime)+'</strong><small>'+escapeHtml(expiryDate)+'（台灣時間）</small></div></div>'+
+'<section class="cn-qr-delivery" data-cn-linkarea hidden><figure class="cn-qr-scan"><div class="cn-qr-frame" data-cn-qrbox role="img" aria-label="本次私密回簽 QR Code"></div><figcaption>現場可直接掃碼</figcaption></figure>'+
+'<div class="cn-qr-share-primary"><h4>遠端傳送</h4><p>指定本人開啟即可，無須登入或安裝。</p>'+
+'<button type="button" class="permit-action primary cn-qr-copy" data-cn-copy>一鍵複製回簽連結</button></div>'+
+'<div class="cn-qr-share-panel"><div class="cn-qr-share-actions"><button type="button" class="permit-action" data-cn-copy-message>複製傳送文字</button><button type="button" class="permit-action" data-cn-share hidden>手機分享</button></div>'+
+'<label class="cn-qr-url">完整私密連結<input readonly spellcheck="false" autocapitalize="none" data-cn-link></label>'+
+'<p class="cn-qr-link-help">保留 #n= 後方完整金鑰，勿截短或公開傳送；必要時複製完整網址至 Safari／Chrome 開啟。</p></div></section>'+
+'<section class="cn-qr-receive"><h4>收到簽名後</h4><p>請確認回傳內容並核對本人，再正式歸檔。</p><button type="button" class="permit-action cn-qr-check" data-cn-check>確認收到回簽</button><section class="cn-qr-review" data-cn-review></section></section>'+
+'<div class="cn-qr-end"><button type="button" class="permit-action cn-qr-danger" data-cn-revoke>結束收件並清除暫存</button><small>作廢連結不會刪除原告知單。</small></div>';
 const qrbox=body.querySelector('[data-cn-qrbox]'),linkarea=body.querySelector('[data-cn-linkarea]'),link=body.querySelector('[data-cn-link]'),review=body.querySelector('[data-cn-review]');
 const check=body.querySelector('[data-cn-check]'),cancel=body.querySelector('[data-cn-revoke]');
-function hideLink(){clearTimeout(linkExpiryTimer);qrbox.replaceChildren();link.value='';linkarea.hidden=true;}
+function hideLink(){clearTimeout(linkExpiryTimer);qrbox.replaceChildren();link.value='';linkarea.hidden=true;check.classList.add('primary');}
 if(!existing.closed&&Date.now()<ticket.expiresAt){
 const url=noticeQrUrl(ticket.key);new QRCode(qrbox,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
 link.value=url;linkarea.hidden=false;
 function canShareLink(){
 if(!active()||!link.value)return false;
-if(Date.now()>=ticket.expiresAt){hideLink();status.textContent='連結已到期，不能再交付；可核對先前已回傳的簽名。';return false;}
+if(Date.now()>=ticket.expiresAt){hideLink();setBadge('已到期','warning');status.textContent='連結已到期，不能再交付；可核對先前已回傳的簽名。';return false;}
 return true;
 }
 async function copyLink(withText){
@@ -17738,6 +17954,7 @@ linkarea.querySelector('[data-cn-copy]').onclick=()=>copyLink(false);
 linkarea.querySelector('[data-cn-copy-message]').onclick=()=>copyLink(true);
 const share=linkarea.querySelector('[data-cn-share]');
 share.hidden=typeof navigator.share!=='function';
+share.parentElement.classList.toggle('single',share.hidden);
 share.onclick=async()=>{
 if(!canShareLink())return;
 try{
@@ -17748,17 +17965,17 @@ if(active())status.textContent=e?.name==='AbortError'?'已取消分享；未確�
 }
 };
 linkExpiryTimer=setTimeout(()=>{
-if(active()&&!linkarea.hidden){hideLink();status.textContent='連結已到期，仍可核對先前已回傳的簽名。';}
+if(active()&&!linkarea.hidden){hideLink();setBadge('已到期','warning');status.textContent='連結已到期，仍可核對先前已回傳的簽名。';}
 },Math.max(0,ticket.expiresAt-Date.now()));
-status.textContent='已發佈安全回簽連結，請私下提供指定簽認人。';
-}else status.textContent='連結已作廢或到期，仍可核對先前收件。';
+setBadge('收件中','active');status.textContent='安全連結已備妥，請私訊指定本人。';
+}else{hideLink();setBadge(existing.closed?'已作廢':'已到期','warning');status.textContent='連結已作廢或到期，仍可核對先前收件。';}
 check.onclick=async()=>{
 if(!active()||check.disabled)return;check.disabled=true;review.replaceChildren();seen=null;
 try{
 const now=await fresh();if(await noticeQrHash([snapshot(now),now.issuerInk])!==ticket.basis||now.updatedAt!==ticket.updatedAt)throw Error('此告知單已變更。');
 const raw=await noticeQrRequest(ticket,'return',{owner:true});
 if(!raw){status.textContent='尚未收到回簽；請讓指定人員確認傳送。';return;}
-const verified=await verifyReturn(raw);seen={raw,verified};
+const verified=await verifyReturn(raw);seen={raw,verified};setBadge('待人工核對','warning');
 review.innerHTML='<p class="work-guide-banner">已收到加密簽名，尚未歸檔。必須由告知人確認實際簽認人身分、確已告知及簽認，而非只因掃碼完成就視為符合規定。</p>'+
 '<img alt="待核對的承攬人簽名" style="max-height:120px;max-width:100%;background:white" src="'+imageSource(verified.ink)+'">'+
 '<label class="permit-check"><input type="checkbox" data-cn-accept-check>本人已核對實際受告知人身分及雙方告知，並確認此簽名是本人親簽。</label>'+
@@ -17769,14 +17986,14 @@ if(!active()||accept.disabled||!seen)return;
 if(!review.querySelector('[data-cn-accept-check]').checked){status.textContent='請先確認實際告知及簽認身分。';return;}
 accept.disabled=true;check.disabled=true;cancel.disabled=true;
 try{
-await revoke();hideLink();
+await revoke();hideLink();setBadge('已作廢／待歸檔','warning');
 const remote=await noticeQrRequest(ticket,'return',{owner:true});
 if(!remote||remote.ct!==seen.raw.ct||remote.iv!==seen.raw.iv||remote.guestUid!==seen.raw.guestUid)throw Error('回簽已變更，請重新確認。');
 const now=await fresh(),payload=await verifyReturn(remote);
 if(now.updatedAt!==ticket.updatedAt||await noticeQrHash([snapshot(now),now.issuerInk])!==ticket.basis)throw Error('告知單已變更。');
 const signed=await completeRemote(id,ticket.updatedAt,snapshot(now),payload.ink);
 if(!signed||signed.status!=='signed'||signed.issuerInk!==now.issuerInk||signed.recipientInk!==payload.ink)throw Error('尚未確認正式歸檔。');
-review.replaceChildren();status.textContent='雙方簽認已歸檔。正在清除回簽暫存…';
+review.replaceChildren();setBadge('已歸檔','active');status.textContent='雙方簽認已歸檔。正在清除回簽暫存…';
 try{await cleanup();status.textContent='雙方簽認已正式歸檔，連結已作廢並清除暫存。';}
 catch(e){status.textContent='雙方簽認已歸檔；連結已作廢，但暫存清理尚未確認。';
 const retry=document.createElement('button');retry.type='button';retry.className='permit-action';retry.textContent='重試清理暫存';review.append(retry);
@@ -17791,10 +18008,10 @@ cancel.onclick=async()=>{
 if(!active()||cancel.disabled)return;
 if(!confirm('確定作廢連結並清除未歸檔的回簽？原行前告知單保留待簽狀態。'))return;
 cancel.disabled=true;check.disabled=true;
-try{await revoke();hideLink();await cleanup();review.replaceChildren();status.textContent='收件已結束、連結已作廢，原單未改。';}
+try{await revoke();hideLink();setBadge('已作廢／待清理','warning');await cleanup();review.replaceChildren();setBadge('已結束','neutral');status.textContent='收件已結束、連結已作廢，原單未改。';}
 catch(e){status.textContent=e.message;cancel.disabled=false;check.disabled=false;}
 };
-}catch(e){status.textContent='無法啟用 QR 回簽：'+e.message+' 可使用原有 A4 紙本或現場簽名。';}
+}catch(e){setBadge('無法啟用','danger');status.textContent='無法啟用 QR 回簽：'+e.message+' 可使用原有 A4 紙本或現場簽名。';}
 }
 return {open};
 }

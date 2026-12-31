@@ -76,10 +76,12 @@ async function signGuest(guest,link){
   assert.equal(await guest.locator('#guestContent').isVisible(),false);
   await guest.locator('[data-cn-self]').check();
   const target=guest.locator('#cn-guest-pad');
-  await target.scrollIntoViewIfNeeded();
-  const r=await target.boundingBox();
+  await target.locator('..').locator('[data-expand-signature]').click();
+  const overlay=guest.locator('dialog.field-sign-fullscreen');await overlay.waitFor();
+  const pad=overlay.locator('#fieldFullscreenSigCanvas'),r=await pad.boundingBox();
   await guest.mouse.move(r.x+r.width*.2,r.y+r.height*.2);await guest.mouse.down();
   await guest.mouse.move(r.x+r.width*.7,r.y+r.height*.8,{steps:10});await guest.mouse.up();
+  await overlay.locator('[data-field-sign-confirm]').click();await overlay.waitFor({state:'hidden'});
   assert.equal(await target.getAttribute('data-ink'),'true');
   await guest.locator('[data-cn-submit]').click();
 }
@@ -237,4 +239,69 @@ test('compact notice URL validates fragment before lookup, supports same-tab has
   assert.equal(await host.evaluate(()=>qaQrRows.values().next().value.status),'waiting-recipient');
   assert.equal(await host.evaluate(()=>qaQrWrites.length),0);
   await host.evaluate(()=>{Date.now=qaRealNow;});
+});
+
+test('notice QR return dialog has mobile-safe card layout, accessible controls, status and centered scan code',async t=>{
+  const {host,page,state,id}=await fixture(t);
+  const {modal,link}=await openQr(host);
+  const badge=modal.locator('[data-cn-badge]'),frame=modal.locator('[data-cn-qrbox]');
+  assert.equal(await badge.innerText(),'收件中');
+  assert.equal((await modal.innerText()).includes(id),false,'full private record ID is not displayed');
+  assert.equal(await modal.locator('.cn-qr-safety').getAttribute('open'),null);
+  assert.match(await modal.locator('.cn-qr-essential').innerText(),/非身分證明.*勿登出/s);
+  assert.match(await modal.locator('.cn-qr-meta').innerText(),/代表人陳工.*指定承攬商.*有效期限.*台灣時間/s);
+  await modal.locator('.cn-qr-safety summary').click();
+  assert.match(await modal.locator('.cn-qr-safety').innerText(),/不得登出、換帳號、換分頁或清除瀏覽資料.*關閉視窗只收合/s);
+  await modal.locator('.cn-qr-safety summary').click();
+  for(const width of [320,390,1280]){
+    await host.setViewportSize({width,height:width>400?900:780});
+    await modal.evaluate(el=>el.scrollTop=0);
+    if(process.env.QR_VISUAL==='1')await host.screenshot({path:'/tmp/qr-polish-'+width+'.png'});
+    const layout=await modal.evaluate(el=>{
+      const r=el.getBoundingClientRect(),panel=el.querySelector('.cn-qr-panel'),scan=el.querySelector('.cn-qr-scan'),frame=el.querySelector('[data-cn-qrbox]');
+      const a=scan.getBoundingClientRect(),b=frame.getBoundingClientRect(),primary=el.querySelector('[data-cn-copy]').getBoundingClientRect(),share=el.querySelector('.cn-qr-share-panel').getBoundingClientRect();
+      const qr=[...frame.querySelectorAll('canvas,img')].find(node=>getComputedStyle(node).display!=='none');
+      const q=qr.getBoundingClientRect(),canvas=frame.querySelector('canvas');
+      const colors=canvas.getContext('2d').getImageData(0,0,canvas.width,1).data;
+      let finder=0;while(finder<canvas.width&&colors[finder*4]<128&&colors[finder*4+3]>0)finder++;
+      const moduleWidth=(finder/7)*(q.width/canvas.width);
+      const controls=[...el.querySelectorAll('button')].filter(e=>e.getClientRects().length);
+      return {width:r.width,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth,panelWidth:panel.clientWidth,panelScroll:panel.scrollWidth,
+        centered:Math.abs((a.x+a.width/2)-(b.x+b.width/2)),qrWidth:q.width,qrHeight:q.height,frameWidth:b.width,copyFull:Math.abs(primary.width-share.width)<2,
+        quietZone:(b.width-q.width)/2-parseFloat(getComputedStyle(frame).borderLeftWidth),moduleWidth,copyBottom:primary.bottom,qrTop:b.top,modalBottom:r.bottom,controls:controls.map(x=>({text:x.textContent,height:x.getBoundingClientRect().height,width:x.getBoundingClientRect().width})),
+        frameColor:getComputedStyle(frame).backgroundColor,headerPosition:getComputedStyle(el.querySelector('.cn-qr-header')).position};
+    });
+    assert.equal(layout.scrollWidth<=layout.clientWidth+2,true,'dialog must not overflow horizontally: '+width);
+    assert.equal(layout.panelScroll<=layout.panelWidth+2,true,'panel must not overflow horizontally: '+width);
+    assert.ok(layout.centered<=2,'QR frame centered in scan column '+width);
+    assert.ok(layout.qrWidth>=170&&Math.abs(layout.qrWidth-layout.qrHeight)<=1,'QR remains legible square '+width);
+    assert.ok(layout.moduleWidth>0&&layout.quietZone>=4*layout.moduleWidth-1,'QR white quiet zone at least four modules '+JSON.stringify(layout));
+    assert.equal(layout.frameColor,'rgb(255, 255, 255)');
+    assert.equal(layout.copyFull,true,'copy action fills its column '+width);
+    if(width<=390){assert.ok(layout.copyBottom<=layout.modalBottom,'primary copy visible on initial mobile viewport '+width);assert.ok(layout.copyBottom<=layout.qrTop,'mobile copy shown above QR '+width);}
+    assert.ok(layout.controls.every(btn=>btn.height>=43),'touch targets stay 44px-ish '+JSON.stringify(layout.controls));
+    assert.equal(layout.headerPosition,'sticky');
+  }
+  // Under narrow and wider mobile layouts, recipients can still read, acknowledge and sign.
+  const guest=await page(true);await guest.goto(link);
+  await guest.locator('[data-cn-self]').waitFor({state:'visible'});
+  for(const width of [320,390]){
+    await guest.setViewportSize({width,height:780});
+    const size=await guest.locator('[data-cn-guest-content]').evaluate(el=>({client:el.clientWidth,scroll:el.scrollWidth}));
+    assert.ok(size.scroll<=size.client+2,'recipient notice must fit mobile width '+width);
+    assert.equal(await guest.locator('[data-cn-submit]').isEnabled(),true);
+  }
+  await signGuest(guest,link);
+  await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.startsWith('已安全回傳'));
+  await host.setViewportSize({width:320,height:780});
+  await modal.getByRole('button',{name:'確認收到回簽'}).click();
+  await modal.locator('[data-cn-accept-check]').waitFor();
+  assert.equal(await badge.innerText(),'待人工核對');
+  await modal.locator('[data-cn-accept-check]').check();
+  await modal.getByRole('button',{name:'確認並歸檔雙方簽認'}).click();
+  await host.waitForFunction(()=>document.querySelector('[data-cn-host-status]').textContent.includes('正式歸檔'));
+  assert.equal(await badge.innerText(),'已歸檔');
+  assert.equal(await modal.locator('[data-cn-linkarea]').isVisible(),false);
+  assert.equal(await host.evaluate(()=>qaQrRows.values().next().value.status),'signed');
+  assert.equal(await host.evaluate(()=>qaQrWrites.length),1);
 });
