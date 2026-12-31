@@ -1917,3 +1917,8 @@ main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px;}
 .field-form-modal .field-schema-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;border:1px solid #d2dee8;border-radius:10px;padding:12px;margin-bottom:10px}
 .field-form-modal .permit-action{min-height:40px}
 @media(max-width:480px){.field-form-modal .field-schema-row{grid-template-columns:minmax(0,1fr)}.field-form-modal input,.field-form-modal select,.field-form-modal textarea{font-size:16px}}
+/* Stable form field guidance: always in flow, so focusing/blur never moves controls. */
+.field-form-modal .field-form-guide {display:block;color:#50677b;font-size:max(12px,.75rem);line-height:1.45;font-weight:400;overflow-wrap:anywhere;margin-top:4px;}
+.field-form-modal .field-form-fields label {min-width:0;}
+.field-form-modal .work-plan-toolbar {display:flex;align-items:center;flex-shrink:0;gap:6px;}
+@media(max-width:480px){.field-form-modal .field-form-guide {font-size:13px;}.field-form-modal .work-plan-toolbar .permit-action {font-size:13px;min-height:44px;}}

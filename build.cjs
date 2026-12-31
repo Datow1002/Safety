@@ -317,6 +317,7 @@ async function build() {
     'plan-examples',
     'plans',
     'qualifications',
+    'field-form-examples',
     'form-library',
     'notices',
     'coordination',

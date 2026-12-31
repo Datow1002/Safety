@@ -2749,6 +2749,11 @@ test('工安表單範本庫 custom version, cloud draft attachments, signed subm
  assert.equal(await module.getByRole('button',{name:'建立自訂範本',exact:true}).count(),0);
  await module.locator('.permit-row').filter({hasText:'業主專用巡查表'}).getByRole('button',{name:'填寫',exact:true}).click();
  modal=p.locator('dialog.field-form-modal');
+ await modal.getByRole('button',{name:'填寫範本',exact:true}).click();
+ const customExample=p.getByRole('dialog',{name:'業主專用巡查表｜填寫範本',exact:true});
+ assert.match(await customExample.innerText(),/依本專案的實際資料/);
+ await customExample.getByRole('button',{name:'返回填寫',exact:true}).first().click();
+ assert.equal(await modal.locator('[name=v0]').inputValue(),'');
  await modal.locator('[name=v0]').fill('B區');
  const bytes=Buffer.from(await p.evaluate(()=>Array.from(new Uint8Array(new jspdf.jsPDF().output('arraybuffer')))));
  await modal.locator('[name=attachments]').setInputFiles([{name:'證明.pdf',mimeType:'application/pdf',buffer:bytes},{name:'現場.png',mimeType:'image/png',buffer:require('fs').readFileSync(path.join(__dirname,'../icons/icon-192.png'))}]);
@@ -2774,4 +2779,46 @@ test('工安表單範本庫 custom version, cloud draft attachments, signed subm
  const file=await doc.path();assert.equal(require('fs').readFileSync(file).subarray(0,5).toString(),'%PDF-');
  await p.evaluate(()=>{enterpriseState.plans=[...qaPlanRows.values()];setEnterpriseSubTab('plans');});
  assert.equal(await p.locator('[data-workbench-module=plans]').getByText('業主專用巡查表',{exact:false}).count(),0);
+});
+
+test('all 12 field library templates have read-only contextual examples and no automatically selected or copied values',async t=>{
+ const p=await permitFixture(t);
+ await p.evaluate(()=>openProfessionalShortcut('formLibrary'));
+ const module=p.locator('[data-workbench-module=formLibrary]');
+ await module.waitFor();
+ const templates=await p.evaluate(()=>FIELD_FORM_TEMPLATES.map(t=>({id:t.id,title:t.title,count:t.fields.length,guides:t.fields.map((f,i)=>fieldFormGuide(t,f,i))})));
+ assert.equal(templates.length,12);
+ assert.ok(await p.evaluate(()=>FIELD_FORM_TEMPLATES.every(t=>FIELD_FORM_GUIDES[t.id.slice(8)]?.length===t.fields.length)));
+ assert.ok(templates.every(t=>t.guides.length===t.count&&t.guides.every(g=>g.help.trim().length>=6&&g.example.trim().length>=5)));
+ for(const [index,template] of templates.entries()){
+  const row=module.locator('.field-form-cards .permit-row').filter({hasText:template.title});
+  await row.getByRole('button',{name:'填寫',exact:true}).click();
+  const editor=p.locator('dialog.field-form-modal');await editor.waitFor();
+  const getFields=()=>editor.evaluate(form=>Array.from(form.querySelectorAll('input,select,textarea')).map(el=>[el.name,el.value,el.checked]));
+  const inputs=editor.locator('.field-form-fields :is(input,select,textarea)');
+  assert.equal(await inputs.count(),template.count);
+  assert.ok((await inputs.evaluateAll(list=>list.map(el=>el.value))).every(v=>v===''));
+  assert.equal(await editor.locator('.field-form-fields .field-form-guide').count(),template.count);
+  assert.ok(await inputs.evaluateAll(list=>list.every(el=>document.getElementById(el.getAttribute('aria-describedby'))?.textContent.trim())));
+  if(index===0)await editor.locator('[name=v0]').fill('實際已有施工架資料');
+  const before=await getFields();
+  await editor.getByRole('button',{name:'填寫範本',exact:true}).click();
+  const example=p.getByRole('dialog',{name:template.title+'｜填寫範本',exact:true});await example.waitFor();
+  assert.match(await example.innerText(),/示範專用・不是正式紀錄/);
+  assert.match(await example.innerText(),/不符合／待改善/);
+  assert.ok((await example.innerText()).includes(template.guides[0].help));
+  assert.doesNotMatch(await example.innerText(),/\\\\n/);
+  assert.equal(await example.locator('input,select,textarea,[type=submit]').count(),0);
+  for(const width of index===0?[320,390,1280]:[]){await p.setViewportSize({width,height:844});assert.ok(await example.evaluate(el=>el.scrollWidth<=el.clientWidth+2));}
+  await example.getByRole('button',{name:'返回填寫',exact:true}).first().click();
+  await example.waitFor({state:'hidden'});
+  assert.deepEqual(await getFields(),before);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+  if(index===0)p.once('dialog',d=>d.accept());
+  await editor.getByRole('button',{name:'關閉',exact:true}).click();
+  await editor.waitFor({state:'hidden'});
+  if(index===0)await p.setViewportSize({width:390,height:844});
+ }
+ const generic=await p.evaluate(()=>fieldFormGuide({id:'custom',version:1},{label:'業主特殊欄位',kind:'long'},0));
+ assert.match(generic.help,/實際情況/);assert.match(generic.example,/情況／依據/);
 });
