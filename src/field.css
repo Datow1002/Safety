@@ -574,8 +574,9 @@ input[type='checkbox'] {
   background: #fff2d4;
   color: #7b4404;
 }
+/* Mobile navigation is a normal-flow footer, not a floating overlay. */
 #hostMobileBottomNav {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-bottom);
   background: white;
 }
 #hostMobileBottomNav > div {
@@ -1353,14 +1354,6 @@ body > div > span + img[width='1'][height='1'] {
 }
 .field-focus-flash {
   animation: tbmFocusPulse 1.25s ease-out 1;
-}
-#hostMobileBottomNav {
-  transition: transform 180ms ease, opacity 150ms ease;
-}
-body.kb-open #hostMobileBottomNav {
-  transform: translateY(120%);
-  opacity: 0;
-  pointer-events: none;
 }
 /* Deduplicate redundant badges/buttons for cleaner mobile/tablet UX */
 @media (min-width: 640px) {

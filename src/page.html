@@ -42,7 +42,7 @@
         });
     </script>
 </head>
-<body class="min-h-screen flex flex-col pb-24 lg:pb-10">
+<body class="min-h-screen flex flex-col lg:pb-10">
 
     <!-- ==================== CLEAN TOAST NOTIFICATION ==================== -->
     <div id="toastContainer" role="status" aria-live="polite" style="display: none;" class="fixed top-16 left-1/2 -translate-x-1/2 z-[150] w-[92vw] max-w-md pointer-events-auto">
@@ -799,7 +799,7 @@
     </main>
 
     <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
-    <nav id="hostMobileBottomNav" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-slate-200 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]" style="padding-bottom: var(--safe-bottom);">
+    <nav id="hostMobileBottomNav" class="lg:hidden w-full shrink-0 bg-white border-t border-slate-200" aria-label="主要工作分頁">
         <div id="hostMobileTabGrid" class="grid grid-cols-4 items-center min-h-[4rem] py-1 px-1">
             <button hidden type="button" onclick="openProfessionalWorkbenchHome()" id="mobNav-5" class="flex flex-col items-center justify-center gap-0.5 text-slate-400 font-medium"><i class="fa-solid fa-briefcase text-base" aria-hidden="true"></i><span class="text-[0.72rem]">專業工作台</span></button>
             <button type="button" onclick="switchTab(1)" id="mobNav-1" class="flex flex-col items-center justify-center gap-0.5 text-slate-900 font-bold">

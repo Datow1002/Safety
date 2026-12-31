@@ -2926,3 +2926,38 @@ test('long paper-compatible plan editors offer section navigation without modify
  assert.deepEqual(await modal.evaluate(el=>[...new FormData(el.querySelector('form'))].map(([k,v])=>[k,typeof v==='string'?v:v.name])),before);
  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
+
+test('mobile work navigation is a normal-flow footer, scrolls with content and keeps all five entrances',async t=>{
+ const p=await permitFixture(t);
+ await p.setViewportSize({width:390,height:844});
+ await p.evaluate(()=>openProfessionalWorkbenchHome());
+ const nav=p.locator('#hostMobileBottomNav');
+ const metrics=()=>nav.evaluate(el=>({position:getComputedStyle(el).position,transform:getComputedStyle(el).transform,opacity:getComputedStyle(el).opacity,pointer:getComputedStyle(el).pointerEvents,top:el.getBoundingClientRect().top,mainBottom:document.querySelector('#mainWorkspace').getBoundingClientRect().bottom,scrollY:window.scrollY,height:innerHeight}));
+ for(const width of [320,390,768]){
+  await p.setViewportSize({width,height:844});
+  await p.evaluate(()=>window.scrollTo(0,0));
+  const start=await metrics();
+  assert.equal(start.position,'static');
+  assert.ok(start.top>=start.mainBottom-1,'footer follows main content');
+  assert.ok(start.top>start.height,'long workbench content is not obscured by footer');
+  await nav.scrollIntoViewIfNeeded();
+  const end=await metrics();
+  assert.ok(end.scrollY>start.scrollY);
+  assert.ok(Math.abs((start.top-end.top)-(end.scrollY-start.scrollY))<2,'footer moves with page scroll');
+  assert.ok(end.top<end.height);
+  assert.equal(await nav.locator('button:visible').count(),5);
+  await p.evaluate(()=>document.body.classList.add('kb-open'));
+  const keyboard=await metrics();assert.equal(keyboard.transform,'none');assert.equal(keyboard.opacity,'1');assert.equal(keyboard.pointer,'auto');
+  await p.evaluate(()=>document.body.classList.remove('kb-open'));
+ }
+ await p.setViewportSize({width:390,height:844});
+ for(const id of [1,2,3,4,5]){
+  await p.locator('#mobNav-'+id).click();
+  assert.equal(await p.evaluate(()=>window.activeTab),id);
+  assert.equal(await p.locator('#mobNav-'+id).getAttribute('aria-current'),'page');
+  assert.equal(await p.locator('#tabPanel-'+id).isVisible(),true);
+ }
+ await p.setViewportSize({width:1280,height:844});
+ assert.equal(await nav.isVisible(),false);
+ assert.equal(await p.locator('#tabBtn-5').isVisible(),true);
+});
