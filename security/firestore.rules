@@ -121,16 +121,73 @@ service cloud.firestore {
         && d.contractDate is string && d.noticeDate is string && d.noticeTime is string && d.startDate is string && d.startTime is string
         && d.updatedAt is number;
     }
-    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d); }
+    function qualificationDoc(d) { return d.get('kind','') == 'qualification-ledger-v1' || d.get('type','') == 'qualification-ledger'; }
+    // Full PDF format, byte count and SHA-256 are verified by the browser before a reference is used.
+    // Keep the rule within Firestore's 1000-expression limit for all three allowed documents.
+    function qualificationManifest(f) {
+      return f.kind == 'work-plan-pdf-v1' && f.fileId.matches('PDF-[a-f0-9]{32}')
+        && f.size is int && f.size >= 5 && f.size <= 5242880 && f.parts in [1,2,3,4,5,6,7,8,9,10];
+    }
+    function validQualification(d,id) {
+      return id.matches('QL-[a-f0-9]{32}') && d.id == id
+        && d.keys().size() == 24 && d.keys().hasOnly(['id','kind','type','status','category','name','company','detail','phone','cert1No','cert1Expiry','cert1Ref','cert2No','cert2Expiry','cert2Ref','cert3No','cert3Expiry','cert3Ref','version','revisedAt','disabled','author','submittedBy','attachments'])
+        && d.kind == 'qualification-ledger-v1' && d.type == 'qualification-ledger' && d.status == 'qualification'
+        && d.category in ['person','machine'] && d.disabled is bool && d.author == request.auth.uid && d.submittedBy == email()
+        && d.version is int && d.version >= 1 && d.revisedAt is number
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+        && d.company is string && d.company.size() <= 100 && d.detail is string && d.detail.size() <= 250 && d.phone is string && d.phone.size() <= 40
+        && d.cert1No is string && d.cert1No.size() <= 70 && d.cert1Ref is string && d.cert1Ref.size() <= 200 && d.cert1Expiry.matches('(|[0-9]{4}-[0-9]{2}-[0-9]{2})')
+        && d.cert2No is string && d.cert2No.size() <= 70 && d.cert2Ref is string && d.cert2Ref.size() <= 200 && d.cert2Expiry.matches('(|[0-9]{4}-[0-9]{2}-[0-9]{2})')
+        && d.cert3No is string && d.cert3No.size() <= 70 && d.cert3Ref is string && d.cert3Ref.size() <= 200 && d.cert3Expiry.matches('(|[0-9]{4}-[0-9]{2}-[0-9]{2})')
+        && (d.category == 'machine' ? d.phone == '' : d.cert2No == '' && d.cert2Expiry == '' && d.cert2Ref == '' && d.cert3No == '' && d.cert3Expiry == '' && d.cert3Ref == '')
+        && d.attachments is list && d.attachments.size() <= 3
+        && (d.attachments.size() < 1 || qualificationManifest(d.attachments[0]))
+        && (d.attachments.size() < 2 || qualificationManifest(d.attachments[1]))
+        && (d.attachments.size() < 3 || qualificationManifest(d.attachments[2]))
+        && (d.attachments.size() > 0 ? d.attachments[0].size : 0)
+           + (d.attachments.size() > 1 ? d.attachments[1].size : 0)
+           + (d.attachments.size() > 2 ? d.attachments[2].size : 0) <= 5242880;
+    }
+    function manifestMatches(f,d) {
+      return f.fileId == d.fileId && f.parts == d.parts && d.index < f.parts
+        && d.data.size() <= 699052;
+    }
+    function qualificationChunk(d,id,parent) {
+      return qualificationDoc(parent) && parent.kind == 'qualification-ledger-v1' && parent.status == 'qualification'
+        && manage(p()) && d.submittedBy == email() && d.status == 'pending'
+        && d.fileId is string && d.fileId.matches('PDF-[a-f0-9]{32}') && d.index is int && d.index >= 0 && d.index < 10
+        && id == d.fileId + '-0' + string(d.index) && d.data is string && d.data.size() > 0 && d.data.size() <= 699052
+        && d.data.matches('[A-Za-z0-9+/]+={0,2}') && d.keys().hasOnly(['kind','fileId','index','parts','data','planId','status','submittedBy'])
+        && ((parent.attachments.size() > 0 && manifestMatches(parent.attachments[0],d))
+          || (parent.attachments.size() > 1 && manifestMatches(parent.attachments[1],d))
+          || (parent.attachments.size() > 2 && manifestMatches(parent.attachments[2],d)));
+    }
+    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d) && !qualificationDoc(d); }
     match /plans/{planId} {
       allow read: if readProject();
-      allow create: if importCopy() || (noticeDoc(request.resource.data) ? (writeProject() && validNotice(request.resource.data,planId)) : (writeProject() && request.resource.data.status == 'pending' && request.resource.data.submittedBy == email()
-        && ((planDoc(request.resource.data) && request.resource.data.id == planId && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '')
-        || (request.resource.data.get('kind','') == 'work-plan-pdf-chunk-v1' && !noticeDoc(request.resource.data) && request.resource.data.planId is string && getAfter(planPath(request.resource.data.planId)).data.submittedBy == email() && getAfter(planPath(request.resource.data.planId)).data.status == 'pending' && request.resource.data.data is string && request.resource.data.data.size() <= 700000))));
-      allow update: if writeProject() && planDoc(resource.data) && (
+      // Separate reserved types so a large permitted ledger does not evaluate unrelated workflows.
+      allow create: if importCopy();
+      allow create: if qualificationDoc(request.resource.data) && writeProject() && manage(p())
+        && request.resource.data.version == 1 && validQualification(request.resource.data,planId);
+      allow create: if noticeDoc(request.resource.data) && writeProject() && validNotice(request.resource.data,planId);
+      allow create: if planDoc(request.resource.data) && writeProject() && request.resource.data.status == 'pending'
+        && request.resource.data.submittedBy == email() && request.resource.data.id == planId
+        && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '';
+      allow create: if request.resource.data.get('kind','') == 'work-plan-pdf-chunk-v1'
+        && !noticeDoc(request.resource.data) && !qualificationDoc(request.resource.data)
+        && request.resource.data.planId is string && request.resource.data.status == 'pending'
+        && writeProject() && request.resource.data.submittedBy == email()
+        && getAfter(planPath(request.resource.data.planId)).data.submittedBy == email()
+        && request.resource.data.data is string && request.resource.data.data.size() <= 700000
+        && (getAfter(planPath(request.resource.data.planId)).data.status == 'pending'
+          || qualificationChunk(request.resource.data,planId,getAfter(planPath(request.resource.data.planId)).data));
+      allow update: if qualificationDoc(resource.data) && writeProject() && manage(p())
+        && request.resource.data.category == resource.data.category && request.resource.data.version == resource.data.version+1
+        && validQualification(request.resource.data,planId);
+      allow update: if planDoc(resource.data) && writeProject() && (
         (manage(p()) && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && changedOnly(['status','review','reviewInk','updatedAt','id']))
         || (manage(p()) && resource.data.status == 'approved' && request.resource.data.status == 'superseded' && changedOnly(['status','updatedAt','id']))
-        || (resource.data.status in ['approved','rejected'] && resource.data.get('successor','') == '' && changedOnly(['successor','id']) && request.resource.data.successor is string && !exists(planPath(request.resource.data.successor)) && getAfter(planPath(request.resource.data.successor)).data.status == 'pending' && getAfter(planPath(request.resource.data.successor)).data.submittedBy == email()));
+        || (resource.data.status in ['approved','rejected'] && resource.data.get('successor','') == '' && changedOnly(['successor','id']) && request.resource.data.successor is string && !exists(planPath(request.resource.data.successor)) && getAfter(planPath(request.resource.data.successor)).data.status == 'pending' && getAfter(planPath(request.resource.data.successor)).data.submittedBy == email() && planDoc(getAfter(planPath(request.resource.data.successor)).data)));
       allow delete: if removeArchived();
     }
     match /permits/{permitId} {

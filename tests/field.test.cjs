@@ -1791,6 +1791,8 @@ test('contractor prework notice is independent from TBM and preserves both signe
 test('professional workbench is first for enterprise, preserves existing tabs and routes to original actions',async t=>{
   const p=await permitFixture(t);
   const mount=p.locator('#professionalWorkbenchMount');
+  assert.match(await p.locator('#mobNav-1').textContent(),/工具箱會議/);
+  assert.match(await p.locator('#tabBtn-1').textContent(),/工具箱會議/);
   assert.equal(await p.locator('#mobNav-5').isVisible(),true);
   assert.equal(await p.locator('#hostMobileTabGrid > button').first().getAttribute('id'),'mobNav-5');
   await p.locator('#mobNav-5').click();
@@ -1941,4 +1943,206 @@ test('free plan reports keep the transparent raster watermark without tainting P
   assert.ok(result.transparent>0&&result.ink>0);
   assert.equal(result.pdf,'%PDF-');
   assert.equal(result.enterprise,'');
+});
+
+test('approved assessments and signed notices seed fresh documents without reusing approvals or signatures',async t=>{
+  const p=await permitFixture(t);
+  const assessment={id:'PL-TEST-R01',type:'article213',status:'approved',task:'實際風管施工',location:'A 棟機房',contractor:'實際甲廠商',period:'本週施工',procedure:'依批准圖說與共同作業安排',controls:'待現場查驗後才可施作',emergency:'依現場設置撤離集合點',submittedAt:'2026-12-30T01:00:00Z',updatedAt:1,
+    risks:[['第一工項','觸電','高','確認隔離','低','現場工安'],['第二工項','夾傷','高','確認警戒','中','作業主管']],riskChecks:['尚未確認','已查核']};
+  await p.evaluate(row=>{
+    qaPlanRows.set(row.id,row);
+    const pending={...row,id:'PL-PENDING-R01',status:'pending'};qaPlanRows.set(pending.id,pending);
+    enterpriseState.plans=[row,pending];enterpriseState.partialDetails=['plans'];setEnterpriseSubTab('notices');
+  },assessment);
+  const rejected=await p.evaluate(async row=>{
+    const ref={collection:()=>({doc:()=>({})})};
+    const results=[];
+    for(const metadata of [{fromCache:true},{hasPendingWrites:true}]){
+      try{await requireReusableWorkSource({get:async()=>({exists:true,metadata,data:()=>row})},ref,row,'notice');results.push(false);}
+      catch(e){results.push(/來源文件已變更/.test(e.message));}
+    }
+    return results;
+  },assessment);
+  assert.deepEqual(rejected,[true,true]);
+  await p.getByRole('button',{name:'建立承攬商告知單',exact:true}).click();
+  const modal=p.locator('.work-plan-dialog');
+  assert.match(await modal.locator('[data-work-source]').innerText(),/目前僅顯示已載入文件/);
+  await modal.locator('[name=task]').fill('原填寫作業');
+  await modal.locator('[data-work-source-id]').selectOption(assessment.id);
+  assert.equal(await modal.locator('[data-work-source-id] option[value="PL-PENDING-R01"]').count(),0);
+  p.once('dialog',d=>d.dismiss());
+  await modal.locator('[data-work-source-import]').click();
+  await p.waitForFunction(()=>!document.querySelector('[data-work-source-import]').disabled);
+  assert.equal(await modal.locator('[name=task]').inputValue(),'原填寫作業');
+  await modal.locator('[name=confirmed]').check();
+  await ink(p,'permit-noticeIssuer');await ink(p,'permit-noticeRecipient');
+  await modal.locator('[data-work-source-id]').selectOption('');
+  await modal.locator('[data-work-source-id]').selectOption(assessment.id);
+  p.once('dialog',d=>d.dismiss());
+  await modal.locator('[data-work-source-import]').click();
+  await p.waitForFunction(()=>!document.querySelector('[data-work-source-import]').disabled);
+  assert.equal(await modal.locator('canvas[data-ink=true]').count(),2);
+  p.once('dialog',d=>d.accept());
+  await modal.locator('[data-work-source-import]').click();
+  await p.waitForFunction(()=>document.querySelector('[data-work-source-status]').textContent.includes('已帶入'));
+  assert.equal(await modal.locator('[name=task]').inputValue(),assessment.task);
+  assert.equal(await modal.locator('[name=contractor]').inputValue(),assessment.contractor);
+  assert.equal(await modal.locator('[name=scope]').inputValue(),assessment.procedure);
+  assert.match(await modal.locator('[name=hazards]').inputValue(),/觸電/);
+  assert.match(await modal.locator('[name=controls]').inputValue(),/確認隔離/);
+  assert.match(await modal.locator('[name=assessmentRef]').inputValue(),/PL-TEST-R01.*自主風險評估/);
+  assert.match(await modal.locator('[name=assessmentRef]').inputValue(),/尚未確認/);
+  assert.equal(await modal.locator('canvas[data-ink=true]').count(),0);
+  assert.equal(await modal.locator('[name=confirmed]').isChecked(),false);
+  assert.equal(await modal.locator('[name=contractDate]').inputValue(),'');
+  assert.equal(await modal.locator('[name=recipientRole]').inputValue(),'');
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),2);
+  for(const key of ['issuerRole','recipientName','environment'])await modal.locator('[name='+key+']').fill('實際現場補充');
+  await modal.locator('[name=recipientRole]').selectOption('承攬人代表人');
+  await modal.locator('[name=method]').selectOption('書面／電子文件');
+  await modal.locator('[name=contractDate]').fill('2026-12-31');
+  await modal.locator('[name=startDate]').fill('2027-01-01');await modal.locator('[name=startTime]').fill('08:00');
+  await modal.locator('[name=confirmed]').check();
+  await ink(p,'permit-noticeIssuer');await ink(p,'permit-noticeRecipient');
+  await p.evaluate(id=>qaPlanRows.set(id,{...qaPlanRows.get(id),status:'superseded'}),assessment.id);
+  await modal.locator('[type=submit]').click();
+  assert.match(await modal.locator('[role=alert]').innerText(),/來源文件已變更/);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),2);
+  await p.evaluate(row=>qaPlanRows.set(row.id,row),assessment);
+  await modal.locator('[type=submit]').click();
+  await modal.waitFor({state:'hidden'});
+  const notice=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.kind==='contractor-prework-notice-v1'));
+  assert.equal(notice.status,'signed');assert.match(notice.assessmentRef,/PL-TEST-R01/);
+  assert.deepEqual(await p.evaluate(id=>qaPlanRows.get(id),assessment.id),assessment);
+  await p.evaluate(()=>setEnterpriseSubTab('plans'));
+  await p.locator('.plan-types button[onclick*="hotwork"]').click();
+  await modal.locator('[data-work-source-id]').selectOption(notice.id);
+  p.once('dialog',d=>d.accept());
+  await modal.locator('[data-work-source-import]').click();
+  await p.waitForFunction(()=>document.querySelector('[data-work-source-status]').textContent.includes('已帶入'));
+  assert.equal(await modal.locator('[name=task]').inputValue(),assessment.task);
+  assert.equal(await modal.locator('[name=risk1]').count(),2);
+  assert.match(await modal.locator('[name=risk1]').first().inputValue(),/觸電/);
+  assert.equal(await modal.locator('[name=risk2L]').first().inputValue(),'');
+  assert.equal(await modal.locator('[name=risk4S]').first().inputValue(),'');
+  assert.equal(await modal.locator('canvas[data-ink=true]').count(),0);
+  assert.equal(await modal.locator('[name=diagram]').evaluate(el=>el.files.length),0);
+  for(const field of await modal.locator('input[type=text],textarea,[data-person-part=name]').all()){
+    if(!await field.isVisible() || !await field.isEditable() || await field.inputValue())continue;
+    await field.fill('實際施工補充資料');
+  }
+  for(const input of await modal.locator('input[type=number]').all())await input.fill('1');
+  for(const input of await modal.locator('[name=risk2L],[name=risk2S],[name=risk4L],[name=risk4S]').all())await input.selectOption('1');
+  await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  await ink(p,'permit-planner');
+  await modal.locator('[type=submit]').click();
+  await modal.waitFor({state:'hidden'});
+  const plan=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.type==='hotwork'));
+  assert.equal(plan.status,'pending');assert.equal(plan.reusedSourceId,notice.id);assert.equal(plan.reusedSourceType,'contractor-notice');
+  assert.equal(plan.reviewInk,undefined);assert.equal(plan.attachments.length,0);
+  assert.match(plan.risks[0][1],/觸電/);
+  await p.evaluate(()=>setEnterpriseSubTab('notices'));
+  p.once('dialog',d=>d.accept());
+  await p.locator('#enterpriseProjectsMount .permit-row').filter({hasText:notice.id}).getByRole('button',{name:'帶入 TBM',exact:true}).click();
+  await p.waitForFunction(task=>currentMeeting.workSummary===task,assessment.task);
+  const meeting=await p.evaluate(()=>currentMeeting);
+  assert.equal(meeting.contractor,assessment.contractor);assert.equal(meeting.location,assessment.location);
+  assert.match(meeting.notes,new RegExp(notice.id));assert.match(meeting.hazards.join(' '),/觸電/);assert.match(meeting.measures.join(' '),/確認隔離/);
+  assert.equal(meeting.signatures.length,0);assert.equal(meeting.preChecks.length,0);assert.equal(meeting.article213NoticeNo||'','');
+  assert.equal((meeting.permitRefs||[]).length,0);
+  assert.deepEqual(await p.evaluate(id=>qaPlanRows.get(id),notice.id),notice);
+});
+
+test('project qualification ledger uploads and reuses evidence with explicit selection, status and write restrictions',async t=>{
+  const p=await permitFixture(t);
+  p.on('dialog',d=>d.accept());
+  await p.locator('#mobNav-5').click();
+  await p.getByRole('button',{name:'人員及機具資格台帳',exact:true}).click();
+  await p.getByRole('button',{name:'新增人員資格',exact:true}).click();
+  let modal=p.locator('.permit-dialog');
+  await modal.locator('[name=name]').fill('QA 操作員');
+  await modal.locator('[name=company]').fill('QA 公司');
+  await modal.locator('[name=detail]').fill('起重機操作資格');
+  await modal.locator('[name=cert1No]').fill('QA-OP');
+  await modal.locator('[name=cert1Expiry]').fill('2099-12-31');
+  await modal.locator('[name=cert1Ref]').fill('QA 原件');
+  const pdf=Buffer.from(await p.evaluate(()=>Array.from(new Uint8Array(new jspdf.jsPDF().output('arraybuffer')))));
+  await modal.locator('[name=files]').setInputFiles({name:'資格測試.pdf',mimeType:'application/pdf',buffer:pdf});
+  await modal.getByRole('button',{name:'儲存台帳',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  const initial=await p.evaluate(()=>enterpriseState.qualifications[0]);
+  assert.equal(initial.status,'qualification');assert.equal(initial.version,1);assert.ok(initial.attachments[0].fileId);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),2);
+  assert.equal(await p.getByText('效期尚未屆滿',{exact:true}).count(),1);
+  await p.locator('#qualLedgerList summary').click();
+  const download=p.waitForEvent('download');await p.getByRole('button',{name:'下載 資格測試.pdf',exact:true}).click();
+  const received=Buffer.from(require('node:fs').readFileSync(await (await download).path()));assert.deepEqual(received,pdf);
+  await p.getByRole('button',{name:'新增機具／證明',exact:true}).click();
+  await modal.locator('[name=name]').fill('QA-CR01');
+  await modal.locator('[name=detail]').fill('測試吊車規格');
+  await modal.locator('[name=cert1No]').fill('QA-M');
+  await modal.locator('[name=cert1Expiry]').fill('2020-01-01');
+  await modal.getByRole('button',{name:'儲存台帳',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await p.getByText('已過期',{exact:true}).count(),1);
+  await p.evaluate(()=>{enterpriseState.user={uid:'worker',email:'worker@example.test',name:'工班'};renderEnterpriseWorkspace();});
+  assert.equal(await p.getByRole('button',{name:'新增機具／證明',exact:true}).count(),0);
+  await p.evaluate(()=>{enterpriseState.user={uid:'pm',email:'lead@example.test',name:'王工'};setEnterpriseSubTab('plans');});
+  assert.equal(await p.locator('#enterpriseProjectsMount .permit-row').count(),0);
+  await p.locator('.plan-types button').first().click();
+  const operator=modal.locator('[data-person-role="起重機操作人員"]');
+  await operator.locator('[data-qualification-pick=person]').selectOption(initial.id);
+  assert.equal(await operator.locator('[data-person-part=name]').inputValue(),'QA 操作員');
+  assert.match(await operator.locator('[data-person-part=credential]').inputValue(),/QA-OP.*2099-12-31/);
+  const machine=await p.evaluate(()=>enterpriseState.qualifications.find(x=>x.category==='machine'));
+  await modal.locator('[data-qualification-pick=machine]').selectOption(machine.id);
+  assert.equal(await modal.locator('[name=detailTransportM01Name]').inputValue(),'QA-CR01');
+  assert.equal(await modal.locator('[name=detail2]').inputValue(),'測試吊車規格');
+  const quote=modal.getByText('引用資格台帳 PDF 佐證（選填）',{exact:true});await quote.click();
+  await modal.locator('[data-qualification-file]').check();
+  const result=await modal.evaluate(async(_,original)=>{
+    const form=document.querySelector('.permit-dialog form');
+    const ref=await getQualificationEvidence(form,enterpriseState,()=>enterpriseState.projects[0],()=>firebase.firestore(),enterpriseState.projects[0],enterpriseState.user);
+    return [ref.length,ref[0].sha256,original.attachments[0].sha256];
+  },initial);
+  assert.deepEqual(result,[1,result[1],result[1]]);
+  await modal.locator('[name=riskMethod]').selectOption('manual');
+  await modal.locator('input[type=text],textarea').evaluateAll(fields=>{
+    for(const field of fields)if(!field.value.trim())field.value='QA 測試';
+  });
+  for(const input of await modal.locator('input[type=number]').all())await input.fill(await input.getAttribute('data-transport-quantity')!==null?'1':'100');
+  await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  await ink(p,'permit-planner');await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+  const signed=await p.evaluate(()=>enterpriseState.plans[0]);
+  assert.deepEqual(signed.attachments,[initial.attachments[0]]);
+  assert.equal(await p.evaluate(()=>[...qaPlanRows.values()].filter(r=>r.kind==='work-plan-pdf-chunk-v1').length),1,'reused evidence has no duplicate chunks');
+  await p.evaluate(()=>setEnterpriseSubTab('qualifications'));
+  const existing=p.locator('#qualLedgerList details').filter({hasText:'QA 操作員'});
+  await existing.locator('summary').click();
+  await existing.getByRole('button',{name:'編輯台帳',exact:true}).click();
+  await modal.locator('[name=disabled]').check();
+  await modal.getByRole('button',{name:'儲存台帳',exact:true}).click();await modal.waitFor({state:'hidden'});
+  assert.deepEqual(await p.evaluate(id=>qaPlanRows.get(id),signed.id),signed,'existing plan snapshot stays intact after ledger disabled');
+  await p.evaluate(()=>{enterpriseState.projects[0].status='archived';setEnterpriseSubTab('qualifications');});
+  assert.equal(await p.getByRole('button',{name:'新增人員資格',exact:true}).count(),0);
+});
+
+test('enterprise plan and permit creation tiles share order, icons and responsive column layout',async t=>{
+  const p=await permitFixture(t);
+  const getTiles=async tab=>{
+    await p.evaluate(tab=>setEnterpriseSubTab(tab),tab);
+    const grid=p.locator('#enterpriseProjectsMount .plan-types');
+    assert.equal(await grid.count(),1);
+    return grid.evaluate(el=>({columns:getComputedStyle(el).gridTemplateColumns.split(' ').length,
+      types:[...el.querySelectorAll('button')].map(b=>({type:b.getAttribute('onclick').match(/'([^']+)'/)[1],icon:b.querySelector('i').className})),
+      overflow:el.scrollWidth>el.clientWidth}));
+  };
+  for(const [width,columns] of [[390,1],[1280,2],[1600,2]]){
+    await p.setViewportSize({width,height:900});
+    const plans=await getTiles('plans'),permits=await getTiles('permits');
+    assert.equal(plans.columns,columns);assert.equal(permits.columns,columns);
+    assert.deepEqual(plans.types,permits.types);assert.equal(plans.types.length,7);
+    assert.equal(plans.overflow,false);assert.equal(permits.overflow,false);
+    assert.ok(await p.getByText('從核准作業計畫直接開許可',{exact:true}).isVisible());
+  }
 });

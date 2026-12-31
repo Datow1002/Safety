@@ -316,7 +316,9 @@ async function build() {
     'crypto',
     'plan-examples',
     'plans',
+    'qualifications',
     'notices',
+    'submission-pack',
     'permits',
     'projects',
   ]
