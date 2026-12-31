@@ -180,10 +180,13 @@ test('local submission pack X requires two confirms, cancel preserves draft and 
  await modal.locator('[name=packTitle]').fill('Synthetic local draft');
  await modal.getByRole('button',{name:'儲存本機草稿'}).click();
  await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('本機草稿已儲存'));
- let n=0;const denySecond=async d=>{n++;if(n===2)await d.dismiss();else await d.accept();};
+ let n=0,settleSecond;const secondDismissed=new Promise(resolve=>{settleSecond=resolve;});
+ const denySecond=async d=>{n++;if(n===2){await d.dismiss();settleSecond();}else await d.accept();};
+ const timeout=new Promise((_,reject)=>{const timer=setTimeout(()=>reject(Error('second delete confirmation did not appear')),15000);secondDismissed.then(()=>clearTimeout(timer));});
  p.on('dialog',denySecond);
  await modal.getByRole('button',{name:'刪除本機草稿',exact:true}).click();
- await p.waitForFunction(()=>!document.querySelector('[data-pack-clear-draft]').disabled);
+ await Promise.race([secondDismissed,timeout]);
+ await p.waitForFunction(()=>!document.querySelector('dialog[aria-label="整合送審文件包"] form').inert);
  p.off('dialog',denySecond);assert.equal(n,2);
  p.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'載入本機草稿',exact:true}).click();
  await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('已載入本機草稿'));
