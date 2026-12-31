@@ -1839,7 +1839,7 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   assert.equal(await p.locator('#tabPanel-4').isVisible(),false);
   assert.match(await mount.innerText(),/廠房/);
   assert.equal(await mount.getByRole('button',{name:'開始今日工具箱會議',exact:true}).count(),1);
-  await mount.getByText('其他常用功能',{exact:true}).click();
+  await mount.getByRole('button',{name:'展開全部功能',exact:true}).click();
   await mount.getByRole('button',{name:'建立作業計畫書',exact:true}).click();
   assert.equal(await p.evaluate(()=>window.activeTab),5);
   assert.ok(await p.locator('#tabPanel-5 .plan-types button').count()>0);
@@ -1849,7 +1849,8 @@ test('professional workbench is first for enterprise, preserves existing tabs an
   await p.locator('#mobNav-5').click();
   assert.deepEqual(await p.locator('.workbench-subnav button').allTextContents(),['工作台','計畫與許可','現場作業','文件檔案室','團隊與設定']);
   assert.equal(await p.locator('#enterpriseWorkbenchSlot').isVisible(),false,'overview is not followed by the old archive shell');
-  await mount.getByText('其他常用功能',{exact:true}).click();
+  assert.equal(await mount.locator('#workbenchAllActions').getAttribute('open'),'');
+  assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_workbench_all_actions')),'1');
   await mount.getByRole('button',{name:'新增工安缺失',exact:true}).click();
   assert.equal(await p.evaluate(()=>window.activeTab),5);
   assert.match(await p.locator('#tabPanel-5 #enterpriseProjectsMount').innerText(),/新增工安稽查缺失單/);
@@ -2831,6 +2832,15 @@ test('novice workbench and guided form offer big controls, scoped draft recovery
  const keys=mount.locator('.workbench-key-actions button');
  assert.equal(await keys.count(),4);
  assert.equal(await mount.locator('.workbench-more').getAttribute('open'),null);
+ await mount.getByRole('button',{name:'展開全部功能',exact:true}).click();
+ assert.equal(await mount.locator('#workbenchAllActions').getAttribute('open'),'');
+ assert.equal(await mount.getByRole('button',{name:'申請作業許可',exact:true}).isVisible(),true);
+ await p.evaluate(()=>renderProfessionalWorkbench());
+ assert.equal(await mount.locator('#workbenchAllActions').getAttribute('open'),'');
+ assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_workbench_all_actions')),'1');
+ await mount.getByRole('button',{name:'收合全部功能',exact:true}).click();
+ assert.equal(await mount.locator('#workbenchAllActions').getAttribute('open'),null);
+ assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_workbench_all_actions')),'0');
  await mount.getByRole('button',{name:'放大文字',exact:true}).click();
  assert.equal(await p.evaluate(()=>document.documentElement.dataset.fontScale),'lg');
  for(const width of [320,390,1280]){

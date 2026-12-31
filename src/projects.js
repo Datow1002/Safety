@@ -1857,6 +1857,21 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if(target==='join')byId('entJoinCodeInput')?.focus();
     });
   };
+  // Device-only navigation preference. Familiar users can keep all original
+  // shortcuts visible; no membership, project data or permissions are changed.
+  let workbenchAllActions=false;
+  try{workbenchAllActions=localStorage.getItem('tbm_workbench_all_actions')==='1';}catch{}
+  window.setWorkbenchAllActions=function(open){
+    workbenchAllActions=!!open;
+    try{localStorage.setItem('tbm_workbench_all_actions',workbenchAllActions?'1':'0');}catch{}
+    const button=byId('workbenchAllActionsToggle');
+    if(button){button.textContent=workbenchAllActions?'收合全部功能':'展開全部功能';button.setAttribute('aria-expanded',String(workbenchAllActions));}
+  };
+  window.toggleWorkbenchAllActions=function(){
+    const details=byId('workbenchAllActions');if(!details)return;
+    details.open=!details.open;window.setWorkbenchAllActions(details.open);
+    if(details.open)details.scrollIntoView({block:'nearest',behavior:'auto'});
+  };
   window.resumeWorkbenchDailyDraft=function(date){
     if(!ent.user||!window.isEnterprisePlanActive()||!getProj()||isArchived(getProj())||!/^\d{4}-\d{2}-\d{2}$/.test(date))return;
     window.setDailyLogDate(date);
@@ -1973,9 +1988,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const draftAction=button(hasDraft?'繼續未完成文件':'查看我的草稿','drafts',hasDraft,restricted);
     const todayAction=button(workflowPrimary,linked?'continue':'newDay',!hasDraft,restricted);
     const secondary=button('開工前準備','prepare',false,restricted)+button('現場檢查／檢點表','formLibrary',false,restricted);
-    const primaryTasks='<section class="saas-card workbench-card workbench-start-actions"><h3>開始作業</h3><div class="workbench-quick workbench-key-actions">'+
+    const primaryTasks='<section class="saas-card workbench-card workbench-start-actions"><div class="workbench-start-heading"><h3>開始作業</h3><button type="button" id="workbenchAllActionsToggle" class="workbench-action" aria-controls="workbenchAllActions" aria-expanded="'+workbenchAllActions+'" onclick="toggleWorkbenchAllActions()">'+(workbenchAllActions?'收合全部功能':'展開全部功能')+'</button></div><div class="workbench-quick workbench-key-actions">'+
       (hasDraft?draftAction+todayAction+secondary:todayAction+secondary+draftAction)+'</div>'+
-      '<details class="workbench-first-guide workbench-more"><summary>其他常用功能</summary><div class="workbench-quick">'+
+      '<details id="workbenchAllActions" class="workbench-first-guide workbench-more" '+(workbenchAllActions?'open':'')+' ontoggle="if(this.isConnected)setWorkbenchAllActions(this.open)"><summary>其他常用功能</summary><p class="workbench-more-hint">計畫書、作業許可、施工日誌、稽查及其他原有入口。展開後下次仍會保留。</p><div class="workbench-quick">'+
       button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
       button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
       button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('查詢歷史紀錄','archive')+'</div></details></section>';
