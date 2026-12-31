@@ -1533,6 +1533,12 @@ test('each plan offers a read-only example on the header without changing any ac
     await template.waitFor();
     assert.match(await template.innerText(),/示範專用・不是正式計畫書/);
     assert.match(await template.innerText(),/原始與殘餘風險填寫示例/);
+    const evidence=template.locator('.work-example-row').filter({hasText:'建議準備的佐證'}).locator('dd');
+    const lines=await evidence.innerText();
+    assert.doesNotMatch(lines,/\\n/);
+    assert.match(lines,/^1\. [^\n]+\n2\. [^\n]+\n3\. /);
+    assert.equal(await evidence.evaluate(el=>getComputedStyle(el).whiteSpace),'pre-line');
+
     assert.equal(await template.locator('input,select,textarea,[type=submit]').count(),0);
     if(index===0){
       assert.match(await template.innerText(),/2,100.*示例 kg/);
@@ -1556,6 +1562,9 @@ test('each plan offers a read-only example on the header without changing any ac
   assert.match(await template.innerText(),/通報/);
   const chosen=await p.evaluate(()=>[article213Preset('fragile-roof').name,article213Preset('confined-wastewater').name]);
   const exampleText=await template.innerText();
+  const quickEvidence=await template.locator('.work-example-row').filter({hasText:'建議準備的佐證'}).locator('dd').innerText();
+  assert.doesNotMatch(quickEvidence,/\\n/);
+  assert.match(quickEvidence,/^1\. [^\n]+\n2\. [^\n]+\n3\. /);
   assert.ok(chosen.every(name=>exampleText.includes(name)));
   assert.equal(await template.locator('input,select,textarea,[type=submit]').count(),0);
   await template.getByRole('button',{name:'返回填寫',exact:true}).last().click();
