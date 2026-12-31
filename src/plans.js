@@ -198,7 +198,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
   const esc = escapeHtml;
   const statuses = {pending:'待審核', approved:'已核准', rejected:'已退回', superseded:'已改版'};
   const riskLabels = ['作業步驟','危害因素','原始風險','防護措施','殘餘風險','負責人'];
-  const find = id => ent.plans.find(row=>row.id===id);
+  const find = id => ent.plans.find(row=>row.id===id && Object.hasOwn(WORK_PLANS,row.type));
   const name = row => row.title || WORK_PLANS[row.type][0];
 
   function panel(project) {

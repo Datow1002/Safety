@@ -988,5 +988,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   }
   const plans = createWorkPlans({ent,getProj,getDb,withProject,isPmOrAdmin,writable,compressInspectionPhoto,
     renderEnterpriseWorkspace,field,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature,openPermit:open});
-  return {panel,open,fromPlan,view,pdf,start,plans,filter(value){filter=value;renderEnterpriseWorkspace();}};
+  const notices=createContractorNotices({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,
+    dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
+  return {panel,open,fromPlan,view,pdf,start,plans,notices,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }
