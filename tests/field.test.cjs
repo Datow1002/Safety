@@ -1768,6 +1768,7 @@ test('contractor prework notice is independent from TBM and preserves both signe
   const p=await permitFixture(t);
   const before=await p.evaluate(()=>JSON.stringify(currentMeeting));
   await p.evaluate(()=>openProfessionalWorkbenchHome());
+  await p.getByRole('button',{name:'展開全部功能',exact:true}).click();
   await p.locator('#professionalWorkbenchMount').getByRole('button',{name:'承攬商行前危害告知',exact:true}).click();
   await p.getByRole('button',{name:'建立承攬商告知單',exact:true}).click();
   const modal=p.locator('.work-plan-dialog');
@@ -2099,6 +2100,7 @@ test('project qualification ledger uploads and reuses evidence with explicit sel
   const p=await permitFixture(t);
   p.on('dialog',d=>d.accept());
   await p.locator('#mobNav-5').click();
+  await p.getByRole('button',{name:'展開全部功能',exact:true}).click();
   await p.getByRole('button',{name:'人員及機具資格台帳',exact:true}).click();
   await p.getByRole('button',{name:'新增人員資格',exact:true}).click();
   let modal=p.locator('.permit-dialog');
