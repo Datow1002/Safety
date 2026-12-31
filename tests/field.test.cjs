@@ -3666,12 +3666,25 @@ test('desktop professional workbench A4 follows each editable document, switches
   await p.locator('#entDailyWorkItems').fill('QA 工程日誌即時預覽');
   await split.getByText('QA 工程日誌即時預覽',{exact:true}).waitFor();
   assert.match(await split.innerText(),/每日施工日誌/);
+  const assertHeaderTop=async host=>{
+    const rect=await host.locator('.work-live-paper').first().evaluate(page=>{
+      const note=page.querySelector('.work-live-paper-note'),table=page.querySelector('table'),footer=page.lastElementChild;
+      const n=note.getBoundingClientRect(),h=table.getBoundingClientRect(),p=page.getBoundingClientRect(),f=footer.getBoundingClientRect();
+      return {gap:h.top-n.bottom,header:h.top-p.top,footer:p.bottom-f.bottom,scale:p.width/794,inside:note.parentElement===table.parentElement};
+    });
+    assert.ok(rect.inside,'preview banner and form header belong to the same content flex block');
+    assert.ok(rect.gap<20*rect.scale,'no artificial vertical whitespace before header: '+JSON.stringify(rect));
+    assert.ok(rect.header<100*rect.scale,'header stays near the page top: '+JSON.stringify(rect));
+    assert.ok(rect.footer<50*rect.scale,'signature footer stays near the bottom: '+JSON.stringify(rect));
+  };
+  await assertHeaderTop(split);
   await p.locator('#entActualWorkers').fill('8');await split.getByText(/實際出工 8 人/).waitFor();
   await p.evaluate(()=>openProfessionalShortcut('inspections'));
   await p.locator('#entInspDesc').fill('QA 缺失單即時預覽');
   await split.getByText('QA 缺失單即時預覽',{exact:true}).waitFor();
   assert.doesNotMatch(await split.innerText(),/QA 工程日誌即時預覽/);
   assert.match(await split.innerText(),/尚未歸檔/);
+  await assertHeaderTop(split);
   await p.evaluate(()=>{openProfessionalShortcut('coordination');workPermits.coordination.start();});
   await p.locator('[data-coord-empty]').click();
   await modal.locator('[name=scope]').fill('QA 共同作業協調即時預覽');
@@ -3711,6 +3724,10 @@ test('mobile document preview is explicit single-column, daily and inspection pa
   await p.locator('#entDailyWorkItems').fill('QA 日誌手動預覽');
   await p.getByRole('button',{name:'預覽 A4 日誌',exact:true}).click();
   await preview.getByText('QA 日誌手動預覽',{exact:true}).waitFor();
+  assert.ok(await preview.locator('.work-live-paper').first().evaluate(page=>{
+    const note=page.querySelector('.work-live-paper-note'),table=page.querySelector('table');
+    return !!note&&note.parentElement===table.parentElement&&table.getBoundingClientRect().top-note.getBoundingClientRect().bottom<20;
+  }),'standalone daily draft preview header is top aligned');
   await preview.getByRole('button',{name:'關閉',exact:true}).click();
   await p.evaluate(()=>openProfessionalShortcut('inspections'));
   await p.locator('#entInspDesc').fill('QA 缺失手動預覽');
