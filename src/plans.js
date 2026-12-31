@@ -40,7 +40,7 @@ function workPlanAttachmentField(label,previous){
   const bytes=old.filter(isWorkPlanPdf).reduce((total,file)=>total+Number(file.size||0),0);
   const images=old.filter(file=>typeof file==='string').length;
   return `<label>${escapeHtml(label)}<input type="file" accept="image/*,application/pdf,.pdf" name="attachments" multiple
-    data-old-count="${old.length}" data-old-pdf-bytes="${bytes}" data-old-images="${images}">
+    data-old-count="${old.length}" data-old-pdf-bytes="${bytes}" data-old-images="${images}" data-old-pdf-ids="${escapeHtml(old.filter(isWorkPlanPdf).map(file=>file.fileId).join(','))}">
     <small class="work-attachment-hint">最多6份（照片最多2張，PDF合計5 MB）。例如機具有效檢查資料、人員資格證明及荷重表；依實際工項及業主要求備齊。</small>
     <small class="work-attachment-list" data-work-file-list></small></label>`;
 }
@@ -50,6 +50,7 @@ async function prepareWorkPlanAttachments(files, previous, remove, user, planId,
   if(attachments.length+files.length>WORK_PLAN_ATTACHMENTS_MAX)throw Error('附件最多6份；可勾選移除原附件後替換。');
   let pdfBytes=attachments.filter(isWorkPlanPdf).reduce((sum,file)=>sum+file.size,0);
   let images=attachments.filter(file=>typeof file==='string').length;
+  if(pdfBytes>WORK_PLAN_PDF_MAX_BYTES || images>2)throw Error('引用及保留的原附件超過 5 MB 或照片2張上限，請精簡。');
   for(const file of files){
     if(file.type==='application/pdf' || /\.pdf$/i.test(file.name||'')){
       if(file.size<5 || pdfBytes+file.size>WORK_PLAN_PDF_MAX_BYTES)throw Error('PDF 附件合計不得超過5 MB，請先壓縮或分批整理。');
@@ -187,6 +188,88 @@ function workRiskBind(form,lineBuilder) {
   };
 }
 
+// Explicit cross-document reuse. Only current server-approved plans and signed
+// notices may seed a draft; this never copies a signature or approval.
+function reusableWorkSource(row,kind) {
+  if (!row || typeof row.id!=='string') return false;
+  if (isContractorNotice(row)) return kind==='plan' && row.status==='signed';
+  return row.status==='approved' && Object.hasOwn(WORK_PLANS,row.type) &&
+    (kind!=='plan' || row.type==='article213') &&
+    Array.isArray(row.risks) && row.risks.length>0 && row.risks.every(r=>Array.isArray(r) && r.length>=6 && r.slice(0,6).every(v=>typeof v==='string'));
+}
+function workSourceSignature(row) {
+  return JSON.stringify([row.id,row.kind,row.type,row.status,row.updatedAt,row.task,row.location,
+    row.contractor,row.period,row.procedure,row.risks,row.riskChecks,row.controls,row.emergency,
+    row.scope,row.hazards,row.assessmentRef,row.followup,row.environment]);
+}
+async function requireReusableWorkSource(tx,ref,source,kind) {
+  const doc=await tx.get(ref.collection('plans').doc(source.id));
+  const fresh={...doc.data(),id:source.id};
+  if (!doc.exists || (doc.metadata?.fromCache||doc.metadata?.hasPendingWrites) || !reusableWorkSource(fresh,kind) || workSourceSignature(fresh)!==workSourceSignature(source))
+    throw Error('來源文件已變更，請重新整理並帶入目前版本。');
+}
+function workSourcePicker(ent,kind) {
+  const choices=ent.plans.filter(row=>reusableWorkSource(row,kind));
+  return '<section class="work-guide-banner" data-work-source><h3>帶入既有文件</h3>'+
+    '<p>只帶入已填文字與危害對策；不沿用簽名、評分、查驗結果、核准或附件。歷史告知單亦須確認是否仍適用。</p>'+
+    (ent.detailErrors?.includes('plans')?'<p>文件讀取失敗，請重新整理。</p>':
+      choices.length?'<div class="permit-bar"><label class="flex-1">選擇來源文件<select data-work-source-id><option value="">請選擇</option>'+
+        choices.map(r=>'<option value="'+escapeHtml(r.id)+'">'+escapeHtml((r.type==='article213'?'自主評估':isContractorNotice(r)?'行前告知':'作業計畫')+'｜'+r.task+'｜'+r.id)+'</option>').join('')+
+        '</select></label><button type="button" class="permit-action" data-work-source-import>帶入資料</button></div>':
+        '<p>目前無可帶入的來源文件。</p>')+
+    (ent.partialDetails?.includes('plans')?'<p>目前僅顯示已載入文件；若需更早紀錄，請關閉本表並先載入完整紀錄。</p>':'')+
+    '<p data-work-source-status role="status" aria-live="polite"></p></section>';
+}
+function bindWorkSourcePicker(form,{ent,project,user,getProj,getDb,kind,writable,apply}) {
+  let source=null,busy=false;
+  const current=()=>form.isConnected && writable(getProj()) && getProj()?.id===project.id &&
+    ent.user?.uid===user.uid && ent.user?.email===user.email && !window.switchingWorkspace;
+  const button=form.querySelector('[data-work-source-import]');
+  if(button)button.onclick=async()=>{
+    if(busy||!current())return;
+    const id=form.querySelector('[data-work-source-id]').value;
+    const status=form.querySelector('[data-work-source-status]');
+    if(!id){status.textContent='請選擇來源文件。';return;}
+    busy=true;button.disabled=true;
+    try{
+      const doc=await getDb().collection('projects').doc(project.id).collection('plans').doc(id).get({source:'server'});
+      const row={...doc.data(),id};
+      if(!current()||!doc.exists||doc.metadata?.fromCache||doc.metadata?.hasPendingWrites||!reusableWorkSource(row,kind))throw Error('來源文件版本已變更，請重新整理。');
+      const change=apply(row);
+      if(!confirm('帶入 '+id+'，將替換對應的工程及危害內容、清除本表簽名與確認。原文件保留；請重新核對實際內容。確定帶入？'))return;
+      if(!current())return;
+      change();
+      source=row;
+      status.textContent='已帶入 '+id+' 的文字資料；仍須依現場重新確認及簽認。';
+    }catch(e){status.textContent='未帶入：'+e.message;}
+    finally{busy=false;button.disabled=false;}
+  };
+  return ()=>{if(busy)throw Error('正在讀取來源文件，請稍候。');return source;};
+}
+function sourceFormFields(form,values) {
+  // No partial import or silent data truncation.
+  const changes=Object.entries(values).filter(([,value])=>typeof value==='string' && value.trim()).map(([key,value])=>{
+    const el=form.elements[key];
+    if(!el || el.maxLength>=0 && value.length>el.maxLength)throw Error('來源資料超過「'+(el?.closest('label')?.firstChild?.textContent||key)+'」欄位容量；請依來源文件手動整理。');
+    return [el,value];
+  });
+  return ()=>{for(const [el,value] of changes){el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));}};
+}
+function resetWorkSourceSignatures(form) {
+  form.querySelectorAll('canvas').forEach(clearPad);
+  if(form.elements.confirmed)form.elements.confirmed.checked=false;
+}
+function noticeRiskPairs(row) {
+  // Preserve the original notice content; only split explicitly matching numbered
+  // hazards and controls. A multiline narrative is kept as one pair.
+  const split=text=>String(text||'').split(/\n(?=\d+[.、]\s*)/);
+  const hazards=split(row.hazards),controls=split(row.controls);
+  const numbers=parts=>parts.map(p=>p.match(/^(\d+)[.、]/)?.[1]);
+  if(hazards.length===controls.length && numbers(hazards).every((n,i)=>n && n===numbers(controls)[i]))
+    return hazards.map((h,i)=>[h,controls[i]]);
+  return [[String(row.hazards||''),String(row.controls||'')]];
+}
+
 async function requireCurrentPlan(tx, ref, id, type) {
   const plan = (await tx.get(ref.collection('plans').doc(id))).data();
   if (!plan || plan.status !== 'approved' || plan.type !== type)
@@ -227,7 +310,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     </div>`;
   }
 
-  async function save(project, user, id, data, previous, review = false, pdfChunks = []) {
+  async function save(project, user, id, data, previous, review = false, pdfChunks = [], reuseSource=null) {
     const current = () => ent.user?.uid===user.uid && getProj()?.id===project.id && writable(getProj());
     if (!current()) throw Error('專案已切換，請重新開啟');
     const changes = await withProject(getDb(), project, async (tx,ref,live)=>{
@@ -236,6 +319,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       const prior = (await tx.get(doc)).data();
       if (!current() || live.name!==project.name || (!isPmOrAdmin(live) && !live.memberEmails?.includes(user.email)))
         throw Error('專案或成員權限已變更');
+      if(reuseSource)await requireReusableWorkSource(tx,ref,reuseSource,'plan');
       const updates = [];
       const updatedAt = Date.now();
       if (review) {
@@ -294,6 +378,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const equipment=hasWorkEquipment(type)?workTransportEditor(type,labels,'detail',previous?.details,field):null;
     const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="650" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
+      ${!previous?workSourcePicker(ent,'plan'):''}
       <div class="permit-grid">${field('task','作業名稱',previous?.task)}
       ${field('location','作業地點',previous?.location)}
       ${field('contractor','承攬廠商',previous?.contractor || project.contractors?.[0])}
@@ -319,23 +404,44 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ${workPlanAttachmentField('補充附件（選填・照片或 PDF）',previous?.attachments)}
       ${previous?.attachments?.length ? '<label><input type="checkbox" name="removeFiles"> 清除原附件</label>':''}
       ${signature('planner','編製人簽名')}`, '送交主管審核', async (data,ink)=>{
+        const imported=source();
         const value = key=>data.get(key).trim();
         const {entries,...ratings}=workRiskParse(data,riskLabels);
         const details = equipment?equipment.read(data,form):labels.map((label,i)=>({label,value:value('detail'+i)}));
         const files = data.getAll('attachments').filter(file=>file.size);
-        const prepared=await prepareWorkPlanAttachments(files,previous?.attachments,data.has('removeFiles'),user,id,compressInspectionPhoto);
+        const referenced=await getQualificationEvidence(form,ent,getProj,getDb,project,user);
+        const previousFiles=data.has('removeFiles')?[]:(previous?.attachments||[]);
+        const retained=[...previousFiles,...referenced.filter(file=>!previousFiles.some(old=>old?.fileId===file.fileId))];
+        const prepared=await prepareWorkPlanAttachments(files,retained,false,user,id,compressInspectionPhoto);
         const fields = ['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'];
         const row = {...Object.fromEntries(fields.map(key=>[key,value(key)])),type,title,root,revision,
           project:project.name, client:project.client || '',status:'pending',details,risks:entries,...ratings,
           reason:previous?value('reason'):'初版',replaces:previous?.status==='approved'?previous.id:previous?.replaces || '',
           planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:ink('planner'),
           diagram:data.get('diagram').size ? await compressInspectionPhoto(data.get('diagram')) : previous?.diagram,
-          attachments:prepared.attachments};
+          attachments:prepared.attachments,...(imported?{reusedSourceId:imported.id,reusedSourceType:imported.type}:previous?.reusedSourceId?{reusedSourceId:previous.reusedSourceId,reusedSourceType:previous.reusedSourceType}:{})};
         if (!row.diagram) throw Error('請上傳配置圖');
-        await save(project,user,id,row,previous,false,prepared.chunks);
+        await save(project,user,id,row,previous,false,prepared.chunks,imported);
       });
     equipment?.bind(form);
+    bindQualificationReuse(form,ent,getProj,{includeEvidence:true});
     workRiskBind(form,riskLine);
+    const source=bindWorkSourcePicker(form,{ent,project,user,getProj,getDb,kind:'plan',writable,apply(row){
+      const assessment=!isContractorNotice(row);
+      const values={task:row.task,location:row.location,contractor:row.contractor,
+        procedure:assessment?row.procedure:row.scope,controls:assessment?row.controls:row.followup,emergency:row.emergency,
+        ...(assessment?{period:row.period}:{})};
+      const fields=sourceFormFields(form,values);
+      const risks=assessment?row.risks.map(r=>[r[0],r[1],'',r[3],'',r[5]]):noticeRiskPairs(row).map(([h,c])=>[row.task,h,'',c,'','']);
+      if(risks.some(r=>r[0].length>650||r[1].length>650||r[3].length>650||r[5].length>180))
+        throw Error('來源危害內容超過計畫欄位容量，請依來源文件手動整理。');
+      return ()=>{
+        resetWorkSourceSignatures(form);
+        fields();
+        form.querySelector('.risk-lines').innerHTML=risks.map(riskLine).join('');
+        workRiskRefresh(form);
+      };
+    }});
     bindWorkPlanExample(form,type);
   }
 
@@ -429,7 +535,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     return [
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
-        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason)]],
+        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(row.reusedSourceId?[line('文字資料來源（非核准）',row.reusedSourceId)]:[])]],
       ['施工流程與配置', [...workEquipmentDisplayDetails(row.details,row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...row.risks.map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
@@ -704,5 +810,5 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       openPermit(row.type,row);
     }
   }
-  return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment,submissionPackage};
+  return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment,submissionPackage,buildPlanPdfBlob};
 }

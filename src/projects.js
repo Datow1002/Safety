@@ -14,7 +14,7 @@
     sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
     user: null, projects: [],
     selectedProjectId: '', activeSubTab: 'archive', workbenchView: 'home', workbenchProjectForm:false, archiveFilter: 'all',
-    records: [], plans: [], permits: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
+    records: [], plans: [], qualifications: [], permits: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
   });
   // --- Plan & Entitlements Skeleton (Scheme A) ---
   // Flip PLAN_LIMITS_ENFORCED to true after seeding your own UID in Firestore `entitlements/{uid}`.
@@ -261,6 +261,7 @@
             ent.inspDraft = null;
           }
           ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
+          forgetForeignNoticeQrTickets(u?.uid || '');
           if (ent.user) {
             const uid = ent.user.uid;
             suppressAutoFirebaseSync = false;
@@ -541,7 +542,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   let loadedAllDetails = false;
   const detailSources = [
     ['records', 'submittedAt', 50], ['handoverLogs', 'at', 30],
-    ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60], ['permits', 'updatedAt', 30], ['plans','updatedAt',15],
+    ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60], ['permits', 'updatedAt', 30], ['plans','updatedAt',15], ['qualifications','revisedAt',100,'plans'],
   ];
   function clearProjectDetails() {
     window.closeArchiveViewer?.();
@@ -568,9 +569,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       ent.user?.uid + ':' + p.id === owner;
     ent.loadingDetails = true;
     try {
-      const results = await Promise.all(detailSources.map(async ([key, field, size]) => {
+      const results = await Promise.all(detailSources.map(async ([key, field, size, collection=key]) => {
         try {
-          const query = db.collection('projects').doc(p.id).collection(key).orderBy(field, 'desc');
+          const query = db.collection('projects').doc(p.id).collection(collection).orderBy(field, 'desc');
           const rows = [];
           let cursor;
           do {
@@ -580,7 +581,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             rows.push(...page.docs.slice(0, size).map(d => ({ ...d.data(), id: d.id })));
             cursor = page.docs.length > size ? page.docs[size - 1] : null;
           } while (all && cursor);
-          return { key, rows, partial: !!cursor };
+          return { key, rows:key==='qualifications'?rows.filter(isQualificationDoc):rows, partial: !!cursor };
         } catch (e) {
           console.warn(key + ' load failed', e);
           return { key, rows: [], failed: true };
@@ -1133,7 +1134,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
 
   // Keep each document ID outside its original data, including any embedded id field.
-  const packKeys = detailSources.map(([key]) => key);
+  const packKeys = [...new Set(detailSources.map(([key,, ,collection])=>collection||key))];
   const packJson = data => JSON.stringify(data, (_, v) => {
     if (v && typeof v === 'object' && !Array.isArray(v)) {
       return Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]]));
@@ -1158,7 +1159,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       + rows.inspections.reduce((n,r) => n + Number(!!r.data.beforePhoto) + Number(!!r.data.afterPhoto), 0);
     return counts;
   }
-  const countLabel = c => `計畫／行前告知 ${c.plans || 0}、許可 ${c.permits || 0}、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`;
+  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals}、資格台帳 ${quals}、許可 ${c.permits || 0}、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
   async function readPackRows(ref) {
     const rows = {};
     for (const key of packKeys) {
@@ -1242,8 +1243,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         if (!owner || !isPmOrAdmin(live)) throw Error('僅專案負責人或管理員可將完整備份儲存至個人雲端。');
         showToast('已產生本機備份，正在上傳個人 Google Drive…','info');
         await uploadEnterpriseBackupToDrive(blob, filename, owner, current);
-        showToast('本機備份已產生，Google Drive 已確認儲存。' + countLabel(pack.counts),'success');
-      } else showToast('備份已產生，請妥善保管。' + countLabel(pack.counts),'success');
+        showToast('本機備份已產生，Google Drive 已確認儲存。' + countLabel(pack.counts,pack.rows),'success');
+      } else showToast('備份已產生，請妥善保管。' + countLabel(pack.counts,pack.rows),'success');
     } catch (e) {
       showToast((downloaded ? '本機備份已產生；Google Drive 未確認儲存。' : '完整備份失敗，未產生檔案。') + e.message,'error');
     } finally { exportingEnterprisePack = false; }
@@ -1292,7 +1293,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     try {
       const pack = await verifyPack(file);
       if (!isAdmin(pack.project)) throw Error('請由原專案管理員還原');
-      if (!confirm(`只應還原來源可信的備份。\n${pack.project.name}\n${countLabel(pack.counts)}\n建立獨立副本，只開放給自己，保留歷史紀錄。確定還原？`)) return;
+      if (!confirm(`只應還原來源可信的備份。\n${pack.project.name}\n${countLabel(pack.counts,pack.rows)}\n建立獨立副本，只開放給自己，保留歷史紀錄。確定還原？`)) return;
       if (ent.user?.uid !== user.uid) return;
       showToast('正在建立副本與核對內容…','info');
       const id = await restoreCopy(db, user, pack);
@@ -1507,7 +1508,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     byId('enterpriseProjectsMount')?.scrollIntoView({block:'start'});
   };
   let openingDay = false;
-  window.startWorkDay = async function (scope, presetId = '', permitIds = [], assessmentId = '', blankSource = false) {
+  window.startWorkDay = async function (scope, presetId = '', permitIds = [], assessmentId = '', blankSource = false, noticeId = '') {
     if (openingDay) return;
     const linked = scope === 'project', p = linked ? getProj() : null;
     const uid = ent.user?.uid, today = getTodayLocalIso(), current = window.currentMeeting;
@@ -1516,12 +1517,13 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (ids.length && (!linked || !preset)) return;
     if (assessmentId && (!linked || !preset || permitIds.length)) return;
     if (permitIds.length && (!linked || preset)) return;
-    const id = preset || permitIds.length || blankSource ? '' : (byId('daySource-' + scope)?.value || '');
+    if(noticeId && (!linked || preset || permitIds.length || assessmentId))return;
+    const id = preset || permitIds.length || noticeId || blankSource ? '' : (byId('daySource-' + scope)?.value || '');
     if (linked && (!p || !uid || !window.isEnterprisePlanActive() || isArchived(p))) return;
     openingDay = true;
     try {
       const permits = [];
-      let src, issues = [], liveProject = p, assessment = null;
+      let src, issues = [], liveProject = p, assessment = null, notice=null;
       if (linked) {
         const ref = getDb().collection('projects').doc(p.id);
         const [project, open, record] = await Promise.all([
@@ -1540,6 +1542,13 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
               JSON.stringify(assessment.article213PresetIds)!==JSON.stringify(preset.ids) ||
               !Array.isArray(assessment.risks) || !assessment.risks.length)
             throw Error('關聯評估版本已變更，請重新整理');
+        }
+        if(noticeId){
+          const doc=await ref.collection('plans').doc(noticeId).get({source:'server'});
+          notice={...doc.data(),id:noticeId};
+          if(!doc.exists||doc.metadata?.fromCache||doc.metadata?.hasPendingWrites||!isContractorNotice(notice)||notice.status!=='signed'||
+            !['task','location','contractor','hazards','controls'].every(key=>typeof notice[key]==='string'&&notice[key].trim()))
+            throw Error('行前告知紀錄已變更，請重新整理。');
         }
         if (permitIds.length) {
           const docs = await Promise.all(permitIds.map(key => ref.collection('permits').doc(key).get({source:'server'})));
@@ -1561,6 +1570,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const prompt = [preset ? `${p.name} · ${preset.name}` : src ? dayLabel(src) : p.name, linked ? `同步待改善缺失 ${issues.length} 件，重大停工 ${critical} 件。` : '本機延續，不含雲端稽查。',
         permits.map(row=>row.task+' · '+row.start+'–'+row.end).join('\n'),
         assessment ? '關聯核備風險評估：'+assessmentId+'。請核對實際作業條件及措施執行情形；核備不是作業許可。' : '',
+        notice?'從行前告知 '+noticeId+' 帶入文字；不代表工班已告知、簽名或可開工，請依今日現場重新評估及確認。':'',
         critical?'相關作業須維持停工，待複查合格。':'',
         (preset || (linked && src?.article213PresetId)) ? ARTICLE_21_3_REMINDER : '',
         '原單保留。請重新確認作業、天氣、現場防護、勤前檢點並重新簽名。確定開新單？'].filter(Boolean).join('\n');
@@ -1588,6 +1598,16 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         });
         if (!same()) return;
       }
+      if(notice){
+        const ref=getDb().collection('projects').doc(p.id);
+        await withProject(getDb(),p,async tx=>{
+          const doc=await tx.get(ref.collection('plans').doc(noticeId));
+          const fresh={...doc.data(),id:noticeId};
+          if(!doc.exists||doc.metadata?.fromCache||doc.metadata?.hasPendingWrites||!isContractorNotice(fresh)||fresh.status!=='signed'||workSourceSignature(fresh)!==workSourceSignature(notice))
+            throw Error('行前告知紀錄已變更，請重新整理。');
+        });
+        if(!same())return;
+      }
       const meeting = newWorkDay(src, liveProject, issues, preset);
       if (assessment) {
         meeting.article213AssessmentRef=assessmentId;
@@ -1601,6 +1621,16 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         const risks=assessment.risks.map(row=>[row[1],row[3]]);
         meeting.hazards=[...risks,...tracked].map(pair=>pair[0]);
         meeting.measures=[...risks,...tracked].map(pair=>pair[1]);
+      }
+      if(notice){
+        meeting.location=notice.location;
+        meeting.contractor=notice.contractor;
+        meeting.workSummary=notice.task;
+        meeting.customSummary=true;
+        const pairs=noticeRiskPairs(notice);
+        meeting.hazards=[...pairs.map(pair=>pair[0]),...meeting.hazards];
+        meeting.measures=[...pairs.map(pair=>pair[1]),...meeting.measures];
+        meeting.notes='參考行前告知單：'+noticeId+'（僅帶入資料）\n請確認今日作業、現場條件、風險及必要通報，重新向工班告知與親簽。此單不取代作業許可。';
       }
       if (permits.length) applyMeetingPermits(meeting, permits);
       window.currentMeeting = meeting;
@@ -1799,7 +1829,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if(!p||isArchived(p)||p.deleting)return showToast('此專案不可建立新單','warning');
       return window.startWorkDay('project','',[],'',true);
     }
-    if(!['archive','plans','permits','notices','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
+    if(!['archive','plans','permits','notices','qualifications','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
     window.setEnterpriseSubTab(['create','join'].includes(target)?'projectForm':target);
     switchTab(5);
     requestAnimationFrame(()=>{
@@ -1810,7 +1840,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   const WORKBENCH_GROUPS = [
     ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
     ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失']]],
-    ['records','文件檔案室',[['archive','檔案室']]],['settings','團隊與設定',[['team','工程小組'],['handover','負責人移交'],['settings','專案設定']]]
+    ['records','文件檔案室',[['archive','檔案室']]],['settings','團隊與設定',[['team','工程小組'],['qualifications','資格台帳'],['handover','負責人移交'],['settings','專案設定']]]
   ];
   window.openProfessionalWorkbenchHome = function () {
     ent.workbenchView='home';ent.workbenchProjectForm=false;switchTab(5);
@@ -1890,12 +1920,13 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       button(linked?'繼續今日危害告知':'開始今日作業',linked?'continue':'newDay',true,restricted)+
       button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
       button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
-      button('承攬商行前危害告知','notices',false,restricted)+button('查詢歷史紀錄','archive')+'</div>'+
+      button('承攬商行前危害告知','notices',false,restricted)+button('人員及機具資格台帳','qualifications')+button('查詢歷史紀錄','archive')+'</div>'+
       '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依實際工項及業主要求，先確認是否要建立作業計畫、風險評估及許可，再完成危害告知與現場簽名，最後歸檔。非所有作業均須相同步驟；有法定列管工項時須另依規定完成通報。</p></details></section>'+
       '<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
       '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
       '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
-      '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div></section></div>'+
+      '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div>'+
+      '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div></section></div>'+
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
     revealSelectedGroup();
   };
@@ -1930,7 +1961,10 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     } else if (ent.activeSubTab === 'permits' || ent.activeSubTab === 'plans' || ent.activeSubTab === 'notices') {
       window.workPermits ??= createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArchived,
         compressInspectionPhoto, renderEnterpriseWorkspace, addCanvasPaginatedToPdf});
-      body = ent.activeSubTab === 'plans' ? window.workPermits.plans.panel(p) : ent.activeSubTab === 'notices' ? window.workPermits.notices.panel(p) : window.workPermits.panel(p);
+      body = ent.activeSubTab === 'plans' ? (window.workPermits.submission.panel(p)+window.workPermits.plans.panel(p)) : ent.activeSubTab === 'notices' ? window.workPermits.notices.panel(p) : window.workPermits.panel(p);
+    } else if(ent.activeSubTab==='qualifications') {
+      window.workQualification ??= createQualificationLedger({ent,getProj,getDb,withProject,isPmOrAdmin,isArchived,renderEnterpriseWorkspace});
+      body=window.workQualification.panel(p);
     } else if (ent.activeSubTab === 'archive') {
       const article213Records = ent.records.filter(r => {
         const meeting = getEnterpriseMeetingData(r);
@@ -2082,7 +2116,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         : `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs text-slate-600"><div class="font-extrabold text-slate-900">專案基本資料（唯讀）</div><div>名稱：${escapeHtml(p.name || '-')}</div><div>代碼：${escapeHtml(p.code || '-')}</div><div>業主：${escapeHtml(p.client || '-')}</div><div>承攬商：${escapeHtml(contractorsStr || '-')}</div><div class="text-[0.72rem] text-slate-400 pt-1">僅現任專案負責人或管理員可修改專案設定。</div></div>`;
       const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">匯出完整備份</button> ${isPmOrAdmin(p) ? '<button type="button" onclick="exportEnterpriseHandoverPack(true)" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-700 text-white">本機＋Drive 備份</button>' : ''}</div></div>`;
       const deleteCard = isAdm && !arch ? `<p class="text-xs text-slate-600">永久刪除前請先結案封存，並另存所需文件。</p>` : isAdm
-        ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、作業計畫、行前危害告知、作業許可、照片與邀請碼，刪除後無法復原。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
+        ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、作業計畫、行前危害告知、資格台帳、佐證附件、作業許可、照片與邀請碼，刪除後無法復原。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
         : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限專案管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${deleteCard}</div></div>`;
     }
@@ -2093,6 +2127,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (p && info) body = `<div class="p-3 text-xs bg-amber-50" role="status">${info}
       ${ent.loadingDetails ? '' : '<button type="button" class="font-bold underline" onclick="loadAllProjectDetails()">載入完整紀錄</button>'}</div>` + body;
     mount.innerHTML = '<section class="saas-card workbench-module-body" data-workbench-module="'+escapeHtml(ent.activeSubTab)+'">'+body+'</section>';
+    if(ent.activeSubTab==='qualifications')window.workQualification?.bindPanel();
     window.renderAccountPlanBadges();
   }
   const INSPECTION_PRESETS = [

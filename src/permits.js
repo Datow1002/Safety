@@ -493,10 +493,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   function panel(p) {
     const rows = ent.permits || [];
     const visible = rows.filter(row => Object.hasOwn(PERMIT_TYPES, row.type) && (filter === 'all' || filter === row.status));
-    const cards = Object.entries(PERMIT_TYPES).map(([type, spec]) =>
+    const cards = Object.keys(WORK_PLANS).filter(type=>Object.hasOwn(PERMIT_TYPES,type)).map(type=>[type,PERMIT_TYPES[type]]).map(([type,spec]) =>
       `<button type="button" onclick="workPermits.open('${type}')"><i class="fa-solid ${spec.icon}"></i>${spec.title}<span>＋</span></button>`).join('');
     return `<div class="permit-panel">
-      ${writable(p) ? `${approvedPlanPicker()}<h3>未有計畫時：手動新增作業許可</h3><div class="permit-types">${cards}</div>` : ''}
+      ${writable(p) ? `${approvedPlanPicker()}<h3>未有計畫時：手動新增作業許可</h3><div class="permit-types plan-types">${cards}</div>` : ''}
       <div class="permit-bar"><h3>許可紀錄</h3>
         <p class="text-xs">A4 PDF 可列印，文件末尾預留業主／監造紙本簽核欄。</p>
         <select aria-label="篩選許可狀態" onchange="workPermits.filter(this.value)">
@@ -642,13 +642,16 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
           oldBytes=removed?0:Number(attachment.dataset.oldPdfBytes||0),
           oldImages=removed?0:Number(attachment.dataset.oldImages||0);
         const files=[...attachment.files], pdfs=files.filter(f=>f.type==='application/pdf'||/\.pdf$/i.test(f.name||''));
-        attachmentCount=oldCount+files.length;
-        if(oldCount+files.length>6)fileWarning='附件超過6份，請精簡或勾選移除原附件。';
+        const oldIds=new Set(removed?[]:(attachment.dataset.oldPdfIds||'').split(','));
+        const refs=new Map([...form.querySelectorAll('[data-qualification-file]:checked')]
+          .filter(el=>!oldIds.has(el.dataset.qualificationFile)).map(el=>[el.dataset.qualificationFile,Number(el.dataset.qualificationSize||0)]));
+        attachmentCount=oldCount+files.length+refs.size;
+        if(attachmentCount>6)fileWarning='附件超過6份，請精簡或勾選移除原附件。';
         else if(oldImages+files.length-pdfs.length>2)fileWarning='照片附件最多2張，其餘佐證可使用 PDF。';
-        else if(oldBytes+pdfs.reduce((total,f)=>total+f.size,0)>5*1024*1024)fileWarning='PDF 附件合計超過5 MB，請壓縮。';
+        else if(oldBytes+[...refs.values()].reduce((a,b)=>a+b,0)+pdfs.reduce((total,f)=>total+f.size,0)>5*1024*1024)fileWarning='PDF 附件合計超過5 MB，請壓縮。';
         attachment.setCustomValidity(fileWarning);
         const description=(oldCount?'已保留原附件 '+oldCount+' 份。':'')+
-          (files.length?'已選：'+files.map(f=>f.name).join('、'):'');
+          (files.length?'已選：'+files.map(f=>f.name).join('、'):'')+(refs.size?' 已引用 '+refs.size+' 份資格台帳 PDF。':'');
         if(fileList && fileList.textContent!==description)fileList.textContent=description;
       }
       const required=[...form.querySelectorAll('input[required],textarea[required],select[required]')]
@@ -895,6 +898,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         await write(p,user,id,null,row);
       },!!equipment);
     equipment?.bind(form);
+    bindQualificationReuse(form,ent,getProj);
   }
 
   function documentHtml(row) {
@@ -946,9 +950,9 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     } else dialog(title,sheet);
   }
 
-  async function pdf(id) {
-    const row = ent.permits.find(item=>item.id===id);
-    if (!row || !ent.user || !window.isEnterprisePlanActive()) return;
+  async function buildPermitPdfBlob(row,current=()=>true) {
+    if(!current())throw Error('帳號或專案已切換。');
+    const id=row.id;
     const stage = document.createElement('div');
     stage.style.cssText='position:fixed;left:-10000px;top:0;background:white;color:#13283c;width:794px;padding:36px;font-size:14px';
     stage.innerHTML=`<h2 style="font-size:22px;font-weight:bold;margin-bottom:12px">${esc(permitTitle(row))}</h2>${documentHtml(row)}`;
@@ -961,8 +965,9 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       sheet.replaceChildren();
       let first = true;
       async function renderPage() {
+        if(!current())throw Error('帳號或專案已切換。');
         const canvas = await html2canvas(stage,{scale:2,backgroundColor:'#ffffff'});
-        addCanvasPaginatedToPdf(doc,canvas,first);
+        try{addCanvasPaginatedToPdf(doc,canvas,first);}finally{canvas.width=canvas.height=0;}
         first = false;
         sheet.replaceChildren();
         stage.querySelector('h2').textContent = permitTitle(row)+' · '+id+'（續）';
@@ -976,9 +981,18 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         }
       }
       await renderPage();
-      triggerBlobDownload(doc.output('blob'),row.id+'.pdf');
-    } catch(e) { showToast('許可單匯出失敗：'+e.message,'error'); }
-    finally { stage.remove(); }
+      if(!current())throw Error('帳號或專案已切換。');
+      return doc.output('blob');
+    } finally { stage.remove(); }
+  }
+  async function pdf(id) {
+    const row=ent.permits.find(item=>item.id===id),p=getProj(),u=ent.user;
+    const current=()=>!!p&&!!u&&ent.user?.uid===u.uid&&ent.user?.email===u.email&&getProj()?.id===p.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace;
+    if(!row||!current())return;
+    try{
+      const blob=await buildPermitPdfBlob(row,current);
+      if(current())triggerBlobDownload(blob,id+'.pdf');
+    }catch(e){showToast('許可單匯出失敗：'+e.message,'error');}
   }
 
   function start() {
@@ -990,5 +1004,6 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     renderEnterpriseWorkspace,field,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature,openPermit:open});
   const notices=createContractorNotices({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,
     dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
-  return {panel,open,fromPlan,view,pdf,start,plans,notices,filter(value){filter=value;renderEnterpriseWorkspace();}};
+  const submission=createEnterpriseSubmissionPack({ent,getProj,getDb,dialog:(title,content)=>dialog(title,content),plans,notices,buildPermitPdfBlob});
+  return {panel,open,fromPlan,view,pdf,start,plans,notices,submission,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }

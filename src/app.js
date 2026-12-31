@@ -1175,6 +1175,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   initDeviceFontScaling();
   loadBrandProfile();
 
+  if (noticeQrMode()) { await startContractorNoticeQrGuest(); return; }
   if (isGuestModeUrl()) {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
