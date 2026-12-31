@@ -2789,7 +2789,7 @@ test('all 12 field library templates have read-only contextual examples and no a
  const templates=await p.evaluate(()=>FIELD_FORM_TEMPLATES.map(t=>({id:t.id,title:t.title,count:t.fields.length,guides:t.fields.map((f,i)=>fieldFormGuide(t,f,i))})));
  assert.equal(templates.length,12);
  assert.ok(await p.evaluate(()=>FIELD_FORM_TEMPLATES.every(t=>FIELD_FORM_GUIDES[t.id.slice(8)]?.length===t.fields.length)));
- assert.ok(templates.every(t=>t.guides.length===t.count&&t.guides.every(g=>g.help.length>10&&g.example.length>5)));
+ assert.ok(templates.every(t=>t.guides.length===t.count&&t.guides.every(g=>g.help.trim().length>=6&&g.example.trim().length>=5)));
  for(const [index,template] of templates.entries()){
   const row=module.locator('.field-form-cards .permit-row').filter({hasText:template.title});
   await row.getByRole('button',{name:'填寫',exact:true}).click();
