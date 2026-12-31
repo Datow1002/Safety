@@ -229,9 +229,24 @@ function relayNetworkDiagnostic(error) {
 async function preflightNewRelayKey(relayUrl, docNo) {
   const url = normalizeRemoteRelayUrl(relayUrl);
   if (detectRemoteRelayType(url) !== 'firebase') return '未設定可用的 QR Realtime Database。';
-  // Legacy paths are no longer readable after the server cutoff; new authenticated
-  // routes are protected by the per-owner reservation, not the legacy endpoint.
-  if(Date.now()>=LEGACY_RELAY_READ_END)return '';
+  // After the legacy cutoff, check the authenticated owner's existing
+  // reservation BEFORE creating and persisting a replacement key. The later
+  // conditional reserve still prevents races and never overwrites another route.
+  if(Date.now()>=LEGACY_RELAY_READ_END){
+    const t=createFetchTimeoutSignal(9000);
+    try{
+      const identity=await window.relayIdentity(true);
+      if(!identity?.uid||!identity?.token)return '無法驗證主持人身分，請使用原帳號或裝置。';
+      const session={relayProtocol:2,relayOwnerUid:identity.uid};
+      const path=url+'/tbm_relay_index/'+encodeURIComponent(identity.uid)+'/'+encodeURIComponent(sanitizeRemoteDocKey(docNo))+'.json';
+      const read=await relayAuthFetch(path,{cache:'no-store',headers:{'X-Firebase-ETag':'true'},signal:t.signal},session,true);
+      if(!read.ok)return relayHttpDiagnostic(read.status,'場次核對');
+      if(!read.headers?.get('ETag'))return '無法取得 QR 場次版本，已停止發佈。';
+      if(await read.json()!==null)return '此單已有其他裝置的 QR 場次，本機沒有原加密金鑰。請先同步原主持裝置的個人雲端紀錄；若是新作業，請沿用開新單。';
+      return '';
+    }catch(e){return relayNetworkDiagnostic(e);}
+    finally{t.clear();}
+  }
   const suffix = encodeURIComponent(sanitizeRemoteDocKey(docNo));
   const t = createFetchTimeoutSignal(9000);
   try {

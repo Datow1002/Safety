@@ -79,6 +79,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
   const ctx = canvas.getContext('2d');
   const pad = {
     strokes: [],
+    revision: 0,
     pointer: null,
     pointerType: null,
     pointerStartAt: 0,
@@ -100,6 +101,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     const [x, y] = stroke.points.at(-1);
     if (Math.hypot(pt[0] - x, pt[1] - y) < 0.3) return;
     stroke.points.push(pt);
+    pad.revision++;
     paintStrokeSegment(ctx, stroke);
     pad.hint.hidden = true;
     markInk(true);
@@ -142,6 +144,7 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
     pad.pointerType = e.pointerType || 'mouse';
     pad.pointerStartAt = Date.now();
     const startPt = position(e);
+    pad.revision++;
     pad.strokes.push({
       color: color(),
       width: fullscreen ? 4.2 : 3.2,
@@ -203,9 +206,12 @@ function bindPad(canvas, hintId, color, markInk, fullscreen, expand) {
   };
   canvas.addEventListener('pointermove', move);
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(event, stop);
-  if (typeof ResizeObserver === 'function')
-    new ResizeObserver(() => resizeCanvasPreserveInk(canvas, ctx)).observe(canvas);
+  if (typeof ResizeObserver === 'function') {
+    pad.observer = new ResizeObserver(() => resizeCanvasPreserveInk(canvas, ctx));
+    pad.observer.observe(canvas);
+  }
   resizeCanvasPreserveInk(canvas, ctx);
+  if (canvas.closest('.permit-sign')) bindFieldSignatureExpansion(canvas, color);
 }
 
 function resizeCanvasPreserveInk(canvas, ctx, preRect) {
@@ -239,12 +245,118 @@ function clearPad(canvas) {
   const pad = padState.get(canvas);
   if (!pad) return;
   pad.strokes = [];
+  pad.revision++;
   pad.pointer = null;
   pad.pointerType = null;
   pad.pointerStartAt = 0;
   pad.hint.hidden = false;
   pad.markInk(false);
   canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+}
+
+// All embedded document signature fields use one isolated full-viewport editor.
+let fieldSignatureDialog = null;
+function fitFieldSignature(strokes, width, height) {
+  const points=strokes.flatMap(stroke=>stroke.points);
+  if(!points.length)return [];
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+  for(const [x,y] of points){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}
+  const bw=Math.max(x1-x0,8),bh=Math.max(y1-y0,8);
+  const padding=Math.min(20,width*.07,height*.12);
+  const scale=Math.min((width-padding*2)/bw,(height-padding*2)/bh,3);
+  const dx=(width-(x1-x0)*scale)/2,dy=(height-(y1-y0)*scale)/2;
+  return strokes.map(s=>{
+    const ps=s.points.map(([x,y])=>[(x-x0)*scale+dx,(y-y0)*scale+dy]);
+    return {color:s.color,width:Math.max(1.6,Math.min(4.5,s.width*scale)),
+      points:ps,basePoints:ps.map(p=>p.slice()),baseW:width,baseH:height};
+  });
+}
+function bindFieldSignatureExpansion(canvas, color) {
+  const section=canvas.closest('.permit-sign');
+  if(!section||section.querySelector('[data-expand-signature]'))return;
+  const button=document.createElement('button');
+  button.type='button';button.className='permit-action field-sign-expand';button.dataset.expandSignature='';
+  button.textContent='全螢幕簽名';
+  button.setAttribute('aria-label', (canvas.getAttribute('aria-label')||'親筆簽名')+'｜全螢幕簽名');
+  button.onclick=()=>openFieldSignatureExpansion(canvas,color,button);
+  canvas.before(button);
+}
+function openFieldSignatureExpansion(target,color,opener) {
+  const source=padState.get(target),parentDialog=target.closest('dialog'),form=target.closest('form');
+  const visible=()=>{
+    if(!target.isConnected||target.hidden||target.closest('[inert],[hidden]')||(parentDialog&&!parentDialog.open))return false;
+    const rect=target.getBoundingClientRect();
+    return rect.width>10&&rect.height>10;
+  };
+  if(fieldSignatureDialog||!source||!visible()||source.pointer!=null)return;
+  const sourceCtx=target.getContext('2d');
+  resizeCanvasPreserveInk(target,sourceCtx);
+  const originalRev=source.revision;
+  let invalid=false;
+  const invalidate=()=>{invalid=true;};
+  // The underlying form is blocked while the editor is open; also reject
+  // programmatic changes to the form or target while awaiting confirmation.
+  form?.addEventListener('input',invalidate);
+  form?.addEventListener('change',invalidate);
+  document.activeElement?.blur?.();
+  const modal=document.createElement('dialog');
+  modal.className='field-sign-fullscreen';
+  modal.setAttribute('aria-labelledby','fieldSignatureTitle');
+  modal.innerHTML='<div class="field-sign-header"><div><small>全螢幕簽名</small><h2 id="fieldSignatureTitle"></h2></div><button type="button" class="permit-action" data-field-sign-cancel>取消</button></div>'+
+    '<div class="field-sign-paper"><canvas id="fieldFullscreenSigCanvas" aria-label="放大簽名畫布"></canvas><p id="fieldFullscreenSigHint">請在此親筆簽名</p></div>'+
+    '<p class="field-sign-help">確認後返回原簽名欄，尚未送出或儲存單據。</p>'+
+    '<div class="field-sign-footer"><button type="button" class="permit-action" data-field-sign-clear>清除重寫</button><button type="button" class="permit-action primary" data-field-sign-confirm disabled>使用簽名</button></div>';
+  modal.querySelector('h2').textContent=target.getAttribute('aria-label')||'親筆簽名';
+  const canvas=modal.querySelector('canvas'),confirmButton=modal.querySelector('[data-field-sign-confirm]');
+  const ctx=canvas.getContext('2d');
+  fieldSignatureDialog=modal;document.body.appendChild(modal);
+  const viewport=window.visualViewport;
+  const resize=()=>{
+    if(!modal.isConnected||!modal.open)return;
+    const w=Math.round(viewport?.width||innerWidth),h=Math.round(viewport?.height||innerHeight);
+    Object.assign(modal.style,{left:(viewport?.offsetLeft||0)+'px',top:(viewport?.offsetTop||0)+'px',width:w+'px',height:h+'px'});
+    resizeCanvasPreserveInk(canvas,ctx);
+  };
+  const cleanup=()=>{
+    window.removeEventListener('resize',resize);
+    viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize);
+    form?.removeEventListener('input',invalidate);form?.removeEventListener('change',invalidate);
+    padState.get(canvas)?.observer?.disconnect();
+    padState.delete(canvas);
+    if(fieldSignatureDialog===modal)fieldSignatureDialog=null;
+    modal.remove();
+    if(visible())opener.focus({preventScroll:true});
+  };
+  modal.addEventListener('close',cleanup,{once:true});
+  modal.querySelector('[data-field-sign-cancel]').onclick=()=>modal.close();
+  modal.querySelector('[data-field-sign-clear]').onclick=()=>clearPad(canvas);
+  try {
+    modal.showModal();resize();
+    bindPad(canvas,'fieldFullscreenSigHint',color,v=>{confirmButton.disabled=!v;},true);
+    const editor=padState.get(canvas);
+    if(source.strokes.length&&editor.width>10&&editor.height>10){
+      editor.strokes=fitFieldSignature(source.strokes,editor.width,editor.height);
+      redrawPad(canvas,ctx,editor);
+    }
+    window.addEventListener('resize',resize);
+    viewport?.addEventListener('resize',resize);viewport?.addEventListener('scroll',resize);
+    confirmButton.onclick=()=>{
+      if(!editor.strokes.length||editor.pointer!=null)return;
+      if(invalid||!visible()||padState.get(target)!==source||source.revision!==originalRev){
+        modal.close();showToast('原簽名欄或資料已變更，請重新親簽。','warning');return;
+      }
+      resizeCanvasPreserveInk(target,sourceCtx);
+      if(source.width<10||source.height<10){modal.close();showToast('原簽名欄已關閉，請重新開啟。','warning');return;}
+      const strokes=fitFieldSignature(editor.strokes,source.width,source.height);
+      if(!strokes.length)return;
+      source.strokes=strokes;source.revision++;
+      redrawPad(target,sourceCtx,source);
+      modal.close();
+    };
+  } catch(e) {
+    if(modal.open)modal.close();else cleanup();
+    showToast('無法展開簽名板，仍可在原欄位簽名。','warning');
+  }
 }
 
 function resetSignerIdentity(e) {

@@ -175,6 +175,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
     function updateSaved(){
       const has=!!savedInk;
       savedBlock.hidden=!has;issuerCanvas.hidden=has;issuerHint.hidden=has;originalClear.hidden=has;
+      const expand=restoredSignature.querySelector('[data-expand-signature]');if(expand)expand.hidden=has;
       const img=savedBlock.querySelector('img');if(has)img.src=savedInk;else img.removeAttribute('src');
     }
     function discardSaved(){savedInk='';updateSaved();}
