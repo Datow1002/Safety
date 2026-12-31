@@ -16,10 +16,10 @@ after(async () => browser?.close());
 async function fixture(t, opts = {}) {
   const errors = [];
   const context = await browser.newContext({
-    viewport: mobile,
-    deviceScaleFactor: 2,
-    hasTouch: true,
-    isMobile: true,
+    viewport: opts.desktop?{width:1500,height:1000}:mobile,
+    deviceScaleFactor: opts.desktop?1:2,
+    hasTouch: !opts.desktop,
+    isMobile: !opts.desktop,
     locale: 'zh-TW',
     timezoneId: 'Asia/Taipei',
   });
@@ -1010,8 +1010,8 @@ test('opening the source page loads the styled app and keeps URL parameters', as
   }
 });
 
-async function permitFixture(t) {
-  const {host:p} = await fixture(t);
+async function permitFixture(t,opts={}) {
+  const {host:p} = await fixture(t,opts);
   await p.evaluate(() => {
     const project = {id:'site',name:'廠房',contractors:['甲工程'],pmEmail:'lead@example.test'};
     const rows = new Map();
@@ -3617,4 +3617,106 @@ test('voided test notice permanent purge requires manager, non-delivery attestat
   await p.evaluate(id=>{enterpriseState.plans.push(qaPlanRows.get(id));openProfessionalShortcut('notices');},ids.id);
   assert.equal(await btn.count(),0);assert.doesNotMatch(await panel.innerText(),/已作廢待簽單/);
   p.off('dialog',handler);
+});
+
+
+test('desktop professional workbench A4 follows each editable document, switches cleanly, and never writes',async t=>{
+  const p=await permitFixture(t,{desktop:true});
+  await p.evaluate(()=>{if(!window.isPcSplitMode)togglePcSplitMode();openProfessionalShortcut('notices');});
+  const split=p.locator('#pcSplitPreviewMount');
+  await split.getByText('選擇一份文件開始預覽').waitFor();
+  assert.equal(await split.locator('.a4-paper').count(),0);
+  assert.equal(await p.locator('#btnPcSplitUploadDrivePdf').isVisible(),false);
+  await p.getByRole('button',{name:'建立承攬商告知單',exact:true}).click();
+  const modal=p.locator('dialog.permit-dialog[open]');
+  await p.waitForSelector('dialog.work-live-split-dialog .work-live-paper');
+  const paper=modal.locator('.work-live-paper');
+  await modal.locator('[name=task]').fill('QA 新工項即時預覽');
+  await paper.getByText('QA 新工項即時預覽',{exact:true}).waitFor();
+  await modal.locator('[name=task]').fill('QA 修正承攬告知');
+  await paper.getByText('QA 修正承攬告知',{exact:true}).waitFor();
+  assert.equal(await paper.getByText('QA 新工項即時預覽',{exact:true}).count(),0);
+  assert.match(await modal.locator('.work-live-editor-preview').innerText(),/未完成|編輯預覽/);
+  if(process.env.QA_PREVIEW_SCREENSHOT)await p.screenshot({path:process.env.QA_PREVIEW_SCREENSHOT});
+  await modal.locator('[name=task]').fill('QA <img src=x onerror=alert(1)>');
+  await paper.getByText('QA <img src=x onerror=alert(1)>',{exact:true}).waitFor();assert.equal(await paper.locator('img[src=x]').count(),0);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await modal.waitFor({state:'hidden'});
+  await p.evaluate(()=>openProfessionalShortcut('permits'));
+  await p.locator('.permit-types button[onclick*="hotwork"]').click();
+  await modal.locator('[name=task]').fill('QA 動火許可即時預覽');
+  await paper.getByText('QA 動火許可即時預覽',{exact:true}).waitFor();
+  assert.match(await modal.locator('.work-live-editor-preview').innerText(),/未送審草稿/);
+  await modal.getByRole('button',{name:'收合 A4',exact:true}).click();
+  assert.equal(await modal.locator('.work-live-editor-preview').isVisible(),false);
+  await modal.getByRole('button',{name:'A4 預覽',exact:true}).click();
+  await paper.getByText('QA 動火許可即時預覽',{exact:true}).waitFor();
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(()=>openProfessionalShortcut('plans'));
+  const button=p.locator('.permit-types button[onclick*="hotwork"]').first();
+  if(await button.count())await button.click();else await p.evaluate(()=>workPermits.plans.edit('hotwork'));
+  await modal.locator('[name=task]').fill('QA 計畫書即時預覽');
+  await paper.getByText('QA 計畫書即時預覽',{exact:true}).first().waitFor();
+  assert.match(await modal.locator('.work-live-editor-preview').innerText(),/未送審/);
+  await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  await paper.locator('img[alt="現場配置圖"]').waitFor();
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(()=>openProfessionalShortcut('dailylog'));
+  await p.locator('#entDailyWorkItems').fill('QA 工程日誌即時預覽');
+  await split.getByText('QA 工程日誌即時預覽',{exact:true}).waitFor();
+  assert.match(await split.innerText(),/每日施工日誌/);
+  await p.locator('#entActualWorkers').fill('8');await split.getByText(/實際出工 8 人/).waitFor();
+  await p.evaluate(()=>openProfessionalShortcut('inspections'));
+  await p.locator('#entInspDesc').fill('QA 缺失單即時預覽');
+  await split.getByText('QA 缺失單即時預覽',{exact:true}).waitFor();
+  assert.doesNotMatch(await split.innerText(),/QA 工程日誌即時預覽/);
+  assert.match(await split.innerText(),/尚未歸檔/);
+  await p.evaluate(()=>{openProfessionalShortcut('coordination');workPermits.coordination.start();});
+  await p.locator('[data-coord-empty]').click();
+  await modal.locator('[name=scope]').fill('QA 共同作業協調即時預覽');
+  await paper.getByText('QA 共同作業協調即時預覽',{exact:true}).waitFor();
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(()=>openProfessionalShortcut('formLibrary'));
+  await p.evaluate(()=>workFieldForms.open('builtin-scaffold'));
+  await modal.locator('[name=v0]').fill('QA 表單即時預覽');
+  await paper.getByText('QA 表單即時預覽',{exact:true}).waitFor();
+  assert.match(await modal.locator('.work-live-editor-preview').innerText(),/草稿/);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+  // Clear preview in-place when the account/project changes, even if an old modal is open.
+  await p.evaluate(()=>{enterpriseState.user={uid:'other',email:'other@example.test',name:'其他人'};refreshAllLiveWorkPreviews();});
+  assert.equal(await modal.locator('.work-live-editor-preview').isVisible(),false);
+  assert.equal(await paper.count(),0);
+  await p.evaluate(()=>document.querySelector('dialog.permit-dialog[open]').close());
+  await p.evaluate(()=>switchTab(1));
+  await split.locator('.a4-paper').first().waitFor();
+  assert.equal(await p.locator('#btnPcSplitUploadDrivePdf').isVisible(),true);
+});
+
+
+test('mobile document preview is explicit single-column, daily and inspection paper previews do not download or write',async t=>{
+  const p=await permitFixture(t);
+  await p.evaluate(()=>openProfessionalShortcut('notices'));
+  await p.getByRole('button',{name:'建立承攬商告知單',exact:true}).click();
+  const editor=p.locator('dialog.permit-dialog[open]');
+  await editor.locator('[name=task]').fill('QA 小螢幕預覽');
+  assert.equal(await editor.locator('.work-live-editor-preview').count(),0);
+  await editor.getByRole('button',{name:'預覽 A4',exact:true}).click();
+  const preview=p.locator('dialog.work-paper-preview-dialog[open]');
+  await preview.getByText('QA 小螢幕預覽',{exact:true}).waitFor();
+  await preview.getByRole('button',{name:'關閉',exact:true}).click();
+  assert.equal(await editor.locator('[name=task]').inputValue(),'QA 小螢幕預覽');
+  await editor.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(()=>openProfessionalShortcut('dailylog'));
+  await p.locator('#entDailyWorkItems').fill('QA 日誌手動預覽');
+  await p.getByRole('button',{name:'預覽 A4 日誌',exact:true}).click();
+  await preview.getByText('QA 日誌手動預覽',{exact:true}).waitFor();
+  await preview.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(()=>openProfessionalShortcut('inspections'));
+  await p.locator('#entInspDesc').fill('QA 缺失手動預覽');
+  await p.getByRole('button',{name:'預覽 A4',exact:true}).click();
+  await preview.getByText('QA 缺失手動預覽',{exact:true}).waitFor();
+  assert.equal(await preview.locator('[data-paper-download]').isVisible(),false);
+  await preview.getByRole('button',{name:'關閉',exact:true}).click();
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });

@@ -132,7 +132,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       <p class="work-guide-banner">可儲存未完成的本機草稿；草稿不會送審、上傳或變更來源文件。相同帳號、專案與裝置可續填，若原單異動需重新確認選取。</p>
       <p role="status" data-pack-progress></p>
       <div class="permit-bar draft-delete-card"><button class="permit-action" type="button" data-pack-save-draft>儲存本機草稿</button><button class="permit-action" type="button" data-pack-load-draft>載入本機草稿</button><button class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機草稿" type="button" data-pack-clear-draft>×</button></div>
-      <button class="permit-action primary" type="button" data-pack-export>下載整合送審包 ZIP</button>`);
+      <div class="permit-bar"><button class="permit-action" type="button" data-pack-preview>預覽整包 A4</button><button class="permit-action primary" type="button" data-pack-export>下載整合送審包 ZIP</button></div>`);
     const button=form.querySelector('[data-pack-export]'),progress=form.querySelector('[data-pack-progress]'),alert=form.querySelector('[role=alert]');
     const active=()=>current()&&form.isConnected&&form.closest('dialog')?.open;
     const key=draftKey(user.uid,project.id),fields=['packTitle','packRecipient','packChecklist','packNote'];
@@ -200,6 +200,13 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       await deleteSavedSubmissionDraft(key,expected,active);if(active())progress.textContent='已刪除本機草稿；目前表單仍保留。';
     });
     if(resume)void loadDraft();
+    form.querySelector('[data-pack-preview]').onclick=()=>{
+      if(!active()||draftBusy||button.disabled)return;
+      const values=new FormData(form),selected=selection(values),files=selectedFiles(values);
+      if(!selected.length||selected.length>MAX_DOCUMENTS||selected.some(x=>!x)||new Set(selected).size!==selected.length){alert.textContent='請勾選 1 至 12 份相關專案文件。';return;}
+      if(files.length>10||files.reduce((sum,file)=>sum+file.size,0)>MAX_LOCAL){alert.textContent='補充附件最多 10 份，合計不得超過 10 MB。';return;}
+      openWorkPaperPreview('整合送審包｜A4 封面及各文件',valid=>generate(project,selected,files,values,valid,()=>{},true),active,()=>button.onclick(),'下載 ZIP');
+    };
     button.onclick=async()=>{
       if(button.disabled||draftBusy||!active())return;
       button.disabled=true;alert.textContent='';progress.textContent='正在核對所選文件…';
@@ -216,7 +223,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       finally{button.disabled=false;form.inert=false;}
     };
   }
-  async function renderCover(rows,current,title='送審文件清單'){
+  async function renderCover(rows,current,title='送審文件清單',preview=false){
     const stage=document.createElement('div');stage.className='plan-print';document.body.appendChild(stage);
     const pages=[];
     function addPage(){
@@ -243,6 +250,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
           if(sheet.offsetHeight>900){row.remove();sheet=addPage();sheet.append(row);if(sheet.offsetHeight>900)throw Error('清單單項內容過長。');}
         }
       }
+      if(preview){assertCurrent(current);pages.forEach((page,i)=>page.querySelector('footer').textContent='文件整理・非審核證明 ｜ '+(i+1)+' / '+pages.length);return livePreviewPaperPages(pages);}
       const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
       for(const [i,page] of pages.entries()){
         assertCurrent(current);page.querySelector('footer').textContent='文件整理・非審核證明 ｜ '+(i+1)+' / '+pages.length;
@@ -253,7 +261,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       assertCurrent(current);return new Uint8Array(pdf.output('arraybuffer'));
     }finally{stage.remove();}
   }
-  async function generate(project,selected,files,values,current,progress){
+  async function generate(project,selected,files,values,current,progress,preview=false){
     assertCurrent(current);
     if(!window.fflate?.zipSync)throw Error('ZIP 模組無法使用，請重新整理。');
     const ref=getDb().collection('projects').doc(project.id);
@@ -267,7 +275,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
         throw Error('文件或審核狀態已變更，請重新整理：'+doc.id);
       return row;
     };
-    const entries=Object.create(null),listing=[],cover=[],includedIds=new Set(selected.map(d=>d.id));
+    const entries=Object.create(null),listing=[],cover=[],paperPreviews=[],includedIds=new Set(selected.map(d=>d.id));
     let total=0;
     const add=async(filename,bytes)=>{
       assertCurrent(current);
@@ -276,6 +284,14 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       if(total>MAX_PACK)throw Error('送審包超過 40 MB，請分批匯出。');
       entries[filename]=bytes;
       listing.push(filename+' ｜ '+bytes.byteLength+' bytes ｜ SHA-256 '+await workPlanPdfHash(bytes));
+    };
+    const addPaper=async(filename,output)=>{
+      if(!preview)return add(filename,new Uint8Array(await output.arrayBuffer()));
+      assertCurrent(current);
+      if(!Array.isArray(output)||!output.length||Object.hasOwn(entries,filename))throw Error('文件預覽格式不完整：'+filename);
+      // Only for the preview file list: generated PDFs have not been rasterized
+      // and no size, checksum or ZIP download is claimed.
+      entries[filename]=null;paperPreviews.push(...output);
     };
     const readPart=async id=>{
       assertCurrent(current);
@@ -296,10 +312,10 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       progress('正在整理 '+(i+1)+' / '+selected.length+'：'+categoryTitle(type));
       checked.push([categoryTitle(type),noticeDisplayCode(row.id)+' ｜ '+label(row,type)+'\n紀錄狀態：'+status(row,type)]);
       let blob;
-      if(type==='plan'||type==='assessment')blob=await plans.buildPlanPdfBlob(row,current);
-      else if(type==='notice')blob=await notices.buildPdf(row,current);
+      if(type==='plan'||type==='assessment')blob=await plans.buildPlanPdfBlob(row,current,preview);
+      else if(type==='notice')blob=await notices.buildPdf(row,current,preview);
       else if(type==='permit'){
-        blob=await buildPermitPdfBlob(row,current);
+        blob=await buildPermitPdfBlob(row,current,preview);
         if(row.planId&&!includedIds.has(row.planId))cover.push(['關聯計畫待核對','許可 '+row.id+' 引用 '+row.planId+'，本包未包含該計畫。']);
       }else if(type==='qualification'){
         const lines=[['紀錄編號',row.id],['姓名／機具識別',row.name],['公司',row.company],['作業／型式說明',row.detail],['版本',row.version],['效期提醒',status(row,type)],['備註','內容僅為資格台帳登錄與檔案佐證，不等於已審查、可進場或適用本作業。']];
@@ -308,9 +324,10 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
           lines.push(['資格項目 '+k,cert]);
           if(row['cert'+k+'Ref'])qualifiedReferences.push(row.id+' 第 '+k+' 項：'+row['cert'+k+'Ref']+'（外部參考文字，未自動擷取檔案）');
         }
-        await add(folder+'資格台帳摘要.pdf',await renderCover(lines,current,'人員／機具資格台帳摘要'));
+        const summaryOutput=await renderCover(lines,current,'人員／機具資格台帳摘要',preview);
+        if(preview)await addPaper(folder+'資格台帳摘要.pdf',summaryOutput);else await add(folder+'資格台帳摘要.pdf',summaryOutput);
       }
-      if(blob)await add(folder+namePart(categoryTitle(type),50)+'.pdf',new Uint8Array(await blob.arrayBuffer()));
+      if(blob)await addPaper(folder+namePart(categoryTitle(type),50)+'.pdf',blob);
       if(row.diagram){
         const photo=photoBytes(row.diagram);await add(folder+'配置圖.'+photo.ext,photo.bytes);
       }
@@ -348,6 +365,12 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       ['本次補充附件',files.length+' 份（使用者自行選取，未寫入雲端）']
     ];
     const rows=[...intro,...checked,...cover,...qualifiedReferences.map(line=>['資格佐證參考',line]),...custom.map(line=>['業主要求・待人工核對',line]),...(note?[['附件說明（使用者填寫）',note]]:[]),...Object.keys(entries).map(n=>['檔案',n]),['紙本收件／核對（留白）','整理人：________________　收件人：________________']];
+    if(preview){
+      rows.unshift(['預覽說明','本次僅排版預覽，尚未生成 PDF／ZIP、最終檔案大小或完整性清單；原始附件不在本預覽內展開。']);
+      const coverPages=await renderCover(rows,current,'送審文件清單',true);
+      await Promise.all(selected.map(fresh));assertCurrent(current);
+      return [...coverPages,...paperPreviews];
+    }
     progress('產生 A4 送審清單…');
     await add('00-送審封面與核對清單.pdf',await renderCover(rows,current));
     // A second server read prevents silently bundling cached or changed statuses/revisions.

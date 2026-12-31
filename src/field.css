@@ -1503,7 +1503,7 @@ body > div > span + img[width='1'][height='1'] {
 .plan-image strong { display: block; }
 .plan-image img { display: block; max-height: 580px; margin: auto; object-fit: contain; }
 .plan-print { position: fixed; left: -10000px; top: 0; width: 794px; }
-.plan-print section {
+.plan-print section, .work-live-plan-page {
   position: relative;
   width: 794px;
   height: 1122px;
@@ -1513,10 +1513,10 @@ body > div > span + img[width='1'][height='1'] {
   color: #10283c;
   overflow-wrap: anywhere;
 }
-.plan-print header { font-size: 13px; border-bottom: 2px solid #006b61; padding-bottom: 10px; }
-.plan-print h2 { font-size: 25px; font-weight: 800; margin: 20px 0; }
-.plan-print footer { position: absolute; bottom: 32px; right: 48px; color: #50677b; }
-.plan-print .plan-cover h2 { margin-top: 210px; font-size: 36px; }
+.plan-print header, .work-live-plan-page header { font-size: 13px; border-bottom: 2px solid #006b61; padding-bottom: 10px; }
+.plan-print h2, .work-live-plan-page h2 { font-size: 25px; font-weight: 800; margin: 20px 0; }
+.plan-print footer, .work-live-plan-page footer { position: absolute; bottom: 32px; right: 48px; color: #50677b; }
+.plan-print .plan-cover h2, .work-live-plan-page.plan-cover h2 { margin-top: 210px; font-size: 36px; }
 .plan-cover article { font-size: 19px; padding: 24px; line-height: 2; border-left: 6px solid #006b61; }
 
 /* Keep the familiar compact two-column form; full hints expand only for the active field. */
@@ -2019,3 +2019,33 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .draft-delete-btn:focus-visible{outline:2px solid #0f766e;outline-offset:2px}
 .draft-delete-btn:disabled{opacity:.5;cursor:default}
 @media(max-width:640px){.draft-delete-card{padding-right:54px!important;min-height:58px}.draft-delete-btn{width:44px;height:44px;right:6px;top:6px}}
+
+
+/* Desktop document split preview: a separate, noninteractive paper pane. */
+.work-live-pages {display:flex;flex-direction:column;align-items:center;gap:14px;width:100%;min-width:0;overflow:hidden;transform:none!important;}
+.work-live-page-wrap {position:relative;flex:none;overflow:hidden;background:white;box-shadow:0 2px 10px #10283c15;}
+.work-live-paper {pointer-events:none;user-select:none;overflow-wrap:anywhere;}
+.work-live-empty {border:1px dashed #bccbd5;background:#f9fcfd;border-radius:11px;color:#486173;padding:22px;text-align:center;line-height:1.7;font-size:.83rem;width:100%;}
+.work-live-empty strong {color:#10283c;display:block;margin-bottom:7px;}
+.work-live-empty small {display:block;margin-top:8px;}
+.work-live-editor-preview {display:none;}
+.work-live-preview-toggle {display:inline-flex;}
+.work-mobile-paper-toggle{font-size:.78rem;padding:7px 9px;}
+@media(min-width:1280px) and (pointer:fine){
+  .work-live-preview-toggle:not([hidden]){display:inline-flex;}
+  .permit-dialog.work-live-split-dialog[open]{display:grid;grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr);width:min(1480px,96vw);max-width:96vw;height:min(92dvh,1200px);max-height:92dvh;overflow:hidden;padding:0;background:#eef3f6;align-items:stretch;}
+  .work-live-split-dialog > form{min-width:0;max-height:100%;overflow:auto;overscroll-behavior:contain;grid-column:1;grid-row:1;}
+  .work-live-split-dialog > .work-live-editor-preview:not([hidden]){display:block;grid-column:2;grid-row:1;overflow:auto;overscroll-behavior:contain;min-width:0;padding:12px;background:#e4ebef;border-left:1px solid #cbd8e1;}
+  .work-live-editor-head{position:sticky;top:-12px;z-index:1;background:#e4ebef;padding:8px 3px 10px;color:#234459;display:grid;gap:4px;font-size:.8rem;}
+  .work-live-editor-head strong{color:#10283c;font-size:.95rem;}
+  .work-live-editor-head small{font-size:.73rem;}
+  .work-live-split-dialog > .notice-save-status.active{position:absolute;bottom:16px;left:16px;z-index:3;max-width:54%;}
+}
+
+.work-live-paper-note{font-size:12px;font-weight:800;color:#9f1239;background:#fff1f2;border:1px solid #fecdd3;padding:5px 7px;margin:0 0 6px;}
+.work-paper-preview-dialog{width:min(920px,96vw);max-width:96vw;max-height:93dvh;padding:0;background:#e4ebef;border-radius:15px;overflow:auto;margin:auto;}
+.work-paper-preview-dialog::backdrop{background:#10283caa;}
+.work-paper-preview-header{position:sticky;top:0;z-index:2;display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:#eff4f7;padding:12px;color:#10283c;border-bottom:1px solid #cbd8e1;font-size:.85rem;}
+.work-paper-preview-header p,.work-paper-preview-status{font-size:.75rem;color:#46657a;}
+.work-paper-preview-status{padding:8px 12px;}
+.work-paper-preview-dialog > .work-live-pages{padding-bottom:16px;}

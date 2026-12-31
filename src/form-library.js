@@ -61,7 +61,7 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
      (writable(p)&&r.status==='draft'&&own(r,ent.user)?button('繼續編輯',"workFieldForms.resume('"+eventArg(r.id)+"')",true):'')+
      (writable(p)&&r.status==='pending'&&isPmOrAdmin(p)?button('審核',"workFieldForms.review('"+eventArg(r.id)+"')",true):'')+
      (writable(p)&&r.status==='rejected'&&own(r,ent.user)?button('另開草稿',"workFieldForms.revise('"+eventArg(r.id)+"')"):'')+
-     button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>';
+     button('預覽 A4',"workFieldForms.pdf('"+eventArg(r.id)+"',true)")+button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>';
    return '<div class="permit-panel field-form-library"><h3>工安表單範本庫</h3><p class="work-guide-banner">選擇要檢查的項目，依現場實際結果填寫。可先儲存草稿，再簽名送審或輸出 A4。核備不代表開工許可；請勿上傳非必要個資。</p>'+
      (ent.detailErrors?.includes('formLibrary')?'<p role="alert">部分表單未讀取，請重新整理。</p>':ent.partialDetails?.includes('formLibrary')?'<p>僅顯示已載入紀錄。'+button('載入完整資料','loadAllProjectDetails()')+'</p>':'')+
      siteCompliancePanel(ent,writable(p))+
@@ -255,6 +255,13 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
        sync(row,p,u);dirty=false;d.close();showToast(final?'已送主管核備':'草稿已儲存，可由原填寫者續填','success');
      }catch(e){guided.alert.textContent=e.message;guided.setState('尚未完成儲存，請確認下方提示後再試。');}finally{f.inert=false;if(invalid&&d.open)guided.jump(...invalid);}
    }
+   bindLiveWorkDocumentPreview(f,t.title,async currentPreview=>{
+     const data=new FormData(f),values=t.fields.map((_,i)=>String(data.get('v'+i)||'').trim());
+     const row={id,kind:FIELD_RECORD_KIND,type:'field-form-record',status:'draft',title:t.title,category:t.category,templateId:t.id,templateVersion:t.version,...schema,
+       values,date:String(data.get('date')||''),notes:String(data.get('notes')||'').trim(),attachments:data.has('replace')?[]:prior?.attachments||[],previewFiles:livePreviewFiles(data),previewPhotos:await livePreviewPhotos(data,compressInspectionPhoto,2),
+       submittedBy:u.email,project:prior?.project??String(p.name||''),projectCode:prior?.projectCode??String(p.code||''),confirmed:false,ink:'',review:'',reviewInk:'',reviewer:''};
+     return buildFieldFormPdf(row,currentPreview,true);
+   },()=>current(p,u)&&writable(getProj()));
    f.querySelector('[data-field-draft]').onclick=()=>save(false);f.onsubmit=e=>{e.preventDefault();void save(true);};
  }
  function content(r){
@@ -262,14 +269,14 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    const notice=fieldSafetyNotice(r); const warning=document.createElement('template');warning.innerHTML=notice;
    const scope=notice?line('適用注意事項',warning.content.textContent):'';
 
-   return [line('表單範本／版本',r.title+'｜v'+r.templateVersion),...(scope?[scope]:[]),line('實際日期',r.date),...r.labels.map((l,i)=>line(l,r.values[i])),line('補充說明及處置',r.notes),line('填寫帳號',r.submittedBy),line('附件',(r.attachments||[]).map((x,i)=>isWorkPlanPdf(x)?x.name:'現場照片 '+(i+1)).join('、')||'無'),
+   return [line('表單範本／版本',r.title+'｜v'+r.templateVersion),...(scope?[scope]:[]),line('實際日期',r.date),...r.labels.map((l,i)=>line(l,r.values[i])),line('補充說明及處置',r.notes),line('填寫帳號',r.submittedBy),line('附件',(r.attachments||[]).map((x,i)=>isWorkPlanPdf(x)?x.name:'現場照片 '+(i+1)).join('、')||'無'),...(r.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),
     ...(isLendingNotice(r)?[line('第26條第3項｜告知紀錄提示',LENDING_CAUTION),
       '<div><strong>出租／出借方告知人紙本簽認（留白）</strong><span style="display:block;min-height:76px">實際告知人親簽：________________　日期時間：________________</span></div>',
       '<div><strong>承租／借用方受告知人紙本簽認（留白）</strong><span style="display:block;min-height:76px">實際受告知人親簽：________________　日期時間：________________</span></div>']:[]),
     '<div><strong>填寫人簽名</strong>'+(imageSource(r.ink)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.ink)+'" alt="填寫人簽名">':'<span>草稿未簽認</span>')+'</div>',
     line('審核結果',fieldFormState(r)),line('主管審核備註',r.review),line('主管審核帳號',r.reviewer),
     '<div><strong>主管審核簽名</strong>'+(imageSource(r.reviewInk)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.reviewInk)+'" alt="主管審核簽名">':'<span>尚未審核</span>')+'</div>',
-    ...r.attachments.filter(x=>typeof x==='string'&&imageSource(x)).map(x=>'<div class="plan-image"><strong>現場佐證照片</strong><img src="'+imageSource(x)+'" alt="現場佐證照片"></div>')];
+    ...[...r.attachments,...(r.previewPhotos||[])].filter(x=>typeof x==='string'&&imageSource(x)).map(x=>'<div class="plan-image"><strong>現場佐證照片</strong><img src="'+imageSource(x)+'" alt="現場佐證照片"></div>')];
  }
  async function view(id){const p=getProj(),u=ent.user;try{const r=await getFresh(p,u,id);modal(r.title,'<p>'+esc(fieldFormState(r))+'｜'+esc(r.id)+'</p><article class="permit-sheet">'+content(r).join('')+'</article>'+r.attachments.filter(isWorkPlanPdf).map(x=>button('下載 '+x.name,"workFieldForms.attachment('"+eventArg(id)+"','"+eventArg(x.fileId)+"')")).join(''));}catch(e){showToast(e.message,'error');}}
  async function review(id){
@@ -286,19 +293,21 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
     if(current(p,u))triggerBlobDownload(new Blob([bytes],{type:'application/pdf'}),file.name);
    }catch(e){showToast(e.message,'error');}
  }
- async function pdf(id){
-   const p=getProj(),u=ent.user;let stage;try{const r=await getFresh(p,u,id);stage=document.createElement('div');stage.className='plan-print';document.body.append(stage);const pages=[];
+ async function buildFieldFormPdf(r,stillCurrent,preview=false){
+   let stage;try{stage=document.createElement('div');stage.className='plan-print';document.body.append(stage);const pages=[];
     const addPage=()=>{const page=document.createElement('section');page.innerHTML='<header>工安表單範本庫｜'+esc(r.projectCode||'')+' '+esc(r.project||'')+'</header><h2>'+esc(r.title)+'（'+esc(fieldFormState(r))+'）</h2>'+(r.status==='draft'?'<p style="font-size:18px;font-weight:800;color:#9a3412">草稿：未簽認、非正式核備</p>':'')+(isLendingNotice(r)?'<p style="font-size:14px;font-weight:750;color:#9a3412">第26條第3項｜非開工許可・系統內部簽名非雙方簽認</p>':'')+'<article class="permit-sheet"></article><footer></footer>';stage.append(page);pages.push(page);return page.querySelector('article');};
     await document.fonts.ready;let sheet=addPage();
     const fits=()=>sheet.offsetHeight<=(isLendingNotice(r)?800:900)&&(!isLendingNotice(r)||sheet.getBoundingClientRect().bottom<=sheet.parentElement.getBoundingClientRect().bottom-74);
     for(const html of content(r)){const t=document.createElement('template');t.innerHTML=html;const el=t.content.firstElementChild,span=el.querySelector(':scope > span'),parts=[];
       if(span&&(span.textContent.length>350||(span.textContent.match(/\n/g)||[]).length>14)){let part='',lines=0;const flush=()=>{const b=el.cloneNode(true);b.querySelector('span').textContent=part;if(parts.length)b.querySelector('strong').textContent+='（續）';parts.push(b);part='';lines=0;};for(const ch of span.textContent){if(part.length>=350||lines>=14)flush();part+=ch;if(ch==='\n')lines++;}if(part)flush();}else parts.push(el);
-      for(const item of parts){if(!current(p,u))throw Error('帳號或專案已切換');sheet.append(item);await Promise.all([...item.querySelectorAll('img')].map(img=>img.decode()));if(!fits()){item.remove();sheet=addPage();sheet.append(item);if(!fits())throw Error('單項內容過長');}}
+      for(const item of parts){if(!stillCurrent())throw Error('帳號或專案已切換');sheet.append(item);await Promise.all([...item.querySelectorAll('img')].map(img=>img.decode()));if(!fits()){item.remove();sheet=addPage();sheet.append(item);if(!fits())throw Error('單項內容過長');}}
     }
-    const out=new window.jspdf.jsPDF({unit:'mm',format:'a4'});for(const [i,section] of pages.entries()){section.querySelector('footer').textContent=fieldFormState(r)+'｜'+(i+1)+' / '+pages.length+'｜核備不等於開工許可';const canvas=await html2canvas(section,{scale:1.5,backgroundColor:'#fff',logging:false});if(!current(p,u))throw Error('帳號或專案已切換');if(i)out.addPage();out.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
-    if(current(p,u))triggerBlobDownload(out.output('blob'),r.id+'-'+fieldFormState(r)+'.pdf');
-   }catch(e){showToast('PDF 產生失敗：'+e.message,'error');}finally{stage?.remove();}
+    if(preview){if(!stillCurrent())throw Error('帳號或專案已切換');pages.forEach((section,i)=>section.querySelector('footer').textContent=fieldFormState(r)+'｜A4 預覽｜'+(i+1)+' / '+pages.length+'｜非開工許可');return livePreviewPaperPages(pages);}
+    const out=new window.jspdf.jsPDF({unit:'mm',format:'a4'});for(const [i,section] of pages.entries()){section.querySelector('footer').textContent=fieldFormState(r)+'｜'+(i+1)+' / '+pages.length+'｜核備不等於開工許可';const canvas=await html2canvas(section,{scale:1.5,backgroundColor:'#fff',logging:false});if(!stillCurrent())throw Error('帳號或專案已切換');if(i)out.addPage();out.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
+    if(!stillCurrent())throw Error('帳號或專案已切換');return out.output('blob');
+   }finally{stage?.remove();}
  }
+ async function pdf(id,preview=false){const p=getProj(),u=ent.user;try{const r=await getFresh(p,u,id);if(preview)return openWorkPaperPreview(r.title,valid=>buildFieldFormPdf(r,valid,true),()=>current(p,u),()=>pdf(id));const out=await buildFieldFormPdf(r,()=>current(p,u));if(current(p,u))triggerBlobDownload(out,r.id+'-'+fieldFormState(r)+'.pdf');}catch(e){showToast('PDF 產生失敗：'+e.message,'error');}}
  function search(value){const q=String(value||'').trim().toLowerCase(),cards=[...document.querySelectorAll('.field-form-library .field-form-cards .permit-row')];let n=0;for(const card of cards){card.hidden=!!q&&!card.querySelector('.record-card-copy').textContent.toLowerCase().includes(q);if(!card.hidden)n++;}const count=document.querySelector('[data-field-search-count]');if(count)count.textContent=q?'符合 '+n+' 份範本':'';}
  function entryFromLedger(id){const r=qualificationRows(ent).find(x=>x.id===id);const t=templates().find(x=>x.id===(r?.category==='person'?SITE_PERSON_ENTRY:SITE_MACHINE_ENTRY));if(r&&t)editor(t,null,null,id);}
  function inspectSchedule(id){const r=rows().find(x=>x.id===id&&isSiteSchedule(x)&&x.status==='approved'),t=templates().find(x=>x.id===SITE_INSPECTION_RESULT);if(r&&t)editor(t,null,null,id);}

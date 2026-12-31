@@ -44,7 +44,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
       (ent.detailErrors?.includes('plans')?'<p role="alert">讀取失敗，請重新整理。</p>':rows.map(row=>{
         const id=eventArg(row.id);
         return '<div class="permit-row'+(writable(p)&&own(row,ent.user)?' draft-delete-card':'')+'">'+(writable(p)&&own(row,ent.user)?draftDeleteButton('coordination',row.id):'')+'<div class="record-card-copy"><strong>'+esc(row.meetingDate||'日期未填')+'｜'+esc(row.location||'地點未填')+'</strong><small>'+esc(row.scope||'作業範圍未填')+'</small><small>'+esc(status(row))+'｜'+esc(row.id)+'</small></div>'+
-          action('檢視',"workPermits.coordination.view('"+id+"')")+action(row.status==='signed'?'A4 PDF':'下載 A4（紙本）',"workPermits.coordination.pdf('"+id+"')")+
+          action('檢視',"workPermits.coordination.view('"+id+"')")+action('預覽 A4',"workPermits.coordination.pdf('"+id+"',true)")+action(row.status==='signed'?'A4 PDF':'下載 A4（紙本）',"workPermits.coordination.pdf('"+id+"')")+
           (writable(p)&&own(row,ent.user)?action('繼續編輯',"workPermits.coordination.resume('"+id+"')",true):'')+'</div>';
       }).join('')||'<p>尚無共同作業協調紀錄。</p>')+
       (ent.partialDetails?.includes('plans')?action('載入完整紀錄','loadAllProjectDetails()'):'')+'</div>';
@@ -212,6 +212,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
         await persist(read(new FormData(form),false));form.closest('dialog').close();}
       catch(e){form.querySelector('[role=alert]').textContent=e.message;}finally{form.inert=false;}
     };
+    bindLiveWorkDocumentPreview(form,COORDINATION_TITLE,currentPreview=>buildPdf(read(new FormData(form),false),currentPreview,true),()=>current(p,u)&&writable(getProj()));
     form.querySelector('[data-coord-paper]').onclick=async()=>{
       if(form.inert)return;form.inert=true;
       try{const row=read(new FormData(form),false),blob=await buildPdf(row,()=>current(p,u)&&form.isConnected);if(current(p,u)&&form.isConnected)triggerBlobDownload(blob,id+'-待紙本簽認.pdf');}
@@ -229,7 +230,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
       sign('主持／召集人本人簽名',row.organizerInk),line('建立時間',row.submittedAt),line('文件版本時間',row.updatedAt?new Date(row.updatedAt).toISOString():'未記錄')];
   }
   function view(id){const p=getProj(),u=ent.user,row=find(id);if(!row||!current(p,u))return;dialog(COORDINATION_TITLE,'<p>'+esc(id)+'｜'+esc(status(row))+'</p><article class="permit-sheet">'+sections(row).join('')+'</article>'+action('A4 PDF',"workPermits.coordination.pdf('"+eventArg(id)+"')"));}
-  async function buildPdf(row,stillCurrent){
+  async function buildPdf(row,stillCurrent,preview=false){
     const stage=document.createElement('div');stage.className='plan-print';document.body.appendChild(stage);
     const pages=[],addPage=()=>{const p=document.createElement('section');p.innerHTML='<header>'+COORDINATION_TITLE+'｜'+esc(row.id)+'</header><h2>'+COORDINATION_TITLE+'（'+(row.status==='signed'?'完成簽認紀錄':'待紙本簽認・未完成')+'）</h2><article class="permit-sheet"></article><footer></footer>';stage.append(p);pages.push(p);return p.querySelector('article');};
     try{
@@ -258,6 +259,11 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
           extra.append(blank);
         }
       }
+      if(preview){
+        if(!stillCurrent())throw Error('帳號或專案已切換。');
+        pages.forEach((p,i)=>p.querySelector('footer').textContent=row.id+' ｜ 編輯預覽 ｜ '+(i+1)+' / '+pages.length);
+        return livePreviewPaperPages(pages);
+      }
       const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
       pdf.setProperties({subject:'SafeSite Coordination ID: '+row.id+' | Notice refs: '+(row.sourceRefs||[]).map(r=>r.id+'@'+r.updatedAt).join(', ')});
       for(const [i,p] of pages.entries()){if(!stillCurrent())throw Error('帳號或專案已切換。');p.querySelector('footer').textContent=row.id+' ｜ '+row.updatedAt+' ｜ '+(i+1)+' / '+pages.length;
@@ -265,9 +271,10 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
       if(!stillCurrent())throw Error('帳號或專案已切換。');return pdf.output('blob');
     }finally{stage.remove();}
   }
-  async function pdf(id){const p=getProj(),u=ent.user;if(!current(p,u))return;try{
+  async function pdf(id,preview=false){const p=getProj(),u=ent.user;if(!current(p,u))return;try{
     const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'}),row=snap.data();
     if(!freshSnapshot(snap)||!isCoordinationDoc(row)||!['draft','signed'].includes(row.status)||!current(p,u))throw Error('未取得最新協調紀錄。');
+    if(preview)return openWorkPaperPreview(COORDINATION_TITLE,valid=>buildPdf(row,valid,true),()=>current(p,u),()=>pdf(id));
     const blob=await buildPdf(row,()=>current(p,u));if(current(p,u))triggerBlobDownload(blob,id+(row.status==='signed'?'':'-待紙本簽認')+'.pdf');
   }catch(e){showToast('共同作業協調匯出失敗：'+e.message,'error');}}
   return {panel,start,resume,view,pdf,buildPdf};

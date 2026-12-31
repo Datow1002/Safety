@@ -307,7 +307,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         ${row.status==='draft'&&canEdit&&row.author===ent.user?.uid?action('繼續編輯',`workPermits.plans.edit('${row.type}','${id}')`):''}
         ${action(review?'檢視與審核':'檢視計畫',`workPermits.plans.view('${id}')`)}
         ${row.status==='draft'?'':action('一鍵送審包 ZIP',`workPermits.plans.submissionPackage('${id}')`,true)}
-        ${action('A4 PDF',`workPermits.plans.pdf('${id}')`)}
+        ${action('預覽 A4',`workPermits.plans.pdf('${id}',true)`)}${action('A4 PDF',`workPermits.plans.pdf('${id}')`)}
         ${canEdit && !row.successor && ['approved','rejected'].includes(row.status) ?
           action('建立新版',`workPermits.plans.edit('${row.type}','${id}')`) : ''}
         ${canEdit && row.status==='approved' ? (row.type==='article213' ? action('帶入 TBM',`workPermits.plans.issue('${id}')`,true) : action('產生作業許可',`workPermits.plans.issue('${id}')`,true)):''}</div>`;
@@ -423,6 +423,20 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const fields=snapshot.draftFields;
     return (fields.risk0||[]).map((_,i)=>riskLabels.map((_,n)=>fields.riskMethod?.[0]==='matrix'&&[2,4].includes(n)?workRiskLabel(workRiskRating(fields['risk'+n+'L']?.[i],fields['risk'+n+'S']?.[i])):fields['risk'+n]?.[i]||''));
   }
+  function bindPlanLivePreview(form,project,user,id,type,title,previous,readDetails,recipient=''){
+    const current=()=>ent.user?.uid===user.uid&&ent.user?.email===user.email&&getProj()?.id===project.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&writable(getProj());
+    bindLiveWorkDocumentPreview(form,title,async currentPreview=>{
+      const data=new FormData(form),value=key=>String(data.get(key)||'').trim(),snapshot=draftSnapshot(form);
+      const attachments=data.has('removeFiles')?[]:(previous?.attachments||[]);
+      const row={...Object.fromEntries(['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'].map(k=>[k,value(k)])),
+        id,type,title,project:project.name,client:project.client||'',status:'draft',details:readDetails(data),
+        risks:encodeWorkPlanRiskRows(draftRiskValues(snapshot)),riskChecks:data.getAll('riskStatus'),riskMethod:data.get('riskMethod'),
+        recipient:recipient||value('recipient'),reason:value('reason')||'初版',planner:user.name||'',submittedBy:user.email,
+        submittedAt:previous?.submittedAt||'尚未儲存',plannerInk:'',diagram:await livePreviewImage(data.get('diagram'),previous?.diagram,compressInspectionPhoto),
+        attachments,previewFiles:livePreviewFiles(data),previewPhotos:await livePreviewPhotos(data,compressInspectionPhoto)};
+      return buildPlanPdfBlob(row,currentPreview,true);
+    },current);
+  }
   function edit(type, previousId) {
     const project = getProj(), user = ent.user;
     const previous = previousId && find(previousId);
@@ -518,6 +532,9 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistPlan(data,null,snapshot));
     bindWorkPlanExample(form,type);
+    bindPlanLivePreview(form,project,user,id,type,title,previous,data=>[
+      ...(equipment?equipment.read(data,false):labels.map((label,i)=>({label,value:String(data.get('detail'+i)||'').trim()}))),...compliance.read(form,false)
+    ]);
   }
 
   function article213Picker() {
@@ -609,6 +626,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistArticle(data,null,snapshot));
     bindWorkPlanExample(form,'article213',presets);
+    bindPlanLivePreview(form,project,user,id,'article213',title,previous,()=>presets.map(p=>({label:p.name,value:p.scope})),'企業內部核備');
   }
   function sections(row) {
     const line = (key,value) => `<div><strong>${esc(key)}</strong><span>${esc(value)}</span></div>`;
@@ -625,8 +643,8 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
       ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
-      ['附件',(row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
-        line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : [line('附件','無補充附件')]],
+      ['附件',((row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
+        line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : (row.previewFiles?.length?[]:[line('附件','無補充附件')])).concat((row.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),(row.previewPhotos||[]).map((url,i)=>image('本次選取的照片 '+(i+1)+'（尚未儲存）',url)))],
       ['簽核紀錄',[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt),signatureLine('編製人簽名',row.plannerInk),
         line('專案審核',row.status==='draft'?'未送審草稿，無有效簽名':row.review || '待審核'),signatureLine('主管簽名',row.reviewInk),workPaperReviewHtml()]],
     ];
@@ -706,7 +724,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
   }
 
   // The exact same A4 renderer is used for the single PDF and the ZIP package.
-  async function buildPlanPdfBlob(row,current=()=>true) {
+  async function buildPlanPdfBlob(row,current=()=>true,preview=false) {
     if(!current())throw Error('帳號或專案已切換。');
     const id=row.id;
     const stage = document.createElement('div');
@@ -728,7 +746,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         let sheet=addPage('自主風險評估紀錄');
         await document.fonts.ready;
         for (const [heading,lines] of printablePlanSections(row)) {
-          if (heading==='附件' && !row.attachments.length) continue;
+          if (heading==='附件' && !row.attachments.length && !row.previewFiles?.length) continue;
           for (const [i,html] of lines.entries()) {
             if (!html) continue;
             const markup=(i===0 ? '<div><strong>區段</strong><span>'+esc(heading)+'</span></div>' : '')+html;
@@ -769,6 +787,11 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       }
       index.innerHTML = toc.map(([heading,page])=>`<div><strong>${heading}</strong><span>第 ${page} 頁</span></div>`).join('');
       }
+      if(preview){
+        if(!current())throw Error('帳號或專案已切換。');
+        pages.forEach((page,i)=>page.querySelector('footer').textContent=row.id+' ｜ '+(row.status==='draft'?'未送審草稿預覽':'已存紀錄預覽')+' ｜ '+(i+1)+' / '+pages.length);
+        return livePreviewPaperPages(pages);
+      }
       const doc = new window.jspdf.jsPDF({unit:'mm',format:'a4'});
       for (const [i,page] of pages.entries()) {
         if(!current())throw Error('帳號或專案已切換。');
@@ -783,11 +806,12 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     } finally { stage.remove(); }
   }
 
-  async function pdf(id) {
+  async function pdf(id,preview=false) {
     const row=find(id),project=getProj(),user=ent.user;
     const current=()=>!!user && ent.user?.uid===user.uid && getProj()?.id===project?.id && window.isEnterprisePlanActive();
     if(!row || !current())return;
     try{
+      if(preview)return openWorkPaperPreview(name(row),valid=>buildPlanPdfBlob(row,valid,true),current,()=>pdf(id));
       const blob=await buildPlanPdfBlob(row,current);
       if(!current())return;
       triggerBlobDownload(blob,row.id+(row.status==='draft'?'-未送審草稿':'')+'.pdf');
