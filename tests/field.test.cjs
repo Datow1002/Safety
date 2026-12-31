@@ -2982,9 +2982,13 @@ test('long paper-compatible plan editors offer section navigation without modify
  assert.equal(await nav.getAttribute('open'),null);
  const before=await modal.evaluate(el=>[...new FormData(el.querySelector('form'))].map(([k,v])=>[k,typeof v==='string'?v:v.name]));
  await nav.locator('summary').click();
- await nav.getByRole('button',{name:'前往：施工方法與人員配置',exact:true}).click();
+ await nav.getByRole('button',{name:'前往：施工流程與動線檢討',exact:true}).click();
  assert.equal(await nav.getAttribute('open'),null);
- assert.equal(await p.evaluate(()=>document.activeElement.textContent),'施工方法與人員配置');
+ assert.equal(await p.evaluate(()=>document.activeElement.textContent),'施工流程與動線檢討');
+ await nav.locator('summary').click();
+ await nav.getByRole('button',{name:'前往：作業條件、人員配置與查核事項',exact:true}).click();
+ assert.equal(await nav.getAttribute('open'),null);
+ assert.equal(await p.evaluate(()=>document.activeElement.textContent),'作業條件、人員配置與查核事項');
  await nav.locator('summary').click();
  await nav.getByRole('button',{name:'前往：儲存／送審',exact:true}).click();
  assert.equal(await p.evaluate(()=>document.activeElement.type),'submit');
