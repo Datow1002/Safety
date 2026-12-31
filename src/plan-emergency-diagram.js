@@ -103,7 +103,7 @@ function planEmergencyParse(value){
 function planEmergencySerialize(manual,data,version=Object.hasOwn(data,'scenario')?2:1){
   const clean=String(manual??'').replace(/\r\n/g,'\n');
   const block=[version===2?PLAN_EMERGENCY_START_V2:PLAN_EMERGENCY_START,...planEmergencyVersionFields(version).map(([key,label])=>
-    label+'：'+String(data[key]??'').replace(/[\r\n]/g,' ')),PLAN_EMERGENCY_END].join('\n');
+    label+'：'+String(data[key]??'').replace(/\r?\n|\r/g,key==='scenario'?'；':' ')),PLAN_EMERGENCY_END].join('\n');
   return clean?clean+'\n\n'+block:block;
 }
 function validatePlanEmergencyTemplate(value){
@@ -139,7 +139,7 @@ function bindPlanEmergencyDiagram(form,type='',presets=[]){
   const oldDisplay=original.style.display;
   let active=false,syncing=false,accepted=null,version=1;
   const selectedPrompts=()=>template?Array.from(wrap.querySelectorAll('[data-plan-emergency-prompt]:checked')).map(el=>template.prompts[Number(el.dataset.planEmergencyPrompt)]).filter(Boolean).join('；'):'';
-  const currentData=()=>Object.fromEntries(planEmergencyVersionFields(version).map(([key])=>[key,fields[key].value]));
+  const currentData=()=>Object.fromEntries(planEmergencyVersionFields(version).map(([key])=>[key,key==='scenario'?fields[key].value.replace(/\r?\n|\r/g,'；'):fields[key].value]));
   function show(parsed){
     active=!!parsed;version=parsed?.version||1;controls.hidden=!active;controls.style.display=active?'':'none';
     original.style.display=active?'none':oldDisplay;
@@ -150,7 +150,7 @@ function bindPlanEmergencyDiagram(form,type='',presets=[]){
       const visible=active&&applicable.has(key),label=wrap.querySelector('[data-plan-emergency-label="'+key+'"]');
       if(label){label.hidden=!visible;label.style.display=visible?'':'none';}
       fields[key].required=visible&&required;fields[key].disabled=!visible;
-      fields[key].value=parsed?.data[key]||'';fields[key].maxLength=limit;
+      fields[key].value=key==='scenario'?(parsed?.data[key]||'').replace(/；/g,'\n'):parsed?.data[key]||'';fields[key].maxLength=limit;
     }
     if(parsed?.version===2&&template)wrap.querySelectorAll('[data-plan-emergency-prompt]').forEach(el=>{el.checked=parsed.data.scenario.includes(template.prompts[Number(el.dataset.planEmergencyPrompt)]);});
     manual.disabled=!active;manual.value=parsed?.manual||'';
@@ -228,8 +228,8 @@ function planEmergencyDiagramRows(row){
     +card('06｜調查、回報及改善複核','會同勞工代表調查、分析並作成紀錄。實際安排：'+filled('follow')+'<br>須依現場改善及適用核准程序確認復工條件，不代表已通報或准予復工。')
     +'<div style="margin-top:8px;color:#50677b;font-size:11px;line-height:1.4">法源：職業安全衛生法第37條、施行細則相關規定。流程圖為作業計畫附圖，須依實際工地、人員、聯絡電話及救援動線核對。</div></div></div>';
   return [...(parsed.manual.trim()?[line('補充緊急應變說明',parsed.manual)]:[]),...(parsed.version===2?[
-    line('工項應變情境與處置要點（依現場確認）',d.scenario||'尚待確認'),
+    line('工項應變情境與處置要點（依現場確認）',(d.scenario||'尚待確認').replace(/；/g,'；\n')),
     line('救援器材、支援及演練安排',d.resources||'尚待確認'),
-    line('套版參考', '職安署緊急應變措施指引（115.10.27）、台積電承攬商環安衛藍皮書 2025、中鼎／中工公開安衛資料。依實際工程調整，非主管機關或業主核准。')
+    line('套版版次與參考', 'SafeSite 工項應變套版 v2｜職安署緊急應變措施指引（115.10.27）、台積電承攬商環安衛藍皮書 2025、中鼎／中工公開安衛資料。依實際工程調整，非主管機關或業主核准。')
   ]:[]),flow];
 }
