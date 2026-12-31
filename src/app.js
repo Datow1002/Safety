@@ -734,6 +734,44 @@ async function restoreAllLocalState() {
 // =========================================================================
 // NAVIGATION & LAYOUT
 // =========================================================================
+// Fixed host navigation: a real measured bottom reservation, with no manual
+// scroll or focusing tricks. Native dialogs and guest screens keep their own UI.
+function initHostMobileNavigation() {
+  const nav=document.getElementById('hostMobileBottomNav');
+  if(!nav||nav.dataset.viewportBound)return;
+  nav.dataset.viewportBound='true';
+  const root=document.documentElement,mobile=matchMedia('(max-width:1023px)'),vv=window.visualViewport;
+  let baseHeight=vv?.height||innerHeight,lastWidth=innerWidth,keyboard=false,frame=0;
+  const editable=()=>{
+    const el=document.activeElement;
+    return !!el?.closest('#mainWorkspace')&&el.matches('textarea,input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]):not([type=button]):not([type=submit]):not([type=reset]):not([type=date]):not([type=time]):not([type=range]):not([type=color]),[contenteditable]:not([contenteditable=false])');
+  };
+  const sync=()=>{
+    frame=0;
+    const mobileMode=mobile.matches,rect=nav.getBoundingClientRect();
+    const height=mobileMode&&getComputedStyle(nav).display!=='none'?Math.ceil(rect.height):0;
+    const measured=height+'px';
+    if(root.style.getPropertyValue('--host-nav-height')!==measured)root.style.setProperty('--host-nav-height',measured);
+    const viewHeight=vv?.height||innerHeight,scale=vv?.scale||1;
+    const changedWidth=Math.abs(innerWidth-lastWidth)>40;
+    if(changedWidth){baseHeight=viewHeight;lastWidth=innerWidth;keyboard=false;}
+    const focus=editable(),gap=Math.max(0,document.documentElement.clientHeight-viewHeight-(vv?.offsetTop||0));
+    // A focused text field is not itself a keyboard: account for real visual
+    // viewport shrink, or a same-width resize that reduces the layout viewport.
+    const shrunken=gap>120||baseHeight-viewHeight>120;
+    keyboard=mobileMode&&Math.abs(scale-1)<.05&&(focus||keyboard)&&shrunken;
+    if(!keyboard&&!focus)baseHeight=viewHeight;
+    else if(!keyboard&&viewHeight>baseHeight)baseHeight=viewHeight;
+    root.classList.toggle('host-nav-keyboard',keyboard);
+  };
+  const schedule=()=>{if(!frame)frame=requestAnimationFrame(sync);};
+  document.addEventListener('focusin',schedule);document.addEventListener('focusout',schedule);
+  window.addEventListener('resize',schedule);window.addEventListener('orientationchange',schedule);
+  vv?.addEventListener('resize',schedule);vv?.addEventListener('scroll',schedule);
+  if(typeof ResizeObserver!=='undefined')new ResizeObserver(schedule).observe(nav);
+  sync();
+}
+
 function switchTab(tabNum) {
   if(tabNum===5 && !(window.enterpriseState?.user && window.isEnterprisePlanActive?.()))tabNum=1;
   window.activeTab = tabNum;
@@ -1214,6 +1252,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   } finally {
     for (const id of ['hostMainHeader', 'mainWorkspace', 'hostMobileBottomNav']) byId(id).inert = false;
   }
+  initHostMobileNavigation();
   initMeetingEvents();
   syncFormFromCurrentMeeting();
   const hasValidSession = restoreGoogleAuthFromStorage();

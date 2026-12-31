@@ -2997,42 +2997,58 @@ test('long paper-compatible plan editors offer section navigation without modify
  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
 
-test('mobile work navigation is a normal-flow footer, scrolls with content and keeps all five entrances',async t=>{
+test('mobile navigation stays pinned to the viewport, reserves the last card, hides for the keyboard and keeps all entrances',async t=>{
  const p=await permitFixture(t);
- await p.setViewportSize({width:390,height:844});
  await p.evaluate(()=>openProfessionalWorkbenchHome());
  const nav=p.locator('#hostMobileBottomNav');
- const metrics=()=>nav.evaluate(el=>({position:getComputedStyle(el).position,transform:getComputedStyle(el).transform,opacity:getComputedStyle(el).opacity,pointer:getComputedStyle(el).pointerEvents,top:el.getBoundingClientRect().top,mainBottom:document.querySelector('#mainWorkspace').getBoundingClientRect().bottom,scrollY:window.scrollY,height:innerHeight}));
- for(const width of [320,390,768]){
-  await p.setViewportSize({width,height:844});
-  await p.waitForTimeout(250); // allow the responsive workspace width transition to settle
+ const metrics=()=>nav.evaluate(el=>{
+  const r=el.getBoundingClientRect(),main=document.querySelector('#mainWorkspace'),panel=document.querySelector('#tabPanel-5'),last=panel.querySelector('#professionalWorkbenchMount > :last-child')||panel.lastElementChild;
+  return {position:getComputedStyle(el).position,visibility:getComputedStyle(el).visibility,pointer:getComputedStyle(el).pointerEvents,top:r.top,bottom:r.bottom,navHeight:r.height,scrollY:scrollY,height:innerHeight,padding:parseFloat(getComputedStyle(main).paddingBottom),lastBottom:last.getBoundingClientRect().bottom};
+ });
+ for(const [width,height] of [[320,844],[390,844],[768,844],[844,390]]){
+  await p.setViewportSize({width,height});
+  await p.waitForFunction(()=>Math.abs(document.querySelector('#hostMobileBottomNav').getBoundingClientRect().bottom-innerHeight)<2 && parseFloat(getComputedStyle(document.querySelector('#mainWorkspace')).paddingBottom)>=document.querySelector('#hostMobileBottomNav').getBoundingClientRect().height);
   await p.evaluate(()=>window.scrollTo({top:0,behavior:'instant'}));
   const start=await metrics();
-  assert.equal(start.position,'static');
-  assert.ok(start.top>=start.mainBottom-1,'footer follows main content');
-  assert.ok(start.top>start.height,'long workbench content is not obscured by footer');
-  // Measure an instant scroll in one browser task, independent of async font/layout updates.
-  const movement=await nav.evaluate(el=>{
-    const y=scrollY,top=el.getBoundingClientRect().top;
-    window.scrollBy({top:120,behavior:'instant'});
-    return {scroll:scrollY-y,shift:top-el.getBoundingClientRect().top};
-  });
-  assert.ok(movement.scroll>0&&Math.abs(movement.shift-movement.scroll)<2,'footer moves with page scroll');
-  await nav.scrollIntoViewIfNeeded();
-  await p.waitForFunction(()=>document.querySelector('#hostMobileBottomNav').getBoundingClientRect().top<innerHeight);
-  const end=await metrics();assert.ok(end.scrollY>start.scrollY);
+  assert.equal(start.position,'fixed');
+  assert.ok(Math.abs(start.bottom-start.height)<2,'fixed to bottom even at first scroll');
+  assert.ok(start.padding>=start.navHeight,'reserve actual nav height');
+  await p.evaluate(()=>window.scrollBy({top:120,behavior:'instant'}));
+  const middle=await metrics();assert.ok(middle.scrollY>start.scrollY);
+  assert.ok(Math.abs(start.top-middle.top)<2,'nav does not move when scrolling main page');
+  await p.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
+  const end=await metrics();assert.ok(end.lastBottom<=end.top+2,'last workbench card can scroll above fixed nav');
   assert.equal(await nav.locator('button:visible').count(),5);
-  await p.evaluate(()=>document.body.classList.add('kb-open'));
-  const keyboard=await metrics();assert.equal(keyboard.transform,'none');assert.equal(keyboard.opacity,'1');assert.equal(keyboard.pointer,'auto');
-  await p.evaluate(()=>document.body.classList.remove('kb-open'));
  }
  await p.setViewportSize({width:390,height:844});
+ // Simulate an iPhone home-indicator inset; the entire measured navigation
+ // (including safe area) must remain reserved and the final content reachable.
+ await p.evaluate(()=>document.documentElement.style.setProperty('--safe-bottom','34px'));
+ await p.waitForFunction(()=>{
+  const nav=document.querySelector('#hostMobileBottomNav'),main=document.querySelector('#mainWorkspace');
+  return Math.abs(parseFloat(getComputedStyle(nav).paddingBottom)-34)<1 && parseFloat(getComputedStyle(main).paddingBottom)>=nav.getBoundingClientRect().height;
+ });
+ await p.evaluate(()=>window.scrollTo({top:document.scrollingElement.scrollHeight,behavior:'instant'}));
+ const safe=await metrics();assert.ok(Math.abs(safe.bottom-safe.height)<2&&safe.lastBottom<=safe.top+2);
+ await p.evaluate(()=>document.documentElement.style.removeProperty('--safe-bottom'));
  for(const id of [1,2,3,4,5]){
   await p.locator('#mobNav-'+id).click();
   assert.equal(await p.evaluate(()=>window.activeTab),id);
   assert.equal(await p.locator('#mobNav-'+id).getAttribute('aria-current'),'page');
   assert.equal(await p.locator('#tabPanel-'+id).isVisible(),true);
  }
+ await p.locator('#mobNav-1').click();
+ const field=p.locator('#inputProjectName');
+ await field.focus();
+ assert.equal(await nav.isVisible(),true,'focus alone is not a software keyboard');
+ await p.setViewportSize({width:390,height:380});
+ await p.waitForFunction(()=>document.documentElement.classList.contains('host-nav-keyboard'));
+ assert.equal(await nav.isVisible(),false);
+ assert.equal((await metrics()).pointer,'none');
+ await p.setViewportSize({width:390,height:844});
+ await p.waitForFunction(()=>!document.documentElement.classList.contains('host-nav-keyboard'));
+ assert.equal(await nav.isVisible(),true,'restores when keyboard closes even if input remains focused');
+ await field.blur();
  await p.setViewportSize({width:1280,height:844});
  assert.equal(await nav.isVisible(),false);
  assert.equal(await p.locator('#tabBtn-5').isVisible(),true);
