@@ -1982,3 +1982,22 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .workbench-start-heading h3{margin:0;}
 .workbench-start-heading .workbench-action{min-height:44px;flex-shrink:0;font-size:max(14px,.875rem);border-color:#8cbdb8;color:#006b61;}
 .workbench-more-hint{font-size:max(13px,.82rem);line-height:1.45;}
+
+/* iOS focuses small text controls by magnifying the visual viewport. Keep the
+   editable font at a readable minimum, without disabling user pinch zoom. */
+@media (max-width:1023px), (pointer:coarse) {
+  :where(input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]):not([type=button]):not([type=reset]):not([type=submit]):not([type=image]),
+  textarea, select, [contenteditable]:not([contenteditable=false])) {
+    font-size:16px !important;
+    font-size:max(16px,1rem) !important;
+  }
+  #mainWorkspace #quickHistorySelect {
+    font-size:16px !important;
+    font-size:max(16px,1rem) !important;
+  }
+  .work-plan-dialog input:not([type=checkbox]):not([type=radio]),
+  .work-plan-dialog select, .work-plan-dialog textarea {
+    font-size:max(17px,1rem) !important;
+  }
+  input::placeholder, textarea::placeholder {font-size:inherit !important;}
+}
