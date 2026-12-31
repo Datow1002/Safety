@@ -1922,7 +1922,6 @@ main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px;}
 .workbench-more summary,.workbench-drafts summary{min-height:44px;display:list-item;padding:8px 0;font-size:max(15px,.95rem);}
 .workbench-drafts{margin-top:0;padding:12px;scroll-margin-top:110px;}
 #workbenchPending{scroll-margin-top:110px;}
-.workbench-font-toggle{min-height:44px;font-size:max(14px,.875rem);}
 #professionalWorkflowGuide .workflow-guide-mode{font-size:max(15px,.94rem);min-height:48px;}
 #professionalWorkflowGuide .workflow-guide-step-copy p{font-size:max(14px,.88rem);}
 .field-library-drafts{display:grid;gap:8px;padding:12px;border-radius:12px;border:1px solid #b9d8d3;background:#edf8f5;}
@@ -1972,8 +1971,6 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .long-doc-navigation summary{cursor:pointer;min-height:40px;padding:8px 0;font-weight:750;font-size:max(14px,.9rem);}
 .long-doc-navigation nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:6px;}
 .long-doc-navigation button{min-height:44px;text-align:left;overflow-wrap:anywhere;}
-.workbench-project-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;}
-.workbench-project-meta .workbench-font-toggle{padding:7px 10px;}
 .workbench-key-actions [data-workbench-target=drafts],
 .workbench-key-actions [data-workbench-target=newDay],
 .workbench-key-actions [data-workbench-target=continue]{grid-column:1/-1;}

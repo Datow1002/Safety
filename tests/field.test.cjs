@@ -2843,15 +2843,21 @@ test('novice workbench and guided form offer big controls, scoped draft recovery
  await mount.getByRole('button',{name:'收合全部功能',exact:true}).click();
  assert.equal(await mount.locator('#workbenchAllActions').getAttribute('open'),null);
  assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_workbench_all_actions')),'0');
- await mount.getByRole('button',{name:'放大文字',exact:true}).click();
+ assert.equal(await mount.locator('#workbenchFontToggle').count(),0,'no font toggle in workbench');
+ await p.locator('#hostMainHeader button[title="公司品牌與偏好設定"]').click();
+ await p.locator('#fontOpt-lg').click();
  assert.equal(await p.evaluate(()=>document.documentElement.dataset.fontScale),'lg');
+ await p.locator('#brandSettingsModal button[onclick="closeBrandSettingsModal()"]').first().click();
  for(const width of [320,390,1280]){
    await p.setViewportSize({width,height:844});
    assert.ok(await mount.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
    assert.ok(await keys.evaluateAll(bs=>bs.every(b=>b.getBoundingClientRect().height>=44)));
  }
  await p.setViewportSize({width:390,height:844});
- await mount.getByRole('button',{name:'恢復標準字',exact:true}).click();
+ await p.locator('#hostMainHeader button[title="公司品牌與偏好設定"]').click();
+ await p.locator('#fontOpt-auto').click();
+ await p.locator('#brandSettingsModal button[onclick="closeBrandSettingsModal()"]').first().click();
+ assert.equal(await p.evaluate(()=>document.documentElement.dataset.fontScale),'auto');
  await mount.getByRole('button',{name:'開工前準備',exact:true}).click();
  await p.locator('#professionalWorkflowGuide').waitFor();
  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);

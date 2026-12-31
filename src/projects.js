@@ -1877,12 +1877,6 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     window.setDailyLogDate(date);
     window.openProfessionalShortcut('dailylog');
   };
-  window.toggleWorkbenchLargeText=function(){
-    const mode=document.documentElement.dataset.fontScale||'auto';
-    applyUserFontScale(mode==='auto'?'lg':'auto');
-    renderProfessionalWorkbench();
-    byId('workbenchFontToggle')?.focus({preventScroll:true});
-  };
   const WORKBENCH_GROUPS = [
     ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
     ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失'],['coordination','共同作業協調'],['formLibrary','工安表單範本庫']]],
@@ -1975,9 +1969,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       else if(a.left<r.left)nav.scrollLeft-=r.left-a.left+5;
     });
     const subnav='<nav class="workbench-subnav" aria-label="專案功能">'+WORKBENCH_GROUPS.map(x=>'<button type="button" aria-current="'+(x[0]===currentGroup[0]?'page':'false')+'" onclick="openProfessionalGroup(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</nav>';
-    const fontLarge=document.documentElement.dataset.fontScale!=='auto'&&!!document.documentElement.dataset.fontScale;
-    const fontToggle='<button id="workbenchFontToggle" type="button" class="workbench-action workbench-font-toggle" aria-pressed="'+fontLarge+'" onclick="toggleWorkbenchLargeText()">'+(fontLarge?'恢復標準字':'放大文字')+'</button>';
-    const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><div class="workbench-project-meta"><p class="workbench-muted">目前專案</p>'+fontToggle+'</div><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
+    const head='<section class="saas-card workbench-project"><div class="workbench-project-info"><p class="workbench-muted">目前專案</p><div class="workbench-project-title"><h2>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</h2><span class="workbench-status'+(restricted?' archived':'')+'">'+(restricted?'已封存／清除中':'進行中')+'</span></div><p class="workbench-muted">'+esc([p.client?'業主：'+p.client:'','我的角色：'+role].filter(Boolean).join('　｜　'))+'</p></div><div class="workbench-project-tools"><label><span class="sr-only">切換專案</span><select onchange="selectEnterpriseProject(this.value)" '+(loading?'disabled':'')+'>'+options+'</select></label>'+button('＋ 建立專案','create',false,loading)+'</div>'+(currentGroup[0]==='settings'?account:'')+'</section>'+subnav;
     if(ent.workbenchView==='module'){
       if(ent.workbenchProjectForm){mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>建立或加入工程專案</h2><button type="button" class="workbench-link" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div>'+guide.moduleBar('projectForm')+'</section>';revealSelectedGroup();return;}
       mount.innerHTML=head+'<section class="workbench-section-head"><div class="workbench-title"><h2>'+esc(currentGroup[1])+'</h2><button class="workbench-link" type="button" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button></div><div class="workbench-module-links">'+currentGroup[2].map(x=>'<button type="button" aria-current="'+(x[0]===ent.activeSubTab?'page':'false')+'" class="workbench-action" onclick="setEnterpriseSubTab(\''+x[0]+'\')">'+esc(x[1])+'</button>').join('')+'</div>'+guide.moduleBar(ent.activeSubTab)+'</section>';
