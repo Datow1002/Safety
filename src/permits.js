@@ -300,7 +300,7 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false,draft
       qty(extra(item.id,'PlannedQty'),'預計數量（件）',item.qty)+fieldAt(item,1)+
       workGuidedLabel('尺寸與重心資料','<textarea required name="'+extra(item.id,'Dimensions')+'" maxlength="650" rows="2" placeholder="依實際設備圖填尺寸、單位與重心資料">'+esc(item.dimensions||'')+'</textarea>',true);
     else content=nameField(item,'工況名稱／識別')+select(extra(item.id,'Machine'),'選擇已建立的機具','machines',item.machine,options.machines,locked)+
-      '<div class="work-transport-links work-field-long"><strong>單次實際作業物件</strong><p class="text-xs">分次作業請建立各工況；同次多物件須核對實際總重及適用安全條件。</p><div data-transport-link-list>'+item.links.map((x,i)=>link(item,i,x,options.cargo)).join('')+'</div>'+(!locked?'<button type="button" class="permit-action" data-transport-link-add>＋ 新增關聯物件</button>':'')+'</div>'+layout.op.map(i=>fieldAt(item,i)).join('');
+      '<div class="work-transport-links work-field-long"><strong>單次實際作業物件</strong><p class="text-xs">分次作業請建立各工況；同次多物件須核對實際總重及適用安全條件。</p><div data-transport-link-list>'+item.links.map((x,i)=>link(item,x.index??i,x,options.cargo)).join('')+'</div>'+(!locked?'<button type="button" class="permit-action" data-transport-link-add>＋ 新增關聯物件</button>':'')+'</div>'+layout.op.map(i=>fieldAt(item,i)).join('');
     return '<details class="work-transport-card" data-transport-card="'+group+'" data-transport-id="'+item.id+'" '+(open?'open':'')+'><summary><strong data-transport-heading>'+esc(idLabel(item))+'</strong><span>填寫／收合</span></summary><div class="work-transport-body"><div class="permit-grid">'+content+'</div>'+(!locked?'<button type="button" class="permit-action work-transport-remove" data-transport-remove>移除此項</button>':'')+'</div></details>';
   };
   const groupHtml=(key,index)=>'<section class="work-transport-section" data-transport-section="'+key+'"><div class="work-transport-bar"><strong>'+index+' '+names[key]+' <span data-transport-count></span></strong>'+(!locked?'<button type="button" class="permit-action primary" data-transport-add="'+key+'">＋ 新增'+names[key]+'</button>':'')+'</div><p class="text-xs">'+({machines:'同一台機具及其人員資料只填一次。',cargo:'設備、物料分項登錄；重量填單件重量（kg），每次實際數量另於工況確認。',operations:'每項工況選擇已建立的機具及實際物件，不需重複登錄機具規格。'})[key]+'</p><div data-transport-list>'+initial[key].map(x=>card(key,x,initial)).join('')+'</div></section>';
@@ -393,21 +393,45 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false,draft
           const list=editor.querySelector('[data-transport-section="'+key+'"] [data-transport-list]');
           list.insertAdjacentHTML('beforeend',card(key,item,{machines:options('machines'),cargo:options('cargo')}));
           form.dispatchEvent(new Event('work-equipment-added'));sync();
+          form.dispatchEvent(new Event("change",{bubbles:true}));
           list.lastElementChild.querySelector('input:not([type=hidden]),textarea')?.focus();
         }else if(remove){
           const c=remove.closest('[data-transport-card]'),key=c.dataset.transportCard,id=c.dataset.transportId;
           if(cards(key).length<=1)return;
           if([...editor.querySelectorAll('select[data-transport-ref]')].some(s=>s.value===id)){showToast('已有工況關聯此項，請先調整工況','warning');return;}
-          if(!confirm('移除此項及已填資料？'))return;c.remove();sync();
+          if(!confirm('移除此項及已填資料？'))return;c.remove();sync();form.dispatchEvent(new Event('change',{bubbles:true}));
         }else if(addLink){
           const c=addLink.closest('[data-transport-card]'),list=c.querySelector('[data-transport-link-list]');
           if(list.children.length>=WORK_EQUIPMENT_MAX)return;
           const next=Math.max(...[...list.children].map(x=>Number(x.dataset.transportLink)))+1;
-          list.insertAdjacentHTML('beforeend',link({id:c.dataset.transportId},next,{cargo:'',qty:'1'},options('cargo')));sync();
+          list.insertAdjacentHTML('beforeend',link({id:c.dataset.transportId},next,{cargo:'',qty:'1'},options('cargo')));sync();form.dispatchEvent(new Event('change',{bubbles:true}));
         }else if(unlink){
-          const row=unlink.closest('[data-transport-link]');if(row.parentElement.children.length<=1)return;row.remove();sync();
+          const row=unlink.closest('[data-transport-link]');if(row.parentElement.children.length<=1)return;row.remove();sync();form.dispatchEvent(new Event('change',{bubbles:true}));
         }
       });
+      form.workTransportSnapshot=()=>Object.fromEntries(Object.keys(initial).map(key=>[key,cards(key).map(c=>({
+        id:c.dataset.transportId,links:[...c.querySelectorAll('[data-transport-link]')].map(row=>Number(row.dataset.transportLink))
+      }))]));
+      form.workTransportRestore=topology=>{
+        if(locked||!topology||typeof topology!=='object')throw Error('機具草稿格式不完整');
+        const restored={};
+        for(const key of Object.keys(initial)){
+          const list=topology[key];
+          if(!Array.isArray(list)||!list.length||list.length>WORK_EQUIPMENT_MAX||new Set(list.map(x=>x?.id)).size!==list.length)throw Error('機具草稿項目不完整');
+          restored[key]=list.map(x=>{
+            if(!new RegExp('^'+stems[key]+'[0-9]{2,4}$').test(x?.id||''))throw Error('機具草稿編號無效');
+            const links=x.links;
+            if(key==='operations'&&(!Array.isArray(links)||!links.length||links.length>WORK_EQUIPMENT_MAX||new Set(links).size!==links.length||links.some(i=>!Number.isSafeInteger(i)||i<0||i>9999)))throw Error('工況草稿關聯無效');
+            return {id:x.id,name:'',kind:'設備',qty:'1',dimensions:'',values:{},machine:'',links:key==='operations'?links.map(index=>({index,cargo:'',qty:'1'})):[]};
+          });
+        }
+        for(const key of Object.keys(initial)){
+          editor.querySelector('[data-transport-section="'+key+'"] [data-transport-list]').innerHTML=restored[key].map(x=>card(key,x,restored)).join('');
+          counters[key]=Math.max(...restored[key].map(x=>Number(x.id.slice(1))));
+        }
+        form.dispatchEvent(new Event('work-equipment-added'));sync();
+      };
+      form.workTransportSync=sync;
       form.workTransportWarnings=()=>{
         if(type!=='lifting')return [];
         const data=new FormData(form),warnings=[],num=n=>Number(data.get(n)||0);
@@ -803,7 +827,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
         const rows=group.querySelector('[data-person-rows]');
         rows.insertAdjacentHTML('beforeend',personRow(spec));rows.lastElementChild.querySelector('[data-person-part=name]').focus();
       } else if(button.hasAttribute('data-person-remove') && group.querySelectorAll('[data-person-row]').length>1)button.closest('[data-person-row]').remove();
-      enableRemove(group);syncWorkPeople(form);
+      enableRemove(group);syncWorkPeople(form);form.dispatchEvent(new Event('change',{bubbles:true}));
     });
   }
   const compactNumericHints={

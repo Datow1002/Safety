@@ -65,7 +65,7 @@ const WORK_PLAN_DEFAULT_STEPS = {
 const PLAN_AUTOSAVE_PREFIX = 'safesite_plan_autosave_v1:';
 const PLAN_EMERGENCY_PRESET_PREFIX = 'safesite_plan_emergency_preset_v1:';
 const PLAN_TEMPLATE_KIND = 'safesite-plan-template-v1';
-const PLAN_CLONE_CLEAR_DETAIL_RE = /(?:（kg|（m）|額定荷重|總吊重|作業半徑|吊臂長度|吊物重量|設備重量|氣體測定|測定時間)/;
+
 
 function planLocalStorageGet(key) {
   try {
@@ -131,25 +131,26 @@ function saveProjectEmergencyBaseline(project, user, data) {
 // Sanitize a historical work plan for cloning into a brand-new plan draft.
 // Clears dates, locations, numeric measurements, risk scores, diagrams, and signatures.
 function clonePlanSourcePayload(row, type) {
-  const clearNumeric = label => PLAN_CLONE_CLEAR_DETAIL_RE.test(String(label || ''));
   const details = (Array.isArray(row?.details) ? row.details : []).map(item => {
-    if (!item || typeof item !== 'object') return item;
+    if (!item || typeof item !== 'object') return null;
     if (typeof isPlanCranePlanningDetail === 'function' && isPlanCranePlanningDetail(item)) return null;
-    if (clearNumeric(item.key) || clearNumeric(item.label)) return { ...item, value: '' };
-    return { ...item };
+    if (typeof isWorkSafetyDetail === 'function' && isWorkSafetyDetail(item)) return null;
+    // Preserve only transport structure, not site-specific machine/person/check details.
+    if (item.section && ['machineRef','cargoRef'].includes(item.key)) return {...item,value:'',...(item.key==='cargoRef'?{qty:''}:{})};
+    return {...item,value:''};
   }).filter(Boolean);
   const risks = (typeof workPlanRiskRows === 'function' ? workPlanRiskRows(row) : [])
-    .map(r => [r[0] || '', r[1] || '', '', r[3] || '', '', r[5] || '']);
+    .map(r => [r[0] || '', r[1] || '', '', r[3] || '', '', '']);
   return {
     type,
     task: String(row?.task || '').trim(),
-    contractor: String(row?.contractor || '').trim(),
-    manager: String(row?.manager || '').trim(),
-    recipient: String(row?.recipient || '').trim(),
+    contractor: '',
+    manager: '',
+    recipient: '',
     procedure: String(row?.procedure || '').trim(),
     controls: String(row?.controls || '').trim(),
     criteria: String(row?.criteria || '').trim(),
-    emergency: String(row?.emergency || '').trim(),
+    emergency: '',
     riskMethod: row?.riskMethod === 'manual' ? 'manual' : 'matrix',
     details,
     risks,
@@ -462,6 +463,7 @@ function bindPlanVoiceDictation(form) {
         status.textContent = '已停止語音輸入。';
         return;
       }
+      if(!confirm('語音辨識可能由瀏覽器或系統語音服務處理，請勿口述敏感資訊。開始收音？'))return;
       stopActive();
       try {
         const rec = new SpeechRec();
@@ -502,66 +504,72 @@ function bindPlanVoiceDictation(form) {
   form.closest('dialog')?.addEventListener('close', stopActive, { once: true });
 }
 
-function bindPlanLocalAutosave(form, { project, user, type, previousId, snapshot, restore }) {
-  const key = planAutosaveKey(project, user, type, previousId);
+function bindPlanLocalAutosave(form, { project, user, type, previousId, current, snapshot, restore }) {
+  let key = planAutosaveKey(project, user, type, previousId);
   if (!key) return { clear() {} };
-
+  let invalidated=false;
+  const scope = () => !invalidated && typeof current==='function' && current();
   const existing = planLocalStorageGet(key);
-  const barAnchor = form.querySelector('.work-plan-completeness') || form.querySelector('.work-guide-banner') || form.querySelector('.permit-bar');
-  if (existing && existing.snapshot && existing.savedAt && barAnchor) {
-    const timeStr = new Date(existing.savedAt).toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' });
-    const banner = document.createElement('div');
-    banner.className = 'plan-autosave-banner';
-    banner.dataset.planAutosaveRecovery = 'true';
-    banner.innerHTML = `<span>偵測到本機自動暫存（${escapeHtml(timeStr)}，僅含文字與選項、不含簽名與附件），是否恢復？</span>
+  const anchor = form.querySelector('.work-plan-completeness') || form.querySelector('.work-guide-banner') || form.querySelector('.permit-bar');
+  const indicator = document.createElement('small');
+  indicator.className='plan-chip-status';indicator.setAttribute('role','status');
+  if(anchor)anchor.after(indicator);
+  let recoveryPending=!!(existing?.snapshot&&existing.savedAt&&anchor);
+  let timer=0, dirty=false, restoring=false, last=null;
+  const persist=()=>{
+    timer=0;
+    if(!dirty||!scope()||recoveryPending||!last)return;
+    if(planLocalStorageSet(key,{savedAt:Date.now(),type,snapshot:last})){
+      dirty=false;
+      indicator.textContent='本機文字暫存已更新（不含簽名、附件與配置圖）。';
+    }else indicator.textContent='本機暫存失敗，請儘快儲存雲端草稿。';
+  };
+  const schedule=()=>{
+    if(!scope()||form.inert||restoring)return;
+    if(recoveryPending){indicator.textContent='請先選擇恢復或捨棄舊暫存；目前編輯尚未寫入本機。';return;}
+    try{last=snapshot();dirty=true;}catch(e){indicator.textContent='本機暫存未完成，請儲存雲端草稿。';return;}
+    clearTimeout(timer);timer=setTimeout(persist,600);
+  };
+  if(recoveryPending){
+    const timeStr=new Date(existing.savedAt).toLocaleTimeString('zh-TW',{hour12:false,hour:'2-digit',minute:'2-digit'});
+    const banner=document.createElement('div');
+    banner.className='plan-autosave-banner';banner.dataset.planAutosaveRecovery='true';
+    banner.innerHTML=`<span>偵測到本機自動暫存（${escapeHtml(timeStr)}，僅含文字與選項、不含簽名與附件），是否恢復？</span>
       <button type="button" class="permit-action primary" data-autosave-restore>恢復本機暫存</button>
       <button type="button" class="permit-action" data-autosave-discard>捨棄</button>`;
-    barAnchor.after(banner);
-    banner.querySelector('[data-autosave-restore]').onclick = () => {
-      if (form.inert) return;
-      try {
-        restore(existing.snapshot);
-        form.dispatchEvent(new Event('input', { bubbles: true }));
-        banner.remove();
-        if (typeof showToast === 'function') showToast('已恢復本機自動暫存，請核對後儲存或送審', 'info');
-      } catch (e) {
-        if (typeof showToast === 'function') showToast('恢復暫存失敗：' + e.message, 'warning');
-      }
+    anchor.after(banner);
+    banner.querySelector('[data-autosave-restore]').onclick=()=>{
+      if(form.inert||!scope())return;
+      try{
+        restoring=true;restore(existing.snapshot);recoveryPending=false;banner.remove();
+        form.dispatchEvent(new Event('input',{bubbles:true}));
+        if(typeof showToast==='function')showToast('已恢復本機自動暫存，請核對後儲存或送審','info');
+      }catch(e){if(typeof showToast==='function')showToast('恢復暫存失敗：'+e.message,'warning');}
+      finally{restoring=false;if(!recoveryPending)schedule();}
     };
-    banner.querySelector('[data-autosave-discard]').onclick = () => {
-      planLocalStorageRemove(key);
-      banner.remove();
+    banner.querySelector('[data-autosave-discard]').onclick=()=>{
+      if(!scope())return;
+      planLocalStorageRemove(key);recoveryPending=false;banner.remove();schedule();
     };
   }
-
-  let timer = 0;
-  let dirty = false;
-  const persist = () => {
-    timer = 0;
-    if (!dirty || !form.isConnected || form.inert) return;
-    try {
-      const snap = snapshot();
-      planLocalStorageSet(key, { savedAt: Date.now(), type, snapshot: snap });
-    } catch {}
-  };
-  const schedule = () => {
-    dirty = true;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(persist, 2000);
-  };
-  form.addEventListener('input', schedule);
-  form.addEventListener('change', schedule);
-  form.closest('dialog')?.addEventListener('close', () => {
-    if (timer) clearTimeout(timer);
-  }, { once: true });
-
+  form.addEventListener('input',schedule);form.addEventListener('change',schedule);
+  form.addEventListener('click',e=>{
+    if(e.target.closest('.risk-lines button,[data-person-add],[data-person-remove],[data-transport-add],[data-transport-remove],[data-transport-link-add],[data-transport-unlink]'))schedule();
+  });
+  const flush=()=>{clearTimeout(timer);persist();};
+  const invalidate=e=>{const d=e.detail;if(!d||d.uid===user.uid&&(!d.project||d.project===project.id)){invalidated=true;clearTimeout(timer);dirty=false;last=null;}};
+  window.addEventListener('safesite-clear-plan-drafts',invalidate);
+  window.addEventListener('pagehide',flush);
+  form.closest('dialog')?.addEventListener('close',()=>{
+    flush();window.removeEventListener('pagehide',flush);window.removeEventListener('safesite-clear-plan-drafts',invalidate);
+  },{once:true});
   return {
-    clear() {
-      dirty = false;
-      if (timer) { clearTimeout(timer); timer = 0; }
-      planLocalStorageRemove(key);
-      form.querySelector('[data-plan-autosave-recovery]')?.remove();
+    clear(){
+      dirty=false;last=null;clearTimeout(timer);timer=0;recoveryPending=false;
+      planLocalStorageRemove(key);form.querySelector('[data-plan-autosave-recovery]')?.remove();
+      indicator.textContent='';
     },
+    rekey(id){key=planAutosaveKey(project,user,type,id)||key;},
   };
 }
 
@@ -573,7 +581,7 @@ function bindPlanTemplateTransfer(form, { type, riskLineBuilder }) {
   box.className = 'plan-template-transfer';
   box.dataset.planTemplateTransfer = 'true';
   box.innerHTML = `<summary>跨專案純文字範本（匯出／匯入 JSON）</summary>
-    <p class="text-xs">僅匯出／匯入施工程序、停工條件、危害措施骨架與應變文字；絕不含簽名、評分、實際量測數值或附件。</p>
+    <p class="text-xs">匯出施工程序、停工條件、分級依據及危害措施文字；不含獨立簽名、風險評分與附件。自由文字可能含姓名、電話、地點或實際量測，分享前請自行核對移除。</p>
     <div class="plan-quick-bar">
       <button type="button" class="permit-action" data-plan-tpl-export>匯出目前文字範本 (.json)</button>
       <label class="permit-action plan-tpl-import-label">匯入範本 (.json)<input type="file" accept="application/json,.json" data-plan-tpl-import hidden></label>
@@ -598,11 +606,13 @@ function bindPlanTemplateTransfer(form, { type, riskLineBuilder }) {
       criteria: val('criteria'),
       risks,
     };
+    if(risks.length>20||risks.some(r=>r.some(v=>v.length>650))){status.textContent='危害列超出範本容量（最多20列、每欄650字），未匯出。';return;}
+    if(!confirm('自由文字可能含個資、工地資訊或實際量測值。請先核對，僅於必要且有權限時分享。確定匯出？'))return;
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     if (typeof triggerBlobDownload === 'function') {
       triggerBlobDownload(blob, `safesite-plan-template-${type}.json`);
     }
-    status.textContent = '已匯出純文字工種範本 JSON（不含個資、評分、量測與簽名）。';
+    status.textContent = '已匯出文字範本 JSON；自由文字請於分享前核對個資及實際數值。';
   };
 
   box.querySelector('[data-plan-tpl-import]').onchange = async e => {
@@ -613,38 +623,44 @@ function bindPlanTemplateTransfer(form, { type, riskLineBuilder }) {
       if (file.size > 256 * 1024) throw Error('範本檔案過大（上限 256 KB）。');
       const parsed = JSON.parse(await file.text());
       if (!parsed || parsed.kind !== PLAN_TEMPLATE_KIND) throw Error('檔案不是有效的 SafeSite 計畫書範本格式。');
-      if (parsed.type && parsed.type !== type && !confirm(`此範本為「${parsed.type}」工種，與目前計畫（${type}）不同，仍要匯入通用文字？`)) return;
-      if (!confirm('匯入範本將替換施工程序、停工條件與危害措施文字，並清除風險評分與簽名。確定匯入？')) return;
-      if (typeof resetWorkSourceSignatures === 'function') resetWorkSourceSignatures(form);
-      for (const key of ['procedure', 'controls']) {
-        if (typeof parsed[key] === 'string' && parsed[key].trim() && form.elements[key]) {
-          const el = form.elements[key];
-          planSetFieldValue(el, el.maxLength > 0 ? parsed[key].slice(0, el.maxLength) : parsed[key]);
-        }
+      const values={};
+      for(const key of ['procedure','controls','criteria']){
+        if(!Object.hasOwn(parsed,key))continue;
+        const el=form.elements[key];
+        if(typeof parsed[key]!=='string'||!el)throw Error('範本欄位格式不符：'+key);
+        if(el.maxLength>0&&parsed[key].length>el.maxLength)throw Error('範本文字超過欄位容量：'+key+'，原資料未變更。');
+        values[key]=parsed[key];
       }
-      if (Array.isArray(parsed.risks) && parsed.risks.length && typeof riskLineBuilder === 'function') {
-        const lines = parsed.risks.slice(0, 20).map(r => [
-          String(r?.[0] || '').slice(0, 650),
-          String(r?.[1] || '').slice(0, 650),
-          '',
-          String(r?.[2] || '').slice(0, 650),
-          '',
-          String(form.elements.manager?.value || '').trim().slice(0, 180),
-        ]);
-        const container = form.querySelector('.risk-lines');
-        if (container) {
-          container.innerHTML = lines.map(r => riskLineBuilder(r)).join('');
-          if (typeof workRiskRefresh === 'function') workRiskRefresh(form);
-        }
+      let lines=null;
+      if(Object.hasOwn(parsed,'risks')){
+        if(!Array.isArray(parsed.risks)||parsed.risks.length>20||parsed.risks.some(r=>!Array.isArray(r)||r.length!==3||r.some(v=>typeof v!=='string'||v.length>650)))throw Error('危害列格式或容量超限（最多20列、每欄650字）；原資料未變更。');
+        if(typeof riskLineBuilder!=='function'||!form.querySelector('.risk-lines'))throw Error('目前計畫不支援匯入危害列。');
+        lines=parsed.risks.map(r=>riskLineBuilder([r[0],r[1],'',r[2],'',''])).join('');
       }
-      status.textContent = '已匯入工種範本文字，請依現場實況修改並重新評定風險。';
+      if(parsed.type && parsed.type!==type && !confirm(`此範本為「${parsed.type}」工種，與目前計畫（${type}）不同，仍要匯入通用文字？`))return;
+      if(!confirm('匯入將替換範本內施工程序、停工條件、分級依據及危害措施，清除對應評分與簽名。確定匯入？'))return;
+      if(!form.isConnected||form.inert)return;
+      if(typeof resetWorkSourceSignatures==='function')resetWorkSourceSignatures(form);
+      for(const [key,val] of Object.entries(values)){
+        const el=form.elements[key];
+        if(key==='criteria'&&el.readOnly){el.dataset.manualValue=val;continue;}
+        planSetFieldValue(el,val);
+      }
+      if(lines!==null){
+        form.querySelector('.risk-lines').innerHTML=lines;
+      }else{
+        for(const el of form.querySelectorAll('[name=risk2],[name=risk4],[name=risk2L],[name=risk2S],[name=risk4L],[name=risk4S]'))el.value='';
+      }
+      if(typeof workRiskRefresh==='function')workRiskRefresh(form);
+      form.dispatchEvent(new Event('change',{bubbles:true}));
+      status.textContent = '已匯入工種範本文字，請依現場實況修改並重新評定風險。'+(Object.hasOwn(values,'criteria')&&form.elements.criteria.readOnly?' 矩陣模式仍採固定分級依據，自訂文字切換手動分級後可查看。':'');
     } catch (err) {
       status.textContent = '匯入失敗：' + err.message;
     }
   };
 }
 
-function bindPlanDiagramAnnotator(form, previousDiagram) {
+function bindPlanDiagramAnnotator(form, getPreviousDiagram) {
   const fileInput = form.elements.diagram;
   const label = fileInput?.closest('label');
   if (!fileInput || !label || form.querySelector('[data-plan-diagram-annotate]')) return;
@@ -785,6 +801,7 @@ function bindPlanDiagramAnnotator(form, previousDiagram) {
       img.src = url;
     };
 
+    const previousDiagram=typeof getPreviousDiagram==='function'?getPreviousDiagram():getPreviousDiagram;
     if (fileInput.files?.[0]) {
       const reader = new FileReader();
       reader.onload = () => loadImgUrl(String(reader.result || ''));

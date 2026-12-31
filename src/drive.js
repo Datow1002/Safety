@@ -92,6 +92,7 @@ async function resetLocalWorkspaceForAccountSwitch() {
   } finally {window.switchingWorkspace=false;}
 }
 async function clearPreviousWorkspace() {
+  window.dispatchEvent(new CustomEvent('safesite-clear-plan-drafts'));
   if (typeof cloudAutoSyncDebounce !== 'undefined') clearTimeout(cloudAutoSyncDebounce);
   if (typeof rosterAutoSyncDebounce !== 'undefined') clearTimeout(rosterAutoSyncDebounce);
   if (typeof openTbmIndexedDb === 'function') {
@@ -125,7 +126,7 @@ async function clearPreviousWorkspace() {
     const extraKeys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && (k.startsWith('tbm_dl_draft_') || k.startsWith('tbm_insp_draft_'))) extraKeys.push(k);
+      if (k && (k.startsWith('tbm_dl_draft_') || k.startsWith('tbm_insp_draft_') || k.startsWith('safesite_plan_autosave_v1:') || k.startsWith('safesite_plan_emergency_preset_v1:'))) extraKeys.push(k);
     }
     extraKeys.forEach((k) => localStorage.removeItem(k));
     if (window.enterpriseState) {
@@ -290,7 +291,7 @@ function trySilentGoogleReconnect() {
 }
 
 function signOutGoogleAccount(silent = false) {
-  if(!silent&&window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號未歸檔的本機施工日誌及稽查草稿；已明確儲存雲端的個人草稿可於重新登入後取回。未同步的本機變更會遺失。確定登出？'))return;
+  if(!silent&&window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號未歸檔的本機施工日誌、稽查、計畫書草稿及應變底稿；已明確儲存雲端的個人草稿可於重新登入後取回。未同步的本機變更會遺失。確定登出？'))return;
   forgetForeignNoticeQrTickets();
   clearTimeout(cloudAutoSyncDebounce);
   clearTimeout(rosterAutoSyncDebounce);

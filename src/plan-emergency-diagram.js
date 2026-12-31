@@ -208,7 +208,7 @@ function bindPlanEmergencyDiagram(form,type='',presets=[],ctx={}){
     write(text);show(next);status.textContent='已導入題庫，請依現場編輯並填寫實際應變資料。';fields.scenario.focus();
   });
   wrap.querySelector('[data-plan-emergency-load-preset]')?.addEventListener('click',()=>{
-    if(form.inert||!active||!hasProjectCtx)return;
+    if(form.inert||!active||!hasProjectCtx||ctx.ent?.user?.uid!==ctx.user?.uid||ctx.ent?.user?.email!==ctx.user?.email||ctx.ent?.selectedProjectId!==ctx.project?.id||window.switchingWorkspace)return;
     const baseline=getProjectEmergencyBaseline(ctx.project,ctx.user,ctx.ent);
     if(!baseline){status.textContent='本專案尚無可帶入的應變底稿；填完後可按「存為本專案常用底稿」。';return;}
     const keys=['site','owner','target','rescue','route','branch','follow',...(version===2?['resources']:[])];
@@ -226,7 +226,7 @@ function bindPlanEmergencyDiagram(form,type='',presets=[],ctx={}){
     write(text);show(next);status.textContent='已從「'+baseline.label+'」帶入聯絡與動線底稿，請確認本次有無異動。';
   });
   wrap.querySelector('[data-plan-emergency-save-preset]')?.addEventListener('click',()=>{
-    if(form.inert||!active||!hasProjectCtx)return;
+    if(form.inert||!active||!hasProjectCtx||ctx.ent?.user?.uid!==ctx.user?.uid||ctx.ent?.user?.email!==ctx.user?.email||ctx.ent?.selectedProjectId!==ctx.project?.id||window.switchingWorkspace)return;
     const ok=saveProjectEmergencyBaseline(ctx.project,ctx.user,currentData());
     status.textContent=ok?'已存為本專案常用應變底稿，下次在本專案新開計畫可一鍵帶入。':'請先填寫至少一項聯絡或動線欄位再儲存底稿。';
   });

@@ -10,7 +10,7 @@ function part(file,a,b) {
 }
 function storage() {
   const data=new Map();
-  return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+  return {get length(){return data.size;},key:i=>[...data.keys()][i]??null,getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
 }
 const lin={name:'林',contractor:'甲',role:'施工人員'}, ink='data:image/png;base64,AAAA';
 function client(workers=[lin],localStorage=storage()) {
@@ -25,6 +25,13 @@ function client(workers=[lin],localStorage=storage()) {
     guestPageParams:{revision:'1'},savedMeetings:[],isPersonalDriveConnected:()=>true,ensurePersonalDriveFolder:async()=>'folder',
     buildSafeDriveAppProperties:obj=>obj,buildMultipartRelatedBody:(_,blob)=>({body:blob}),PROJECT_FILE_PREFIX:'P',
     listPersonalDriveProjectFiles:noop,renderCloudProjectsModalList:noop,confirm:()=>true};
+  // The isolated client exercises browser account-switch events, including
+  // invalidation of pending plan autosaves before local storage is cleared.
+  const events=new Map();
+  c.CustomEvent=class {constructor(type,init={}){this.type=type;this.detail=init.detail??null;}};
+  c.addEventListener=(type,fn)=>{if(!events.has(type))events.set(type,new Set());events.get(type).add(fn);};
+  c.removeEventListener=(type,fn)=>events.get(type)?.delete(fn);
+  c.dispatchEvent=event=>{for(const fn of events.get(event.type)||[])fn(event);return true;};
   c.window=c;
   vm.runInNewContext([
     part('reports','function sha256HexSync','function computeMeetingIntegrityCode'),
@@ -345,7 +352,15 @@ test('local storage failure during load keeps the previous meeting available',as
 test('switching accounts clears branding, lists and pending actions',async()=>{
   const c=workspace();c.STORAGE_KEYS.BRAND='brand';c.localStorage.setItem('brand','old');
   c.cloudDrivePdfFiles=['old'];c.cloudDriveProjectFiles=['old'];c._pendingCloudAction='uploadPdf';
-  await c.resetLocalWorkspaceForAccountSwitch();
+  const keys=['safesite_plan_autosave_v1:site|uid|a@demo.test|height|new','safesite_plan_emergency_preset_v1:site|uid'];
+  keys.forEach(k=>c.localStorage.setItem(k,'private synthetic text'));
+  c.localStorage.setItem('unrelated-setting','keep');
+  let invalidated=false;
+  c.addEventListener('safesite-clear-plan-drafts',()=>{invalidated=true;assert.ok(keys.every(k=>c.localStorage.getItem(k)!==null),'invalidate pending edits before cleanup');});
+  assert.equal(await c.resetLocalWorkspaceForAccountSwitch(),true);
+  assert.equal(invalidated,true);
+  keys.forEach(k=>assert.equal(c.localStorage.getItem(k),null));
+  assert.equal(c.localStorage.getItem('unrelated-setting'),'keep');
   assert.equal(c.localStorage.getItem('brand'),null);assert.equal(c.brandProfile.name,'default');
   assert.equal(c.cloudDrivePdfFiles.length+c.cloudDriveProjectFiles.length,0);
   assert.equal(c._pendingCloudAction,null);
