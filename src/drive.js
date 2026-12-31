@@ -125,12 +125,18 @@ async function clearPreviousWorkspace() {
     const extraKeys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith('tbm_dl_draft_')) extraKeys.push(k);
+      if (k && (k.startsWith('tbm_dl_draft_') || k.startsWith('tbm_insp_draft_'))) extraKeys.push(k);
     }
     extraKeys.forEach((k) => localStorage.removeItem(k));
     if (window.enterpriseState) {
       window.enterpriseState.selectedProjectId = '';
       window.enterpriseState.dailyLogDrafts = {};
+      window.enterpriseState.inspectionDrafts = {};
+      window.enterpriseState.fieldDraftErrors = {};
+      window.enterpriseState.dailyLogPhotos = [];
+      window.enterpriseState.inspDraftPhoto = '';
+      window.enterpriseState.inspDraft = null;
+      window.enterpriseState.dailyDraftScope = '';window.enterpriseState.inspectionDraftScope = '';
     }
   } catch (e) {
     return false;
@@ -284,6 +290,7 @@ function trySilentGoogleReconnect() {
 }
 
 function signOutGoogleAccount(silent = false) {
+  if(!silent&&window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號尚未歸檔的施工日誌及稽查本機草稿。確定登出？'))return;
   forgetForeignNoticeQrTickets();
   clearTimeout(cloudAutoSyncDebounce);
   clearTimeout(rosterAutoSyncDebounce);

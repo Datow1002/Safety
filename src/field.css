@@ -1596,7 +1596,9 @@ body.kb-open #hostMobileBottomNav {
   .work-plan-dialog .work-guided-label textarea::placeholder {font-size:15px;}
   .work-plan-dialog textarea {min-height:92px; resize:vertical;}
   .work-plan-dialog .work-field-help {
-    position:static; margin-top:4px; box-shadow:none;
+    /* Keep focus hints outside document flow. An inline hint collapsing on blur
+       moves the checkbox or add button between pointer-down and pointer-up. */
+    position:absolute; top:auto; bottom:100%; margin-bottom:4px;
     font-size:max(13px,.8rem); line-height:1.45;
   }
   .work-plan-dialog .permit-action, .work-plan-dialog .permit-panel > button {
@@ -1910,3 +1912,8 @@ main.permit-panel>[data-cn-guest-content] [data-cn-submit]{min-height:44px;}
 .cn-receipt-result { display:grid;gap:12px;margin-top:16px;padding:16px; }
 .cn-receipt-result .permit-action { display:flex;align-items:center;justify-content:center;min-height:44px;width:100%;text-align:center;text-decoration:none; }
 .cn-receipt-result [hidden] { display:none!important; }
+.field-form-library .field-form-cards{display:grid;gap:8px}.field-form-library .field-form-cards .permit-row[hidden]{display:none!important}
+.field-form-modal .field-form-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.field-form-modal .field-schema-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;border:1px solid #d2dee8;border-radius:10px;padding:12px;margin-bottom:10px}
+.field-form-modal .permit-action{min-height:40px}
+@media(max-width:480px){.field-form-modal .field-schema-row{grid-template-columns:minmax(0,1fr)}.field-form-modal input,.field-form-modal select,.field-form-modal textarea{font-size:16px}}

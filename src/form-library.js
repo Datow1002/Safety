@@ -1,0 +1,146 @@
+// Independent, project-scoped forms. Original examples, not regulatory certification.
+const FIELD_TEMPLATE_KIND='field-form-template-v1', FIELD_RECORD_KIND='field-form-record-v1';
+const isFieldTemplate=r=>r?.kind===FIELD_TEMPLATE_KIND&&r?.type==='field-form-template';
+const isFieldRecord=r=>r?.kind===FIELD_RECORD_KIND&&r?.type==='field-form-record';
+const FIELD_TYPES={short:'短文字',long:'多行敘述',date:'日期',result:'檢查結果（符合／待改善／不適用）'};
+const FIELD_RESULTS=['符合（現場確認）','不符合／待改善','不適用（請說明）'];
+const fieldSpec=(label,kind='short',required=true)=>({label,kind,required});
+const FIELD_FORM_TEMPLATES=[
+ ['scaffold','施工架及作業平台使用前檢點','高處作業',[fieldSpec('施工架位置／識別'),fieldSpec('工作平台、踏板及開口','result'),fieldSpec('扶手、踢腳板及防墜設施','result'),fieldSpec('基礎、連結與上下設備','result'),fieldSpec('異常、改善措施及限制','long'),fieldSpec('檢查人員姓名')]],
+ ['ladder','梯具及移動式工作平台檢點','高處作業',[fieldSpec('梯具／平台編號及位置'),fieldSpec('踏階、防滑及支撐','result'),fieldSpec('鎖定、固定及使用環境','result'),fieldSpec('安全動線及防護','result'),fieldSpec('異常、改善措施及限制','long'),fieldSpec('檢查人員姓名')]],
+ ['electric','臨時用電自主檢查','機電工程',[fieldSpec('配電盤／迴路識別'),fieldSpec('配線、插頭及防護','result'),fieldSpec('漏電保護及接地核對','result'),fieldSpec('積水、可燃物及動線','result'),fieldSpec('實測或查核依據','long'),fieldSpec('異常及處置','long')]],
+ ['tools','手持電動工具及機具檢查','機電工程',[fieldSpec('工具／機具識別'),fieldSpec('外觀、防護罩及控制開關','result'),fieldSpec('電源線、接地及附件','result'),fieldSpec('工作環境及個人防護','result'),fieldSpec('異常及處置','long'),fieldSpec('檢查人員姓名')]],
+ ['ppe','個人防護具配發及使用確認','人員管理',[fieldSpec('工班及作業人員'),fieldSpec('工作內容及適用防護具','long'),fieldSpec('外觀、規格及穿戴狀態','result'),fieldSpec('說明、配發或更換紀錄','long'),fieldSpec('異常及後續處置','long'),fieldSpec('確認人員姓名')]],
+ ['housekeeping','現場整理整頓及通道巡查','現場管理',[fieldSpec('巡查區域'),fieldSpec('出入口及緊急撤離通道','result'),fieldSpec('材料堆置及廢棄物','result'),fieldSpec('地面積水、突出物及照明','result'),fieldSpec('改善事項、責任人及期限','long'),fieldSpec('巡查人員姓名')]],
+ ['fire','動火後防火複查紀錄','現場管理',[fieldSpec('相關動火許可／作業位置'),fieldSpec('停火及實際複查時間'),fieldSpec('餘火、可燃物及鄰接空間','result'),fieldSpec('滅火設備及現場警戒','result'),fieldSpec('採取措施及再次複查安排','long'),fieldSpec('複查人員姓名')]],
+ ['weather','高溫及不良天候作業前檢視','現場管理',[fieldSpec('作業區域、工項及時段'),fieldSpec('實際天候及測量／資訊來源','long'),fieldSpec('休息、飲水及遮蔽安排','result'),fieldSpec('異常天候停工／撤離安排','long'),fieldSpec('現場實施措施及責任人','long'),fieldSpec('確認人員姓名')]],
+ ['handoff','施工區域及交接介面檢核','承攬協作',[fieldSpec('交接單位與工項'),fieldSpec('實際交接位置與時段'),fieldSpec('隔離、警示及動線','result'),fieldSpec('相鄰作業及剩餘危害','long'),fieldSpec('交接條件、改善及責任人','long'),fieldSpec('確認人員姓名')]],
+ ['entry','承攬商進場文件自主核對','承攬協作',[fieldSpec('承攬商、工班及聯絡窗口'),fieldSpec('作業範圍與場地'),fieldSpec('事前告知及協調紀錄','result'),fieldSpec('適用資格及文件核對','result'),fieldSpec('業主要求及待補件','long'),fieldSpec('實際核對人員')]],
+ ['training','教育訓練／安全宣導紀錄','人員管理',[fieldSpec('宣導主題與時段'),fieldSpec('實際授課／宣導人員'),fieldSpec('參與人員或簽到佐證','long'),fieldSpec('實際內容、提問及確認','long'),fieldSpec('後續補充／改善','long')]],
+ ['near-miss','虛驚事件及異常回報','現場管理',[fieldSpec('事件日期與時間'),fieldSpec('事件位置及工項'),fieldSpec('實際經過與已知事實','long'),fieldSpec('當下安全處置及通知','long'),fieldSpec('待查原因、後續措施與責任人','long')]]
+].map(([id,title,category,fields])=>({id:'builtin-'+id,title,category,version:1,fields}));
+const fieldSchema=t=>({labels:t.fields.map(f=>f.label),kinds:t.fields.map(f=>f.kind),required:t.fields.map(f=>f.required)});
+const validFieldSchema=d=>Array.isArray(d?.labels)&&d.labels.length>=1&&d.labels.length<=12&&Array.isArray(d.kinds)&&Array.isArray(d.required)&&d.kinds.length===d.labels.length&&d.required.length===d.labels.length&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=70)&&d.kinds.every(k=>Object.hasOwn(FIELD_TYPES,k))&&d.required.every(x=>typeof x==='boolean');
+const fieldTemplateView=r=>({id:r.id,title:r.title,category:r.category,version:r.version,fields:r.labels.map((label,i)=>fieldSpec(label,r.kinds[i],r.required[i]))});
+const fieldFormState=r=>({draft:'草稿（未簽認）',pending:'待主管核備',approved:'已核備紀錄',rejected:'已退回紀錄'}[r.status]||'未知狀態');
+function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArchived,compressInspectionPhoto,renderEnterpriseWorkspace}){
+ const esc=escapeHtml,uid=()=>ent.user?.uid,rows=()=>ent.formLibrary||[];
+ const find=id=>rows().find(r=>r.id===id),own=(r,u)=>r?.author===u?.uid&&r?.submittedBy===u?.email;
+ const current=(p,u)=>!!p&&!!u&&getProj()?.id===p.id&&uid()===u.uid&&ent.user?.email===u.email&&window.isEnterprisePlanActive()&&!window.switchingWorkspace;
+ const writable=p=>p&&!p.deleting&&!p.restoreInProgress&&!isArchived(p)&&window.isEnterprisePlanActive()&&ent.user;
+ const templates=()=>[...FIELD_FORM_TEMPLATES,...rows().filter(r=>isFieldTemplate(r)&&validFieldSchema(r)).map(fieldTemplateView)];
+ const button=(label,cmd,primary=false)=>'<button type="button" class="permit-action'+(primary?' primary':'')+'" onclick="'+cmd+'">'+esc(label)+'</button>';
+ function sync(row,p,u){if(current(p,u)){ent.formLibrary=[row,...rows().filter(r=>r.id!==row.id)];renderEnterpriseWorkspace();}}
+ function panel(p){
+   const custom=isPmOrAdmin(p)&&writable(p),docs=rows().filter(isFieldRecord);
+   return '<div class="permit-panel field-form-library"><h3>工安表單範本庫</h3><p class="work-guide-banner">以下為現場填寫參考範本；請依實際風險、業主要求及適用規定增修。所有檢查皆須實際確認，核備不代表法規認證或開工許可。本專案成員可查閱；簽名及附件請勿填入非必要個資。</p>'+
+     (ent.detailErrors?.includes('formLibrary')?'<p role="alert">部分表單未讀取，請重新整理。</p>':ent.partialDetails?.includes('formLibrary')?'<p>僅顯示已載入紀錄。'+button('載入完整資料','loadAllProjectDetails()')+'</p>':'')+
+     (custom?button('建立自訂範本','workFieldForms.custom()',true):'')+'<label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div><h3>本專案表單紀錄</h3>'+
+      (docs.length?docs.map(r=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date||'日期未填')+'｜'+esc(fieldFormState(r))+'｜'+esc(r.submittedBy)+'</small></div>'+button('檢視',"workFieldForms.view('"+eventArg(r.id)+"')")+
+        (writable(p)&&r.status==='draft'&&own(r,ent.user)?button('繼續編輯',"workFieldForms.resume('"+eventArg(r.id)+"')",true):'')+
+        (writable(p)&&r.status==='pending'&&isPmOrAdmin(p)?button('審核',"workFieldForms.review('"+eventArg(r.id)+"')",true):'')+
+        (writable(p)&&r.status==='rejected'&&own(r,ent.user)?button('另開草稿',"workFieldForms.revise('"+eventArg(r.id)+"')"):'')+
+        button('A4 PDF',"workFieldForms.pdf('"+eventArg(r.id)+"')")+'</div>').join(''):'<p>尚無表單紀錄。</p>')+'</div>';
+ }
+ function modal(title,markup){
+   const d=document.createElement('dialog');d.className='permit-dialog work-plan-dialog field-form-modal';d.setAttribute('aria-label',title);
+   d.innerHTML='<form class="permit-panel"><div class="permit-bar"><h3>'+esc(title)+'</h3><button class="permit-action" type="button" data-field-close>關閉</button></div>'+markup+'<p role="alert" class="text-rose-700"></p></form>';
+   document.body.append(d);const f=d.querySelector('form');d.querySelector('[data-field-close]').onclick=()=>d.close();
+   let release=()=>{};d.onclose=()=>{release();d.remove();};d.showModal();if(typeof bindWorkPlanViewport==='function')release=bindWorkPlanViewport(d,f);return {d,f};
+ }
+ function schemaEditor(f,initial){
+   const list=f.querySelector('[data-schema-fields]');const add=item=>{
+     if(list.children.length>=12)return;
+     const row=document.createElement('div');row.className='field-schema-row';row.innerHTML='<label>欄位名稱<input data-schema-label maxlength="70" value="'+esc(item?.label||'')+'"></label><label>欄位型態<select data-schema-kind>'+Object.entries(FIELD_TYPES).map(([k,v])=>'<option value="'+k+'" '+(k===item?.kind?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label><label class="permit-check"><input data-schema-required type="checkbox" '+(item?.required===false?'':'checked')+'>必填</label><button type="button" class="permit-action" data-schema-remove>移除</button>';row.querySelector('[data-schema-remove]').onclick=()=>row.remove();list.append(row);
+   };for(const field of initial)add(field);f.querySelector('[data-schema-add]').onclick=()=>add();
+   return ()=>[...list.children].map(r=>({label:r.querySelector('[data-schema-label]').value.trim(),kind:r.querySelector('[data-schema-kind]').value,required:r.querySelector('[data-schema-required]').checked}));
+ }
+ function custom(id=''){
+   const p=getProj(),u=ent.user,t=templates().find(x=>x.id===id);if(!current(p,u)||!writable(p)||!isPmOrAdmin(p)||(id&&!t))return;
+   const {d,f}=modal('另存專案自訂範本','<p>可編輯欄位名稱、型態及必填設定，最多 12 欄。儲存為新版本，舊版及已簽認表單保持不變。</p><label>範本名稱<input name="title" maxlength="100" value="'+esc(t?t.title+'（自訂）':'')+'" required></label><label>分類<input name="category" maxlength="40" value="'+esc(t?.category||'自訂')+'" required></label><div data-schema-fields></div><button type="button" class="permit-action" data-schema-add>新增欄位</button><button type="submit" class="permit-action primary">儲存新範本</button>');
+   const read=schemaEditor(f,t?.fields||[fieldSpec('作業位置')]);f.onsubmit=async e=>{
+     e.preventDefault();if(f.inert)return;f.inert=true;
+     try{const data=new FormData(f),title=String(data.get('title')||'').trim(),category=String(data.get('category')||'').trim(),schema=fieldSchema({fields:read()});if(!title||!category||!validFieldSchema(schema))throw Error('請填齊範本名稱、分類及欄位。');
+       const id='FT-'+crypto.randomUUID().replaceAll('-','').toLowerCase(),prev=t?.id||'',version=(t?.id.startsWith('FT-')?t.version:0)+1;
+       const row={id,kind:FIELD_TEMPLATE_KIND,type:'field-form-template',status:'template',title,category,previousId:prev,version,formAt:Date.now(),author:u.uid,submittedBy:u.email,...schema};
+       await withProject(getDb(),p,async(tx,ref,live)=>{const doc=ref.collection('plans').doc(id);if(!current(p,u)||!isPmOrAdmin(live)||(await tx.get(doc)).exists)throw Error('專案權限或版本變更');if(prev.startsWith('FT-')){const old=(await tx.get(ref.collection('plans').doc(prev))).data();if(!isFieldTemplate(old)||old.version!==t.version)throw Error('範本已變更');}tx.set(doc,row);});
+       sync(row,p,u);d.close();showToast('自訂範本已儲存（保留原版本）','success');
+     }catch(e){f.querySelector('[role=alert]').textContent=e.message;}finally{f.inert=false;}
+   };
+ }
+ function signMarkup(label){return '<div class="permit-sign"><strong>'+esc(label)+'</strong><button type="button" class="permit-action" data-field-clear>清除</button><canvas id="field-library-pad" aria-label="'+esc(label)+'"></canvas><span id="field-library-hint">請親筆簽名</span></div>';}
+ function bindInk(f){const c=f.querySelector('canvas');bindPad(c,'field-library-hint',()=> '#13283c',ink=>c.dataset.ink=String(ink),false);f.querySelector('[data-field-clear]').onclick=()=>clearPad(c);return ()=>{const v=c.dataset.ink==='true'?cropSignatureCanvasToDataUrl(c):'';if(!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(v||'')||v.length>90000)throw Error('請完成親筆簽名（圖檔過大請重新簽名）。');return v;};}
+ function open(id){const t=templates().find(x=>x.id===id);if(t)editor(t);}
+ async function getFresh(p,u,id){const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'});if(!current(p,u)||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)throw Error('尚未取得最新表單');const r=snap.data();if(!isFieldRecord(r)||!validFieldSchema(r))throw Error('表單格式不符');return r;}
+ async function resume(id){const p=getProj(),u=ent.user;try{const row=await getFresh(p,u,id);if(row.status!=='draft'||!own(row,u))throw Error('限原填寫者續填草稿');editor({id:row.templateId,title:row.title,category:row.category,version:row.templateVersion,fields:row.labels.map((label,i)=>fieldSpec(label,row.kinds[i],row.required[i]))},row);}catch(e){showToast(e.message,'error');}}
+ async function revise(id){const p=getProj(),u=ent.user;try{const row=await getFresh(p,u,id);if(row.status!=='rejected'||!own(row,u))throw Error('限原填寫者另開草稿');editor({id:row.templateId,title:row.title,category:row.category,version:row.templateVersion,fields:row.labels.map((label,i)=>fieldSpec(label,row.kinds[i],row.required[i]))},null,row);}catch(e){showToast(e.message,'error');}}
+ function editor(t,prior=null,rejected=null){
+   const p=getProj(),u=ent.user;if(!current(p,u)||!writable(p))return;
+   const base=prior||rejected,initial=i=>esc(base?.values?.[i]||''),schema=fieldSchema(t);
+   const fields=t.fields.map((field,i)=>'<label>'+esc(field.label)+(field.required?'（必填）':'（選填）')+
+     (field.kind==='long'?'<textarea name="v'+i+'" maxlength="1500" rows="3">'+initial(i)+'</textarea>':field.kind==='result'?'<select name="v'+i+'"><option value="">請依實際情況選擇</option>'+FIELD_RESULTS.map(x=>'<option '+(base?.values?.[i]===x?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>':'<input name="v'+i+'" type="'+(field.kind==='date'?'date':'text')+'" maxlength="1500" value="'+initial(i)+'">')+'</label>').join('');
+   const {d,f}=modal(t.title,'<p class="work-guide-banner">範本 v'+esc(t.version)+'｜實際核對內容再填；不符合或不適用請於補充說明記錄原因及措施。草稿可續填，送審需重新親筆簽名。'+(rejected?' 此為退回紀錄的另開草稿，不複製簽名或附件。':'')+'</p><label>實際檢查／填寫日期<input type="date" name="date" value="'+esc(base?.date||'')+'"></label><div class="field-form-fields">'+fields+'</div><label>補充說明、異常處置及責任（如適用）<textarea name="notes" rows="3" maxlength="1500">'+esc(base?.notes||'')+'</textarea></label><label>現場照片或 PDF（最多2份、PDF合計5 MB）<input type="file" name="attachments" accept="image/*,application/pdf,.pdf" multiple></label>'+(prior?.attachments?.length?'<p>原附件 '+prior.attachments.length+' 份</p><label class="permit-check"><input name="replace" type="checkbox">移除原附件並替換</label>':'')+signMarkup('填寫人簽名')+'<label class="permit-check"><input name="confirmed" type="checkbox">我已實際核對填寫內容及附件</label><div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-field-draft>儲存草稿</button><button type="submit" class="permit-action primary">簽認並送審</button></div>');
+   const ink=bindInk(f),id=prior?.id||'FF-'+crypto.randomUUID().replaceAll('-','').toLowerCase();
+   let dirty=false;f.addEventListener('input',()=>dirty=true);f.addEventListener('change',()=>dirty=true);f.querySelector('canvas').addEventListener('pointerdown',()=>dirty=true);
+   const close=()=>!dirty||confirm('尚未儲存本次編輯，確定關閉？可先儲存草稿。');f.querySelector('[data-field-close]').onclick=()=>{if(close())d.close();};d.addEventListener('cancel',e=>{if(!close())e.preventDefault();});
+   async function save(final){
+     if(f.inert)return;f.inert=true;try{
+       const data=new FormData(f),values=t.fields.map((_,i)=>String(data.get('v'+i)||'').trim()),date=String(data.get('date')||''),notes=String(data.get('notes')||'').trim();
+       if(final&&(!date||values.some((v,i)=>schema.required[i]&&!v)||!data.has('confirmed')||values.some((v,i)=>schema.kinds[i]==='result'&&v&&v!==FIELD_RESULTS[0])&&!notes))throw Error('請填妥日期、必填欄位、實際確認及異常／不適用說明');
+       if(values.some((v,i)=>v.length>1500||(schema.kinds[i]==='result'&&v&&!FIELD_RESULTS.includes(v))))throw Error('欄位格式不符');
+       const signature=final?ink():'',files=data.getAll('attachments').filter(x=>x.size),keep=!data.has('replace');
+       if((keep?prior?.attachments?.length||0:0)+files.length>2)throw Error('附件最多2份');
+       const prepared=await prepareWorkPlanAttachments(files,prior?.attachments,!keep,u,id,compressInspectionPhoto);
+       if(!current(p,u))throw Error('帳號或專案已切換');
+       const row={id,kind:FIELD_RECORD_KIND,type:'field-form-record',status:final?'pending':'draft',title:t.title,category:t.category,templateId:t.id,templateVersion:t.version,...schema,
+         values,date,notes,attachments:prepared.attachments,author:u.uid,submittedBy:u.email,submittedAt:prior?.submittedAt||new Date().toISOString(),project:prior?.project??String(p.name||''),projectCode:prior?.projectCode??String(p.code||''),formAt:Math.max(Date.now(),(prior?.formAt||0)+1),
+         previousId:prior?.previousId||rejected?.id||'',confirmed:final,ink:signature,review:'',reviewInk:'',reviewer:''};
+       await withProject(getDb(),p,async(tx,ref)=>{
+         const col=ref.collection('plans'),doc=col.doc(id),old=(await tx.get(doc)).data();
+         if(!current(p,u)||(prior?(!isFieldRecord(old)||old.status!=='draft'||!own(old,u)||old.formAt!==prior.formAt):!!old))throw Error('草稿版本已變更，請重新開啟');
+         if(t.id.startsWith('FT-')){const tpl=(await tx.get(col.doc(t.id))).data();if(!isFieldTemplate(tpl)||tpl.version!==t.version||tpl.title!==t.title||tpl.category!==t.category||JSON.stringify(fieldSchema(fieldTemplateView(tpl)))!==JSON.stringify(schema))throw Error('自訂範本版本不符');}
+         tx.set(doc,row);for(const chunk of prepared.chunks)tx.set(col.doc(chunk.id),chunk.data);
+       });
+       sync(row,p,u);dirty=false;d.close();showToast(final?'已送主管核備':'草稿已儲存，可由原填寫者續填','success');
+     }catch(e){f.querySelector('[role=alert]').textContent=e.message;}finally{f.inert=false;}
+   }
+   f.querySelector('[data-field-draft]').onclick=()=>save(false);f.onsubmit=e=>{e.preventDefault();void save(true);};
+ }
+ function content(r){
+   const line=(k,v)=>'<div><strong>'+esc(k)+'</strong><span>'+esc(v||'未填')+'</span></div>';
+   return [line('表單範本／版本',r.title+'｜v'+r.templateVersion),line('實際日期',r.date),...r.labels.map((l,i)=>line(l,r.values[i])),line('補充說明及處置',r.notes),line('填寫帳號',r.submittedBy),line('附件',(r.attachments||[]).map((x,i)=>isWorkPlanPdf(x)?x.name:'現場照片 '+(i+1)).join('、')||'無'),
+    '<div><strong>填寫人簽名</strong>'+(imageSource(r.ink)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.ink)+'" alt="填寫人簽名">':'<span>草稿未簽認</span>')+'</div>',
+    line('審核結果',fieldFormState(r)),line('主管審核備註',r.review),line('主管審核帳號',r.reviewer),
+    '<div><strong>主管審核簽名</strong>'+(imageSource(r.reviewInk)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.reviewInk)+'" alt="主管審核簽名">':'<span>尚未審核</span>')+'</div>',
+    ...r.attachments.filter(x=>typeof x==='string'&&imageSource(x)).map(x=>'<div class="plan-image"><strong>現場佐證照片</strong><img src="'+imageSource(x)+'" alt="現場佐證照片"></div>')];
+ }
+ async function view(id){const p=getProj(),u=ent.user;try{const r=await getFresh(p,u,id);modal(r.title,'<p>'+esc(fieldFormState(r))+'｜'+esc(r.id)+'</p><article class="permit-sheet">'+content(r).join('')+'</article>'+r.attachments.filter(isWorkPlanPdf).map(x=>button('下載 '+x.name,"workFieldForms.attachment('"+eventArg(id)+"','"+eventArg(x.fileId)+"')")).join(''));}catch(e){showToast(e.message,'error');}}
+ async function review(id){
+   const p=getProj(),u=ent.user;try{const prior=await getFresh(p,u,id);if(!writable(p)||!isPmOrAdmin(p)||prior.status!=='pending')throw Error('限主管審核待核備紀錄');
+   const {d,f}=modal('主管審核｜'+prior.title,'<p class="work-guide-banner">請核對實際內容與原始附件。核備不代表現場安全、法規認證或開工許可。</p><article class="permit-sheet">'+content(prior).join('')+'</article>'+prior.attachments.filter(isWorkPlanPdf).map(x=>button('下載 '+x.name,"workFieldForms.attachment('"+eventArg(id)+"','"+eventArg(x.fileId)+"')")).join('')+'<label>審核結果<select name="result"><option value="">請選擇</option><option value="approved">核備</option><option value="rejected">退回</option></select></label><label>審核意見／退回原因<textarea name="review" maxlength="1500" rows="3"></textarea></label>'+signMarkup('主管審核簽名')+'<button type="submit" class="permit-action primary">確認審核結果</button>');
+   const ink=bindInk(f);f.onsubmit=async e=>{e.preventDefault();if(f.inert)return;f.inert=true;try{const data=new FormData(f),status=data.get('result'),review=String(data.get('review')||'').trim();if(!['approved','rejected'].includes(status)||!review)throw Error('請選擇審核結果並說明');const reviewInk=ink(),row={...prior,status,review,reviewInk,reviewer:u.email,formAt:Math.max(Date.now(),prior.formAt+1)};
+      await withProject(getDb(),p,async(tx,ref,live)=>{const doc=ref.collection('plans').doc(id),old=(await tx.get(doc)).data();if(!current(p,u)||!isPmOrAdmin(live)||!isFieldRecord(old)||old.status!=='pending'||old.formAt!==prior.formAt)throw Error('表單或權限已變更');tx.set(doc,row);});sync(row,p,u);d.close();showToast('已記錄主管審核結果','success');
+   }catch(e){f.querySelector('[role=alert]').textContent=e.message;}finally{f.inert=false;}};
+   }catch(e){showToast(e.message,'error');}
+ }
+ async function attachment(id,fileId){
+   const p=getProj(),u=ent.user;try{const r=await getFresh(p,u,id),file=r.attachments.find(x=>isWorkPlanPdf(x)&&x.fileId===fileId),col=getDb().collection('projects').doc(p.id).collection('plans');
+    const bytes=await decodeWorkPlanPdf(file,async partId=>{if(!current(p,u))throw Error('帳號或專案已切換');const s=await col.doc(partId).get({source:'server'});if(s.metadata?.fromCache||s.metadata?.hasPendingWrites)throw Error('附件尚未同步');return s.data();});
+    if(current(p,u))triggerBlobDownload(new Blob([bytes],{type:'application/pdf'}),file.name);
+   }catch(e){showToast(e.message,'error');}
+ }
+ async function pdf(id){
+   const p=getProj(),u=ent.user;let stage;try{const r=await getFresh(p,u,id);stage=document.createElement('div');stage.className='plan-print';document.body.append(stage);const pages=[];
+    const addPage=()=>{const page=document.createElement('section');page.innerHTML='<header>工安表單範本庫｜'+esc(r.projectCode||'')+' '+esc(r.project||'')+'</header><h2>'+esc(r.title)+'（'+esc(fieldFormState(r))+'）</h2>'+(r.status==='draft'?'<p style="font-size:18px;font-weight:800;color:#9a3412">草稿：未簽認、非正式核備</p>':'')+'<article class="permit-sheet"></article><footer></footer>';stage.append(page);pages.push(page);return page.querySelector('article');};
+    await document.fonts.ready;let sheet=addPage();
+    for(const html of content(r)){const t=document.createElement('template');t.innerHTML=html;const el=t.content.firstElementChild,span=el.querySelector(':scope > span'),parts=[];
+      if(span&&(span.textContent.length>350||(span.textContent.match(/\n/g)||[]).length>14)){let part='',lines=0;const flush=()=>{const b=el.cloneNode(true);b.querySelector('span').textContent=part;if(parts.length)b.querySelector('strong').textContent+='（續）';parts.push(b);part='';lines=0;};for(const ch of span.textContent){if(part.length>=350||lines>=14)flush();part+=ch;if(ch==='\n')lines++;}if(part)flush();}else parts.push(el);
+      for(const item of parts){if(!current(p,u))throw Error('帳號或專案已切換');sheet.append(item);await Promise.all([...item.querySelectorAll('img')].map(img=>img.decode()));if(sheet.offsetHeight>900){item.remove();sheet=addPage();sheet.append(item);if(sheet.offsetHeight>900)throw Error('單項內容過長');}}
+    }
+    const out=new window.jspdf.jsPDF({unit:'mm',format:'a4'});for(const [i,section] of pages.entries()){section.querySelector('footer').textContent=fieldFormState(r)+'｜'+(i+1)+' / '+pages.length+'｜核備不等於開工許可';const canvas=await html2canvas(section,{scale:1.5,backgroundColor:'#fff',logging:false});if(!current(p,u))throw Error('帳號或專案已切換');if(i)out.addPage();out.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
+    if(current(p,u))triggerBlobDownload(out.output('blob'),r.id+'-'+fieldFormState(r)+'.pdf');
+   }catch(e){showToast('PDF 產生失敗：'+e.message,'error');}finally{stage?.remove();}
+ }
+ function search(value){const q=String(value||'').trim().toLowerCase(),cards=[...document.querySelectorAll('.field-form-library .field-form-cards .permit-row')];let n=0;for(const card of cards){card.hidden=!!q&&!card.querySelector('.record-card-copy').textContent.toLowerCase().includes(q);if(!card.hidden)n++;}const count=document.querySelector('[data-field-search-count]');if(count)count.textContent=q?'符合 '+n+' 份範本':'';}
+ return {panel,search,custom,open,resume,revise,view,review,attachment,pdf};
+}
