@@ -273,13 +273,37 @@ test('lifting permit draft preserves unfinished multi-machine links, empty numer
   await modal.locator('[name=itemTransportM01Name]').fill('第一台機具');
   await modal.locator('[data-transport-add=machines]').click();
   await modal.locator('[name=itemTransportM02Name]').fill('第二台機具');
-  await modal.locator('[data-transport-add=cargo]').click();
+  // Press and release across a rendering frame, like a real mobile tap.
+  // A blur must not move the target while the previous field's hint disappears.
+  const addCargo=modal.locator('[data-transport-add=cargo]');
+  await addCargo.scrollIntoViewIfNeeded();
+  const before=await addCargo.boundingBox();
+  assert.ok(before);
+  await p.mouse.move(before.x+before.width/2,before.y+before.height/2);
+  await p.mouse.down();
+  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const after=await addCargo.boundingBox();
+  assert.ok(after&&Math.abs(after.y-before.y)<=2,'new cargo button moves when prior field loses focus');
+  await p.mouse.up();
   await modal.locator('[name=itemTransportL02PlannedQty]').fill('');
   await modal.locator('[data-transport-add=operations]').click();
   await modal.locator('[name=itemTransportW02Machine]').selectOption('');
   await modal.locator('[name=itemTransportW02Cargo0]').selectOption('');
   await modal.locator('[name=itemTransportW02Qty0]').fill('');
   await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  // The focused controls textarea sits immediately above the checklist.
+  await modal.locator('[name=controls]').fill('確認現場防護措施');
+  const firstCheck=modal.locator('[data-permit-check]').first();
+  await firstCheck.scrollIntoViewIfNeeded();
+  const checkBefore=await firstCheck.boundingBox();
+  assert.ok(checkBefore);
+  await p.mouse.move(checkBefore.x+checkBefore.width/2,checkBefore.y+checkBefore.height/2);
+  await p.mouse.down();
+  await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const checkAfter=await firstCheck.boundingBox();
+  assert.ok(checkAfter&&Math.abs(checkBefore.y-checkAfter.y)<=2,'checklist moved during prior textarea blur');
+  await p.mouse.up();
+  assert.ok(await firstCheck.isChecked());
   await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
   const draft=await p.evaluate(()=>enterpriseState.permits[0]);
   assert.match(draft.diagram,/^data:image\/jpeg;base64,/);

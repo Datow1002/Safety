@@ -14,7 +14,7 @@
     sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
     user: null, projects: [],
     selectedProjectId: '', activeSubTab: 'archive', workbenchView: 'home', workbenchProjectForm:false, archiveFilter: 'all',
-    records: [], plans: [], qualifications: [], permits: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
+    records: [], plans: [], qualifications: [], formLibrary: [], permits: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
   });
   // --- Plan & Entitlements Skeleton (Scheme A) ---
   // Flip PLAN_LIMITS_ENFORCED to true after seeding your own UID in Firestore `entitlements/{uid}`.
@@ -541,7 +541,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   let loadedAllDetails = false;
   const detailSources = [
     ['records', 'submittedAt', 50], ['handoverLogs', 'at', 30],
-    ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60], ['permits', 'updatedAt', 30], ['plans','updatedAt',15], ['qualifications','revisedAt',100,'plans'],
+    ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60], ['permits', 'updatedAt', 30], ['plans','updatedAt',15], ['qualifications','revisedAt',100,'plans'], ['formLibrary','formAt',50,'plans'],
   ];
   function clearProjectDetails() {
     window.closeArchiveViewer?.();
@@ -581,7 +581,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             rows.push(...page.docs.slice(0, size).map(d => ({ ...d.data(), id: d.id })));
             cursor = page.docs.length > size ? page.docs[size - 1] : null;
           } while (all && cursor);
-          return { key, rows:key==='qualifications'?rows.filter(isQualificationDoc):rows, partial: !!cursor };
+          return { key, rows:key==='qualifications'?rows.filter(isQualificationDoc):key==='formLibrary'?rows.filter(row=>isFieldTemplate(row)||isFieldRecord(row)):rows, partial: !!cursor };
         } catch (e) {
           console.warn(key + ' load failed', e);
           return { key, rows: [], failed: true };
@@ -1163,7 +1163,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       + rows.inspections.reduce((n,r) => n + Number(!!r.data.beforePhoto) + Number(!!r.data.afterPhoto), 0);
     return counts;
   }
-  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; const draftPlans=rows?.plans?.filter(row=>Object.hasOwn(WORK_PLANS,row.data?.type)&&row.data.status==='draft').length||0; const draftPermits=rows?.permits?.filter(row=>isPermitDraft(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords-draftPlans}（另計畫草稿 ${draftPlans}）、共同作業協調 ${coords}、資格台帳 ${quals}、許可 ${(c.permits || 0)-draftPermits}（另許可草稿 ${draftPermits}）、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
+  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; const forms=rows?.plans?.filter(row=>typeof isFieldRecord==='function'&&(isFieldRecord(row.data)||isFieldTemplate(row.data))).length||0; const draftPlans=rows?.plans?.filter(row=>Object.hasOwn(WORK_PLANS,row.data?.type)&&row.data.status==='draft').length||0; const draftPermits=rows?.permits?.filter(row=>isPermitDraft(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords-draftPlans-forms}（另計畫草稿 ${draftPlans}）、共同作業協調 ${coords}、範本庫／表單 ${forms}、資格台帳 ${quals}、許可 ${(c.permits || 0)-draftPermits}（另許可草稿 ${draftPermits}）、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
   async function readPackRows(ref) {
     const rows = {};
     for (const key of packKeys) {
@@ -1837,7 +1837,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if(!p||isArchived(p)||p.deleting)return showToast('此專案不可建立新單','warning');
       return window.startWorkDay('project','',[],'',true);
     }
-    if(!['archive','plans','permits','notices','coordination','qualifications','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
+    if(!['archive','plans','permits','notices','coordination','qualifications','formLibrary','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
     window.setEnterpriseSubTab(['create','join'].includes(target)?'projectForm':target);
     switchTab(5);
     requestAnimationFrame(()=>{
@@ -1847,7 +1847,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
   const WORKBENCH_GROUPS = [
     ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
-    ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失'],['coordination','共同作業協調']]],
+    ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失'],['coordination','共同作業協調'],['formLibrary','工安表單範本庫']]],
     ['records','文件檔案室',[['archive','檔案室']]],['settings','團隊與設定',[['team','工程小組'],['qualifications','資格台帳'],['handover','負責人移交'],['settings','專案設定']]]
   ];
   window.openProfessionalWorkbenchHome = function () {
@@ -1900,19 +1900,21 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const metricCount=(key,count,unit)=>{const value=displayCount(key,count);return value==='待確認'?value:value+' '+unit;};
     const signed=linked?String(meetingAttendance(m).people)+' 人':'尚未開單';
     const records=ent.records.filter(x=>x.status==='pending').length,
-      plans=ent.plans.filter(x=>x.status==='pending'&&x.kind!=='work-plan-pdf-chunk-v1').length,
+      plans=ent.plans.filter(x=>x.status==='pending'&&x.kind!=='work-plan-pdf-chunk-v1'&&!isFieldRecord(x)).length,
       permits=ent.permits.filter(x=>x.status==='pending'&&!isPermitDraft(x)).length,
+      forms=(ent.formLibrary||[]).filter(x=>isFieldRecord(x)&&x.status==='pending').length,
       findings=ent.inspections.filter(x=>x.status!=='closed').length;
     const ownDraft=row=>row.author===ent.user.uid&&row.submittedBy===ent.user.email;
     const draftGroups=[
       ['plans','計畫／評估',ent.plans.filter(row=>ownDraft(row)&&row.status==='draft'&&Object.hasOwn(WORK_PLANS,row.type)).length,'plans'],
       ['permits','作業許可',ent.permits.filter(row=>ownDraft(row)&&row.status==='draft').length,'permits'],
       ['plans','承攬商告知',ent.plans.filter(row=>ownDraft(row)&&isContractorNotice(row)&&['draft','waiting-recipient'].includes(row.status)).length,'notices'],
-      ['plans','共同作業協調',ent.plans.filter(row=>ownDraft(row)&&isCoordinationDoc(row)&&row.status==='draft').length,'coordination']
+      ['plans','共同作業協調',ent.plans.filter(row=>ownDraft(row)&&isCoordinationDoc(row)&&row.status==='draft').length,'coordination'],
+      ['formLibrary','工安表單',(ent.formLibrary||[]).filter(row=>ownDraft(row)&&isFieldRecord(row)&&row.status==='draft').length,'formLibrary']
     ];
     const draftTotal=draftGroups.reduce((sum,g)=>sum+g[2],0);
-    const draftSummary=draftTotal||loading||['plans','permits'].some(k=>ent.partialDetails?.includes(k)||ent.detailErrors?.includes(k))
-      ? '<details class="workbench-first-guide"><summary>我的草稿／待簽認（'+esc(displayCount(['plans','permits'],draftTotal))+' 筆）</summary><p>未送審或未完成簽認的單據，不計入正式核備。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div></details>'
+    const draftSummary=draftTotal||loading||['plans','permits','formLibrary'].some(k=>ent.partialDetails?.includes(k)||ent.detailErrors?.includes(k))
+      ? '<details class="workbench-first-guide"><summary>我的草稿／待簽認（'+esc(displayCount(['plans','permits','formLibrary'],draftTotal))+' 筆）</summary><p>未送審或未完成簽認的單據，不計入正式核備。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div></details>'
       : '';
     const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
     const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
@@ -1934,7 +1936,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     mount.innerHTML=head+
       '<div class="workbench-title"><div><h2>今天要做什麼？</h2><p class="text-xs text-slate-600">最常用的工地作業集中在第一頁。</p></div><span>'+esc(today)+'</span></div>'+
       '<div class="workbench-metrics">'+metric('今日已簽到',signed,'僅本機目前單據','continue')+
-      metric('待主管審核',metricCount(['records','plans','permits'],records+plans+permits,'件'),'會議、計畫、許可','plans')+
+      metric('待主管審核',metricCount(['records','plans','permits','formLibrary'],records+plans+permits+forms,'件'),'會議、計畫、許可、表單','plans')+
       metric('未改善缺失',metricCount('inspections',findings,'件'),'查看改善與查核','inspections')+
       metric('列管風險評估','依工項確認','通報需另至指定平台','plans')+'</div>'+
       (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
@@ -1943,11 +1945,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       button(linked?'繼續今日危害告知':'開始今日作業',linked?'continue':'newDay',true,restricted)+
       button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
       button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
-      button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('查詢歷史紀錄','archive')+'</div>'+
+      button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('查詢歷史紀錄','archive')+'</div>'+
       '<details class="workbench-first-guide"><summary>第一次使用？查看操作順序</summary><p>依工項選擇合適的操作項目，不必按照固定流程，也不能將填表視為開工核准。</p><button type="button" class="workbench-link" onclick="professionalWorkflowGuide.focus()">開啟作業引導</button></details></section>'+
       '<section class="saas-card workbench-card"><h3>我的待辦</h3><div class="workbench-task"><div><strong>會議待覆核</strong><small>'+esc(displayCount('records',records))+' 筆</small></div>'+button('查看','archive')+'</div>'+
       '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
       '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
+      '<div class="workbench-task"><div><strong>工安表單待審核</strong><small>'+esc(displayCount('formLibrary',forms))+' 筆</small></div>'+button('查看','formLibrary')+'</div>'+
       '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div>'+
       '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div>'+draftSummary+'</section></div>'+ 
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
@@ -1985,6 +1988,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       window.workPermits ??= createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArchived,
         compressInspectionPhoto, renderEnterpriseWorkspace, addCanvasPaginatedToPdf});
       body = ent.activeSubTab === 'plans' ? (window.workPermits.submission.panel(p)+window.workPermits.plans.panel(p)) : ent.activeSubTab === 'notices' ? window.workPermits.notices.panel(p) : ent.activeSubTab === 'coordination' ? window.workPermits.coordination.panel(p) : window.workPermits.panel(p);
+    } else if(ent.activeSubTab==='formLibrary') {
+      window.workFieldForms??=createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArchived,compressInspectionPhoto,renderEnterpriseWorkspace});
+      body=window.workFieldForms.panel(p);
     } else if(ent.activeSubTab==='qualifications') {
       window.workQualification ??= createQualificationLedger({ent,getProj,getDb,withProject,isPmOrAdmin,isArchived,renderEnterpriseWorkspace});
       body=window.workQualification.panel(p);

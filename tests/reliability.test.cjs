@@ -278,6 +278,10 @@ async function archiveFixture(){
   const db={collection:ref,batch,runTransaction:async fn=>{const tx=batch();await fn(tx);await tx.commit()}};
   Object.assign(c,{Blob,crypto:require('node:crypto').webcrypto,TextEncoder,nowStr:()=>'',isAdmin:()=>true,
     isArchived:x=>x?.status==='archived',isPmOrAdmin:()=>true,getProj:()=>p,getDb:()=>db,triggerBlobDownload:(b,n)=>{c.file=b;c.filename=n},showToast:m=>c.message=m});
+  vm.runInNewContext(section('plans','const WORK_PLANS','// PDF bytes')+
+    section('permits','const PERMIT_DRAFT_KIND','function permitUsable')+
+    section('coordination','const COORDINATION_KIND','const COORDINATION_THEMES')+
+    section('qualifications','const QUALIFICATION_KIND','function qualificationStatus'),c);
   vm.runInNewContext(section('projects','const packKeys =','window.deleteEnterpriseProject ='),c);
   await c.exportEnterpriseHandoverPack();
   return {c,p,db,docs,pack:await c.verifyPack(c.file)};
@@ -368,7 +372,8 @@ test('permits survive backup and restore, while old v2 backups still open',async
   const checksum=await c.packDigest(legacy);
   const verified=await c.verifyPack({text:async()=>JSON.stringify({...legacy,checksum})});
   await c.restoreCopy(db,{email:'owner',name:'PM'},verified);
-  docs.set('projects/a/plans/PL-1',{status:'approved',attachments:['image']});
+  const legacyRisk=['步驟','危害','高','措施','低','負責人'];
+  docs.set('projects/a/plans/PL-1',{type:'lifting',status:'approved',attachments:['image'],risks:[legacyRisk]});
   docs.set('projects/a/permits/LT-1',{type:'lifting',status:'approved',diagram:'drawing'});
   await c.exportEnterpriseHandoverPack();
   const updated=await c.verifyPack(c.file);
@@ -376,6 +381,8 @@ test('permits survive backup and restore, while old v2 backups still open',async
   assert.equal(updated.counts.permits,1);
   await c.restoreCopy(db,{email:'owner',name:'PM'},updated);
   assert.equal(docs.get('projects/copy/plans/PL-1').attachments[0],'image');
+  assert.deepEqual(Array.from(docs.get('projects/copy/plans/PL-1').risks[0].values),legacyRisk);
+  assert.deepEqual(docs.get('projects/a/plans/PL-1').risks,[legacyRisk]);
   assert.deepEqual({...docs.get('projects/copy/permits/LT-1')},docs.get('projects/a/permits/LT-1'));
 });
 test('enterprise PDF parts stay in complete v5 backups, restore and archived deletion',async()=>{

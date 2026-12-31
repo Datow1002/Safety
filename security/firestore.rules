@@ -98,7 +98,7 @@ service cloud.firestore {
       allow delete: if removeArchived();
     }
     function planPath(id) { return /databases/$(database)/documents/projects/$(projectId)/plans/$(id); }
-    function approvedPlan(d) { return d.get('planId','') == '' || (d.planId is string && get(planPath(d.planId)).data.status == 'approved' && get(planPath(d.planId)).data.type == d.type); }
+    function approvedPlan(d) { return d.get('planId','') == '' || (d.planId is string && get(planPath(d.planId)).data.status == 'approved' && !fieldLibraryDoc(get(planPath(d.planId)).data) && get(planPath(d.planId)).data.type == d.type); }
     function noticeDoc(d) { return d.get('kind','') == 'contractor-prework-notice-v1' || d.get('type','') == 'contractor-notice'; }
     function noticeShape(d,id) {
       let prior = d.get('previousId','');
@@ -237,7 +237,98 @@ service cloud.firestore {
           && ![d.meetingDate,d.meetingTime,d.location,d.hostCompany,d.organizer,d.siteLead,d.scope,d.sourceContext].hasAny(['']))
         ) && coordinationSources(d) && coordinationParticipants(d) && coordinationDecisions(d);
     }
-    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d) && !qualificationDoc(d) && !coordinationDoc(d); }
+    function fieldLibraryDoc(d) {
+      return d.get('kind','') in ['field-form-template-v1','field-form-record-v1'] ||
+        d.get('type','') in ['field-form-template','field-form-record'] || d.get('id','').matches('(FT|FF)-[a-f0-9]{32}');
+    }
+    function fieldBuiltin(id) { return id in ['builtin-scaffold','builtin-ladder','builtin-electric','builtin-tools','builtin-ppe','builtin-housekeeping','builtin-fire','builtin-weather','builtin-handoff','builtin-entry','builtin-training','builtin-near-miss']; }
+    function fieldSchema(d) {
+      let n=d.labels.size();
+      return d.labels is list && d.kinds is list && d.required is list && n>=1 && n<=12
+        && d.kinds.size()==n && d.required.size()==n && !d.labels.hasAny([''])
+        && d.labels.join('|').size()<=850 && d.kinds.hasOnly(['short','long','date','result'])
+        && d.required.hasOnly([true,false]);
+    }
+    function fieldBase(d,id) {
+      return d.id==id && d.author==request.auth.uid && d.submittedBy==email() && d.formAt is number
+        && d.title is string && d.title.size()>0 && d.title.size()<=100
+        && d.category is string && d.category.size()>0 && d.category.size()<=40 && fieldSchema(d);
+    }
+    function fieldTemplatePrior(d) {
+      return d.previousId=='' || fieldBuiltin(d.previousId) ? d.version==1 :
+        d.previousId.matches('FT-[a-f0-9]{32}') && get(planPath(d.previousId)).data.kind=='field-form-template-v1'
+        && d.version==get(planPath(d.previousId)).data.version+1;
+    }
+    function validFieldTemplate(d,id) {
+      return id.matches('FT-[a-f0-9]{32}') && d.kind=='field-form-template-v1' && d.type=='field-form-template' && d.status=='template'
+        && d.keys().size()==14 && d.keys().hasOnly(['id','kind','type','status','title','category','previousId','version','formAt','author','submittedBy','labels','kinds','required'])
+        && d.version is int && fieldBase(d,id) && fieldTemplatePrior(d);
+    }
+    function fieldTemplateSnapshot(d) {
+      let id=d.templateId;
+      return fieldBuiltin(id) ? d.templateVersion==1 :
+        id.matches('FT-[a-f0-9]{32}') && fieldCustomSnapshot(d,get(planPath(id)).data);
+    }
+    function fieldCustomSnapshot(d,t) {
+      return t.kind=='field-form-template-v1' && t.type=='field-form-template' && t.version==d.templateVersion
+        && t.title==d.title && t.category==d.category && t.labels==d.labels && t.kinds==d.kinds && t.required==d.required;
+    }
+    function fieldAttachment(a) {
+      return (a is string && a.size()>30 && a.size()<=215040 && a.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}')) ||
+        (a is map && a.keys().size()==6 && a.keys().hasOnly(['kind','fileId','name','size','sha256','parts'])
+         && qualificationManifest(a) && a.name is string && a.name.size()<=68 && a.sha256.matches('[a-f0-9]{64}'));
+    }
+    function fieldAttachments(d) {
+      let a=d.attachments;
+      let n=a.size();
+      return a is list && n<=2 && (n<1||fieldAttachment(a[0])) && (n<2||fieldAttachment(a[1]))
+        && (n>0 && a[0] is map ? a[0].size : 0)+(n>1 && a[1] is map ? a[1].size : 0)<=5242880;
+    }
+    function fieldComplete(d) {
+      let n=d.values.size();
+      let r=d.required;
+      let v=d.values;
+      return r.hasOnly([true]) ? !v.hasAny(['']) :
+        (n<1||!r[0]||v[0]!='')&&(n<2||!r[1]||v[1]!='')&&(n<3||!r[2]||v[2]!='')&&(n<4||!r[3]||v[3]!='')&&
+        (n<5||!r[4]||v[4]!='')&&(n<6||!r[5]||v[5]!='')&&(n<7||!r[6]||v[6]!='')&&(n<8||!r[7]||v[7]!='')&&
+        (n<9||!r[8]||v[8]!='')&&(n<10||!r[9]||v[9]!='')&&(n<11||!r[10]||v[10]!='')&&(n<12||!r[11]||v[11]!='');
+    }
+    function fieldInk(v) { return v is string && v.size()>30 && v.size()<=90000 && v.matches('data:image/png;base64,[A-Za-z0-9+/]+={0,2}'); }
+    function fieldRecordValues(d) {
+      return d.values is list && d.values.size()==d.labels.size() && d.values.join('|').size()<=18012
+        && d.date.matches('(|[0-9]{4}-[0-9]{2}-[0-9]{2})') && d.notes is string && d.notes.size()<=1500
+        && fieldAttachments(d) && ((d.status=='draft' && d.confirmed==false && d.ink=='') ||
+          (d.status=='pending' && d.confirmed==true && d.date!='' && fieldInk(d.ink) && fieldComplete(d)));
+    }
+    function validFieldRecord(d,id) {
+      return id.matches('FF-[a-f0-9]{32}') && d.kind=='field-form-record-v1' && d.type=='field-form-record'
+        && d.keys().size()==27 && d.keys().hasOnly(['id','kind','type','status','title','category','templateId','templateVersion','labels','kinds','required','values','date','notes','attachments','author','submittedBy','submittedAt','project','projectCode','formAt','previousId','confirmed','ink','review','reviewInk','reviewer'])
+        && d.project==p().name && d.projectCode==p().get('code','')
+        && fieldBase(d,id) && d.templateVersion is int && d.submittedAt is string && d.submittedAt.size()<=50
+        && d.previousId.matches('(|FF-[a-f0-9]{32})') && d.review=='' && d.reviewInk=='' && d.reviewer==''
+        && fieldTemplateSnapshot(d) && fieldRecordValues(d);
+    }
+    function fieldDraftEdit(old,d) {
+      return old.status=='draft' && old.author==request.auth.uid && old.submittedBy==email() && d.formAt>old.formAt
+        && d.diff(old).affectedKeys().hasOnly(['status','values','date','notes','attachments','confirmed','ink','formAt']) && fieldRecordValues(d);
+    }
+    function fieldReview(old,d) {
+      return old.kind=='field-form-record-v1' && old.type=='field-form-record' && old.status=='pending'
+        && d.status in ['approved','rejected'] && d.formAt>old.formAt && d.reviewer==email()
+        && d.review is string && d.review.size()>0 && d.review.size()<=1500 && fieldInk(d.reviewInk)
+        && d.diff(old).affectedKeys().hasOnly(['status','review','reviewInk','reviewer','formAt']) && manage(p());
+    }
+    function fieldManifestMatches(f,d) {
+      return f is map && f.kind=='work-plan-pdf-v1' && manifestMatches(f,d);
+    }
+    function fieldChunk(d,id,parent) {
+      return parent.kind=='field-form-record-v1' && parent.status in ['draft','pending'] && parent.author==request.auth.uid
+        && d.fileId.matches('PDF-[a-f0-9]{32}') && d.index is int && d.index>=0 && d.index<10
+        && d.parts is int && id==d.fileId+'-0'+string(d.index) && d.data.size()>0 && d.data.matches('[A-Za-z0-9+/]+={0,2}')
+        && d.keys().hasOnly(['kind','fileId','index','parts','data','planId','status','submittedBy'])
+        && ((parent.attachments.size()>0 && fieldManifestMatches(parent.attachments[0],d))||(parent.attachments.size()>1 && fieldManifestMatches(parent.attachments[1],d)));
+    }
+    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d) && !qualificationDoc(d) && !coordinationDoc(d) && !fieldLibraryDoc(d); }
     function workPlanDraft(d,id) {
       return planDoc(d) && d.id == id && d.type in ['lifting','moving','confined','height','hotwork','panel-loto','excavation','article213']
         && d.status == 'draft' && d.author == request.auth.uid && d.submittedBy == email()
@@ -267,6 +358,8 @@ service cloud.firestore {
       allow create: if coordinationDoc(request.resource.data) && coordinationAccess() && validCoordination(request.resource.data,planId);
       // Separate reserved types so a large permitted ledger does not evaluate unrelated workflows.
       allow create: if importCopy();
+      allow create: if request.resource.data.get('kind','')=='field-form-template-v1' && coordinationAccess() && manage(p()) && validFieldTemplate(request.resource.data,planId);
+      allow create: if request.resource.data.get('kind','')=='field-form-record-v1' && coordinationAccess() && validFieldRecord(request.resource.data,planId);
       allow create: if qualificationDoc(request.resource.data) && writeProject() && manage(p())
         && request.resource.data.version == 1 && validQualification(request.resource.data,planId);
       allow create: if noticeDoc(request.resource.data) && writeProject() && validNotice(request.resource.data,planId);
@@ -275,14 +368,17 @@ service cloud.firestore {
         && request.resource.data.submittedBy == email() && request.resource.data.id == planId
         && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '';
       allow create: if request.resource.data.get('kind','') == 'work-plan-pdf-chunk-v1'
-        && !noticeDoc(request.resource.data) && !qualificationDoc(request.resource.data) && !coordinationDoc(request.resource.data)
+        && !noticeDoc(request.resource.data) && !qualificationDoc(request.resource.data) && !coordinationDoc(request.resource.data) && !fieldLibraryDoc(request.resource.data)
         && request.resource.data.planId is string && request.resource.data.status == 'pending'
         && writeProject() && request.resource.data.submittedBy == email()
         && getAfter(planPath(request.resource.data.planId)).data.submittedBy == email()
         && request.resource.data.data is string && request.resource.data.data.size() <= 700000
-        && (getAfter(planPath(request.resource.data.planId)).data.status == 'pending'
+        && ((getAfter(planPath(request.resource.data.planId)).data.status == 'pending' && !fieldLibraryDoc(getAfter(planPath(request.resource.data.planId)).data))
+          || (getAfter(planPath(request.resource.data.planId)).data.get('kind','') == 'field-form-record-v1' && fieldChunk(request.resource.data,planId,getAfter(planPath(request.resource.data.planId)).data))
           || (getAfter(planPath(request.resource.data.planId)).data.status == 'qualification' && qualificationChunk(request.resource.data,planId,getAfter(planPath(request.resource.data.planId)).data))
           || (getAfter(planPath(request.resource.data.planId)).data.status == 'draft' && planDoc(getAfter(planPath(request.resource.data.planId)).data) && planDraftOwner(getAfter(planPath(request.resource.data.planId)).data)));
+      allow update: if resource.data.get('kind','')=='field-form-record-v1' && coordinationAccess() && fieldDraftEdit(resource.data,request.resource.data);
+      allow update: if resource.data.get('kind','')=='field-form-record-v1' && coordinationAccess() && fieldReview(resource.data,request.resource.data);
       allow update: if coordinationDoc(resource.data) && coordinationAccess() && resource.data.status == 'draft'
         && request.resource.data.updatedAt > resource.data.updatedAt
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id','kind','type','author','submittedBy','submittedAt','sourceRefs'])
