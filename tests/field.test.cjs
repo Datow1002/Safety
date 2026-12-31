@@ -1764,6 +1764,8 @@ test('contractor prework notice is independent from TBM and preserves both signe
   assert.equal(await modal.locator('canvas[data-ink=true]').count(),2,'read-only example does not change signature state');
   await modal.locator('[name=hazards]').fill('變更後的測試危害');
   assert.equal(await modal.locator('canvas[data-ink=true]').count(),0,'any changed text invalidates both signatures');
+  assert.equal(await modal.locator('[name=confirmed]').isChecked(),false);
+  await modal.locator('[name=confirmed]').check();
   await ink(p,'permit-noticeIssuer');await ink(p,'permit-noticeRecipient');
   await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
   const row=await p.evaluate(()=>[...qaPlanRows.values()][0]);assert.equal(row.status,'signed');assert.equal(row.kind,'contractor-prework-notice-v1');assert.equal(row.hazards,'變更後的測試危害');
@@ -2145,4 +2147,109 @@ test('enterprise plan and permit creation tiles share order, icons and responsiv
     assert.equal(plans.overflow,false);assert.equal(permits.overflow,false);
     assert.ok(await p.getByText('從核准作業計畫直接開許可',{exact:true}).isVisible());
   }
+});
+
+test('notice cloud drafts resume across devices, preserve exact issuer ink, print paper, and finalize only after recipient signature',async t=>{
+  const p=await permitFixture(t);
+  const currentBefore=await p.evaluate(()=>JSON.stringify(currentMeeting));
+  await p.evaluate(()=>setEnterpriseSubTab('notices'));
+  await p.getByRole('button',{name:'建立承攬商告知單',exact:true}).click();
+  const modal=p.locator('.work-plan-dialog');
+  const save=modal.getByRole('button',{name:'儲存草稿／待簽認'});
+  const submit=modal.locator('[type=submit]');
+  await modal.locator('[name=task]').fill('未填完草稿');
+  await save.click();await modal.waitFor({state:'hidden'});
+  let row=await p.evaluate(()=>[...qaPlanRows.values()][0]);
+  assert.equal(row.status,'draft');assert.equal(row.issuerInk,'');assert.equal(row.recipientInk,'');assert.equal(row.confirmed,false);
+  assert.equal(row.task,'未填完草稿');assert.equal(row.location,'');
+  const record=p.locator('#enterpriseProjectsMount .permit-row').filter({hasText:row.id});
+  assert.match(await record.innerText(),/未簽認草稿/);
+  assert.equal(await record.getByRole('button',{name:'帶入 TBM',exact:true}).count(),0);
+  assert.equal(await record.getByRole('button',{name:'依此重開新版',exact:true}).count(),0);
+  const draftPdf=p.waitForEvent('download');await record.getByRole('button',{name:'下載 A4（紙本）',exact:true}).click();
+  assert.equal((await draftPdf).suggestedFilename(),row.id+'-草稿未填完.pdf');
+  await p.evaluate(()=>{enterpriseState.user={uid:'other',email:'worker@example.test',name:'另一人'};setEnterpriseSubTab('notices');});
+  assert.equal(await record.getByRole('button',{name:'續填／簽認',exact:true}).count(),0);
+  await p.evaluate(()=>{enterpriseState.user={uid:'pm',email:'lead@example.test',name:'王工'};setEnterpriseSubTab('notices');});
+  await record.getByRole('button',{name:'續填／簽認',exact:true}).click();await modal.waitFor();
+  assert.equal(await modal.locator('[name=task]').inputValue(),'未填完草稿');
+  assert.equal(await modal.locator('[name=location]').inputValue(),'');
+  for(const el of await modal.locator('input[type=text],textarea').all()){
+    if(!await el.inputValue())await el.fill('實際測試承攬安全事項');
+  }
+  await modal.locator('[name=recipientRole]').selectOption('承攬人代表人');
+  await modal.locator('[name=method]').selectOption('書面／電子文件');
+  await modal.locator('[name=contractDate]').fill('2026-12-31');
+  await modal.locator('[name=noticeDate]').fill('2026-12-31');await modal.locator('[name=noticeTime]').fill('08:00');
+  await modal.locator('[name=startDate]').fill('2027-01-01');await modal.locator('[name=startTime]').fill('08:00');
+  await ink(p,'permit-noticeIssuer');
+  await save.click();await modal.waitFor({state:'hidden'});
+  let pending=await p.evaluate(id=>qaPlanRows.get(id),row.id);
+  assert.equal(pending.status,'waiting-recipient');assert.equal(pending.confirmed,false);assert.equal(pending.recipientInk,'');
+  assert.match(pending.issuerInk,/^data:image\/png;base64,/);
+  assert.equal(pending.submittedAt,row.submittedAt);assert.ok(pending.updatedAt>row.updatedAt);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),1);
+  assert.match(await record.innerText(),/待承攬商簽認/);
+  assert.equal(await record.getByRole('button',{name:'帶入 TBM',exact:true}).count(),0);
+  // PDF generation captures the exact issuer PNG and a true paper signature blank for recipient.
+  await p.evaluate(()=>{const original=html2canvas;window.qaNoticePrint=[];html2canvas=(el,opts)=>{qaNoticePrint.push({text:el.innerText,images:[...el.querySelectorAll('img')].map(i=>[i.alt,i.getAttribute('src')])});return original(el,opts);};});
+  const paper=p.waitForEvent('download',{timeout:30000});await record.getByRole('button',{name:'下載 A4（紙本）',exact:true}).click();
+  assert.equal((await paper).suggestedFilename(),row.id+'-待紙本簽認.pdf');
+  const rendered=await p.evaluate(()=>qaNoticePrint);
+  assert.match(rendered.map(x=>x.text).join('\n'),/待承攬商紙本親簽/);
+  assert.match(rendered.map(x=>x.text).join('\n'),/待紙本親簽：/);
+  assert.ok(rendered.flatMap(x=>x.images).some(([alt,src])=>alt==='交付承攬方告知人簽名'&&src===pending.issuerInk));
+  assert.ok(!rendered.flatMap(x=>x.images).some(([alt])=>alt==='承攬商代表人／代理人簽名'));
+  assert.deepEqual(await p.evaluate(id=>qaPlanRows.get(id),row.id),pending);
+  await record.getByRole('button',{name:'續填／簽認',exact:true}).click();await modal.waitFor();
+  assert.equal(await modal.locator('[data-saved-notice-label]').isVisible(),true);
+  assert.equal(await modal.locator('#permit-noticeIssuer').isVisible(),false);
+  assert.equal(await modal.locator('img[alt="原告知人簽名"]').getAttribute('src'),pending.issuerInk);
+  assert.equal(await modal.locator('[name=noticeTime]').inputValue(),'08:00');
+  await modal.locator('[name=hazards]').fill('異動後危害');
+  assert.equal(await modal.locator('[data-saved-notice-label]').isVisible(),false);
+  assert.equal(await modal.locator('#permit-noticeIssuer').isVisible(),true);
+  await save.click();await modal.waitFor({state:'hidden'});
+  row=await p.evaluate(id=>qaPlanRows.get(id),row.id);
+  assert.equal(row.status,'draft');assert.equal(row.issuerInk,'');assert.equal(row.hazards,'異動後危害');
+  await record.getByRole('button',{name:'續填／簽認',exact:true}).click();await modal.waitFor();
+  await ink(p,'permit-noticeIssuer');await save.click();await modal.waitFor({state:'hidden'});
+  pending=await p.evaluate(id=>qaPlanRows.get(id),row.id);
+  await record.getByRole('button',{name:'續填／簽認',exact:true}).click();await modal.waitFor();
+  await modal.locator('[name=confirmed]').check();
+  await submit.click();assert.match(await modal.locator('[role=alert]').innerText(),/簽名/);
+  await ink(p,'permit-noticeRecipient');
+  await p.evaluate(id=>{const old=qaPlanRows.get(id);qaPlanRows.set(id,{...old,updatedAt:old.updatedAt+1});},row.id);
+  await submit.click();assert.match(await modal.locator('[role=alert]').innerText(),/其他裝置修改/);
+  assert.equal((await p.evaluate(id=>qaPlanRows.get(id),row.id)).status,'waiting-recipient');
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await record.getByRole('button',{name:'續填／簽認',exact:true}).click();await modal.waitFor();
+  await ink(p,'permit-noticeRecipient');
+  // Confirmation checkbox is allowed AFTER signatures because it doesn't modify the notice content.
+  await modal.locator('[name=confirmed]').check();
+  await submit.click();await modal.waitFor({state:'hidden'});
+  const final=await p.evaluate(id=>qaPlanRows.get(id),row.id);
+  assert.equal(final.status,'signed');assert.equal(final.confirmed,true);
+  assert.equal(final.issuerInk,pending.issuerInk);assert.match(final.recipientInk,/^data:image\/png;base64,/);
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),1);
+  assert.equal(await record.getByRole('button',{name:'續填／簽認',exact:true}).count(),0);
+  assert.equal(await record.getByRole('button',{name:'帶入 TBM',exact:true}).count(),1);
+  assert.equal(await p.evaluate(()=>JSON.stringify(currentMeeting)),currentBefore);
+  // Exercise the final exact-version transaction used only after explicit remote receipt review.
+  const remote=await p.evaluate(async({pending,ink})=>{
+    const id='CN-11111111111111111111111111111111';
+    const old={...pending,id};qaPlanRows.set(id,old);
+    const keys=['task','location','issuerCompany','issuerName','issuerRole','contractor','recipientName','recipientRole','method','contractDate','noticeDate','noticeTime','startDate','startTime','scope','environment','assessmentRef','hazards','controls','followup','emergency'];
+    const snap=JSON.stringify([old.project,old.projectCode,...keys.map(k=>old[k])]);
+    const results=[];
+    for(const [version,content] of [[old.updatedAt+1,snap],[old.updatedAt,snap+'x']]){
+      try{await workPermits.notices.completeRemote(id,version,content,ink);results.push(false);}catch(_){results.push(true);}
+    }
+    const row=await workPermits.notices.completeRemote(id,old.updatedAt,snap,ink);
+    try{await workPermits.notices.completeRemote(id,old.updatedAt,snap,ink);results.push(false);}catch(_){results.push(true);}
+    return {results,row};
+  },{pending,ink:final.recipientInk});
+  assert.deepEqual(remote.results,[true,true,true]);
+  assert.equal(remote.row.status,'signed');assert.equal(remote.row.issuerInk,pending.issuerInk);
+  assert.equal(remote.row.recipientInk,final.recipientInk);
 });

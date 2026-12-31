@@ -100,26 +100,43 @@ service cloud.firestore {
     function planPath(id) { return /databases/$(database)/documents/projects/$(projectId)/plans/$(id); }
     function approvedPlan(d) { return d.get('planId','') == '' || (d.planId is string && get(planPath(d.planId)).data.status == 'approved' && get(planPath(d.planId)).data.type == d.type); }
     function noticeDoc(d) { return d.get('kind','') == 'contractor-prework-notice-v1' || d.get('type','') == 'contractor-notice'; }
-    function validNotice(d,id) {
+    function noticeShape(d,id) {
       let prior = d.get('previousId','');
       return d.keys().size() == 35 && d.keys().hasOnly(['id','kind','type','status','project','projectCode','previousId','author','submittedBy','submittedAt','updatedAt','task','location','issuerCompany','issuerName','issuerRole','contractor','recipientName','recipientRole','method','contractDate','noticeDate','noticeTime','startDate','startTime','scope','environment','assessmentRef','hazards','controls','followup','emergency','issuerInk','recipientInk','confirmed'])
         && id.matches('CN-[a-f0-9]{32}') && d.id == id && d.kind == 'contractor-prework-notice-v1' && d.type == 'contractor-notice'
-        && d.status == 'signed' && d.confirmed == true && d.author == request.auth.uid && d.submittedBy == email()
-        && prior is string && (prior == '' || (prior != id && prior.matches('CN-[a-f0-9]{32}') && get(planPath(prior)).data.kind == 'contractor-prework-notice-v1'))
-        && d.recipientRole in ['承攬人代表人','承攬人授權代理人（含工作場所負責人）'] && d.method in ['書面／電子文件','協商會議紀錄']
-        && d.recipientName is string && d.recipientName.size() > 0 && d.recipientName.size() <= 180
-        && d.contractor is string && d.contractor.size() > 0 && d.contractor.size() <= 180
-        && d.issuerName is string && d.issuerName.size() > 0 && d.issuerName.size() <= 180
-        && d.assessmentRef is string && d.assessmentRef.size() > 0 && d.assessmentRef.size() <= 1000
-        && d.hazards is string && d.hazards.size() > 0 && d.hazards.size() <= 1000
-        && d.controls is string && d.controls.size() > 0 && d.controls.size() <= 1000
-        && d.issuerInk is string && d.issuerInk.size() > 30 && d.issuerInk.size() <= 400000 && d.issuerInk.matches('data:image/png;base64,.*')
-        && d.recipientInk is string && d.recipientInk.size() > 30 && d.recipientInk.size() <= 400000 && d.recipientInk.matches('data:image/png;base64,.*')
+        && d.author == request.auth.uid && d.submittedBy == email()
+        && prior is string && (prior == '' || (prior != id && prior.matches('CN-[a-f0-9]{32}') && get(planPath(prior)).data.kind == 'contractor-prework-notice-v1' && get(planPath(prior)).data.status == 'signed'))
+        && d.recipientRole in ['', '承攬人代表人','承攬人授權代理人（含工作場所負責人）'] && d.method in ['', '書面／電子文件','協商會議紀錄']
+        && d.recipientName is string && d.recipientName.size() <= 180 && d.contractor is string && d.contractor.size() <= 180
+        && d.issuerName is string && d.issuerName.size() <= 180
+        && d.assessmentRef is string && d.assessmentRef.size() <= 1000 && d.hazards is string && d.hazards.size() <= 1000 && d.controls is string && d.controls.size() <= 1000
         && d.project is string && d.projectCode is string && d.submittedAt is string
         && d.task is string && d.location is string && d.issuerCompany is string && d.issuerRole is string
         && d.scope is string && d.environment is string && d.followup is string && d.emergency is string
         && d.contractDate is string && d.noticeDate is string && d.noticeTime is string && d.startDate is string && d.startTime is string
         && d.updatedAt is number;
+    }
+    function noticeInk(ink) {
+      return ink is string && ink.size() > 30 && ink.size() <= 400000 && ink.matches('data:image/png;base64,.*');
+    }
+    function noticeComplete(d) {
+      return ![d.task,d.location,d.issuerCompany,d.issuerName,d.issuerRole,d.contractor,d.recipientName,d.recipientRole,d.method,d.contractDate,d.noticeDate,d.noticeTime,d.startDate,d.startTime,d.scope,d.environment,d.assessmentRef,d.hazards,d.controls,d.followup,d.emergency].hasAny(['']);
+    }
+    function noticeState(d) {
+      return (d.status == 'draft' && d.confirmed == false && d.issuerInk == '' && d.recipientInk == '')
+        || (d.status == 'waiting-recipient' && d.confirmed == false && noticeInk(d.issuerInk) && d.recipientInk == '' && noticeComplete(d))
+        || (d.status == 'signed' && d.confirmed == true && noticeInk(d.issuerInk) && noticeInk(d.recipientInk) && noticeComplete(d));
+    }
+    function validNotice(d,id) { return noticeShape(d,id) && noticeState(d); }
+    // Draft editing is restricted to the original author and optimistic version. A
+    // retained issuer PNG is bound to the exact original notice content.
+    function noticeDraftChange(old,d,id) {
+      let changes = d.diff(old).affectedKeys();
+      return old.status in ['draft','waiting-recipient']
+        && old.author == request.auth.uid && old.submittedBy == email()
+        && d.updatedAt > old.updatedAt && !changes.hasAny(['id','kind','type','author','submittedBy','submittedAt','previousId'])
+        && (old.status != 'waiting-recipient' || old.issuerInk != d.issuerInk || changes.hasOnly(['status','recipientInk','confirmed','updatedAt']))
+        && validNotice(d,id);
     }
     function qualificationDoc(d) { return d.get('kind','') == 'qualification-ledger-v1' || d.get('type','') == 'qualification-ledger'; }
     // Full PDF format, byte count and SHA-256 are verified by the browser before a reference is used.
@@ -181,6 +198,7 @@ service cloud.firestore {
         && request.resource.data.data is string && request.resource.data.data.size() <= 700000
         && (getAfter(planPath(request.resource.data.planId)).data.status == 'pending'
           || qualificationChunk(request.resource.data,planId,getAfter(planPath(request.resource.data.planId)).data));
+      allow update: if noticeDoc(resource.data) && writeProject() && noticeDraftChange(resource.data,request.resource.data,planId);
       allow update: if qualificationDoc(resource.data) && writeProject() && manage(p())
         && request.resource.data.category == resource.data.category && request.resource.data.version == resource.data.version+1
         && validQualification(request.resource.data,planId);
