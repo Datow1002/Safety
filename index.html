@@ -17000,7 +17000,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     bindWorkPlanExample(form,'article213',presets);
     bindPlanLivePreview(form,project,user,id,'article213',title,previous,()=>presets.map(p=>({label:p.name,value:p.scope})),'企業內部核備');
   }
-  function sections(row) {
+  function sections(row,paper=false) {
     const line = (key,value) => `<div><strong>${esc(key)}</strong><span>${esc(value)}</span></div>`;
     const image = (label,url) => imageSource(url) ?
       `<div class="plan-image"><strong>${esc(label)}</strong><img src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
@@ -17017,7 +17017,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
       ['附件',((row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
         line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : (row.previewFiles?.length?[]:[line('附件','無補充附件')])).concat((row.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),(row.previewPhotos||[]).map((url,i)=>image('本次選取的照片 '+(i+1)+'（尚未儲存）',url)))],
-      ['簽核紀錄',[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt),signatureLine('編製人簽名',row.plannerInk),
+      ['簽核紀錄',[...(paper?[]:[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt)]),signatureLine('編製人簽名',row.plannerInk),
         line('專案審核',row.status==='draft'?'未送審草稿，無有效簽名':row.review || '待審核'),signatureLine('主管簽名',row.reviewInk),workPaperReviewHtml()]],
     ];
   }
@@ -17036,7 +17036,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       return result;
     };
     let riskIndex=0;
-    return sections(row).map(([heading,rows])=>[heading,rows.flatMap(html=>{
+    return sections(row,true).map(([heading,rows])=>[heading,rows.flatMap(html=>{
       if(!html)return [];
       const template=document.createElement('template');template.innerHTML=html;
       const block=template.content.firstElementChild;

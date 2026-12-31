@@ -1189,6 +1189,17 @@ test('work plans preserve reviewed revisions, generate A4 sections and flow thro
   assert.ok(uploaded.parts.every(part=>!Object.hasOwn(part,'updatedAt')));
   await p.getByText('檢視與審核',{exact:true}).click();
   assert.match(await modal.innerText(),/QA-機具檢查證明.pdf/);
+  // Internal audit remains visible; only the printed account row is removed.
+  assert.equal(await modal.getByText('編製',{exact:true}).count(),1);
+  assert.match(await modal.innerText(),/lead@example\.test/);
+  const paperVerification=await p.evaluate(async row=>{
+    const pages=await workPermits.plans.buildPlanPdfBlob(row,()=>true,true);
+    const parsed=pages.map(page=>{const el=document.createElement('template');el.innerHTML=page;return el.content;});
+    const text=parsed.map(el=>el.textContent).join(' ');
+    return {text,labels:parsed.flatMap(el=>[...el.querySelectorAll('strong')].map(x=>x.textContent)),plannerSig:parsed.some(el=>!!el.querySelector('img[alt="編製人簽名"]'))};
+  },uploaded.plan);
+  assert.ok(!paperVerification.labels.includes('編製'));assert.doesNotMatch(paperVerification.text,/lead@example\.test/);
+  assert.equal(paperVerification.plannerSig,true);assert.match(paperVerification.text,/專案審核/);assert.match(paperVerification.text,/業主／監造紙本簽核/);
   const rawDownload=p.waitForEvent('download');
   await modal.getByRole('button',{name:'下載原始 PDF：QA-機具檢查證明.pdf'}).click();
   const rawPdf=await rawDownload;
@@ -3673,6 +3684,10 @@ test('desktop professional workbench A4 follows each editable document, switches
   await modal.locator('[name=task]').fill('QA 計畫書即時預覽');
   await paper.getByText('QA 計畫書即時預覽',{exact:true}).first().waitFor();
   assert.match(await modal.locator('.work-live-editor-preview').innerText(),/未送審/);
+  assert.equal(await paper.getByText('編製',{exact:true}).count(),0);
+  assert.match(await paper.innerText(),/專案審核/);
+  assert.match(await paper.innerText(),/業主／監造紙本簽核/);
+  assert.doesNotMatch(await paper.innerText(),/lead@example\.test/);
   await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
   await paper.locator('img[alt="現場配置圖"]').waitFor();
   await modal.getByRole('button',{name:'關閉',exact:true}).click();
