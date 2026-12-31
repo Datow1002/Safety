@@ -368,8 +368,14 @@ test('QR cross-device recovery preserves same-key link and refuses missing or co
   assert.match(await p.innerText('#guestQrCodeBox'),/金鑰不一致|同步原金鑰/);
   assert.equal(writes(),before);
   assert.ok(await p.isDisabled('[onclick="copyGuestSignLink()"]'));
+  const preflightStart=state.calls.length;
   await p.evaluate(()=>{currentMeeting.relayKey='';currentMeeting.relayPublished=false;return publishBrief()});
   assert.match(await p.innerText('#guestQrCodeBox'),/沒有原加密金鑰/);
+  if(await p.evaluate(()=>Date.now()>=LEGACY_RELAY_READ_END)){
+    const calls=state.calls.slice(preflightStart);
+    assert.ok(calls.some(c=>c[0]==='GET'&&c[1].includes('tbm_relay_index')),'after cutoff use authenticated reservation');
+    assert.ok(!calls.some(c=>c[1].includes('tbm_briefs')||c[0]==='PUT'),'no legacy lookup, replacement key or reservation write');
+  }
   assert.equal(await p.evaluate(()=>currentMeeting.relayKey),'');
   assert.equal(writes(),before);
   await p.evaluate(key=>{currentMeeting.relayKey=key;currentMeeting.relayPublished=true},session.key);
