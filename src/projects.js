@@ -1169,7 +1169,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       + rows.inspections.reduce((n,r) => n + Number(!!r.data.beforePhoto) + Number(!!r.data.afterPhoto), 0);
     return counts;
   }
-  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; const forms=rows?.plans?.filter(row=>typeof isFieldRecord==='function'&&(isFieldRecord(row.data)||isFieldTemplate(row.data))).length||0; const trackers=rows?.plans?.filter(row=>isOwnerSubmission(row.data)).length||0; const draftPlans=rows?.plans?.filter(row=>Object.hasOwn(WORK_PLANS,row.data?.type)&&row.data.status==='draft').length||0; const draftPermits=rows?.permits?.filter(row=>isPermitDraft(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords-draftPlans-forms-trackers}（另計畫草稿 ${draftPlans}）、共同作業協調 ${coords}、範本庫／表單 ${forms}、送審追蹤歷程 ${trackers}、資格台帳 ${quals}、許可 ${(c.permits || 0)-draftPermits}（另許可草稿 ${draftPermits}）、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
+  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; const forms=rows?.plans?.filter(row=>typeof isFieldRecord==='function'&&(isFieldRecord(row.data)||isFieldTemplate(row.data))).length||0; const trackers=rows?.plans?.filter(row=>isOwnerSubmission(row.data)).length||0; const draftPlans=rows?.plans?.filter(row=>Object.hasOwn(WORK_PLANS,row.data?.type)&&row.data.status==='draft').length||0; const purgedNotices=rows?.plans?.filter(row=>isContractorNotice(row.data)&&row.data.status==='purged').length||0; const draftPermits=rows?.permits?.filter(row=>isPermitDraft(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords-draftPlans-forms-trackers-purgedNotices}（另計畫草稿 ${draftPlans}${purgedNotices?'、告知刪除稽核 '+purgedNotices:''}）、共同作業協調 ${coords}、範本庫／表單 ${forms}、送審追蹤歷程 ${trackers}、資格台帳 ${quals}、許可 ${(c.permits || 0)-draftPermits}（另許可草稿 ${draftPermits}）、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
   async function readPackRows(ref) {
     const rows = {};
     for (const key of packKeys) {
@@ -1453,7 +1453,48 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   function projectDraftRevision(kind,row){
     return kind==='permit'?row.version:kind==='form'?row.formAt:row.updatedAt;
   }
+  // Only a PM/admin may erase a voided issuer-only TEST/incorrectly created
+  // notice, following an explicit non-delivery attestation. Retain an immutable
+  // minimal marker (no signatures, names or contents) at the original path.
+  async function purgeVoidedNotice(id){
+    const p=getProj(),u=ent.user,db=getDb();
+    const local=ent.plans.find(row=>row.id===id);
+    if(!p||!u||!db||!window.isEnterprisePlanActive()||!isPmOrAdmin(p)||isArchived(p)||p.deleting||p.restoreInProgress||!isPurgeableVoidedNotice(local))
+      return showToast('僅專案負責人／管理員可永久刪除已作廢的未回簽誤建單。','warning');
+    const same=()=>ent.user?.uid===u.uid&&ent.user?.email===u.email&&getProj()?.id===p.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&isPmOrAdmin(getProj())&&!isArchived(getProj())&&!getProj()?.deleting&&!getProj()?.restoreInProgress;
+    const lock=u.uid+'|'+p.id+'|'+id;
+    if(deletingDrafts.has(lock))return;deletingDrafts.add(lock);
+    try{
+      const doc=db.collection('projects').doc(p.id).collection('plans').doc(id);
+      const snap=await doc.get({source:'server'}),row=snap.data();
+      if(!same()||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!isPurgeableVoidedNotice(row)||packJson(row)!==packJson(local))
+        throw Error('作廢單已異動或無法確認最新狀態，請重新整理。');
+      const qrActive=()=>[row.author,u.uid].some(uid=>sessionStorage.getItem('safesite-cn-qr-v1:'+uid+':'+p.id+':'+id));
+      if(qrActive())throw Error('本瀏覽器尚有 QR 收件暫存，請先確認並依原正常程序結束收件。');
+      const code=noticeDisplayCode(id);
+      if(!confirm('第 1／2 階段｜永久刪除作廢測試單\n專案：'+p.name+'\n承攬商：'+row.contractor+'\n告知單號：'+code+'\n僅限誤建或測試：請先向原告知人確認從未實際告知、交付文件或傳送回簽連結，從未取得回簽且不涉及紙本、事故調查、法規或契約保存義務；所有 QR 連結均已作廢或到期且沒有待核對回簽。系統無法自動確認其他裝置或紙本。是否確定上述條件都成立？'))return;
+      const entered=prompt('第 2／2 階段｜最後確認\n原始資料及簽名將永久清除，僅保留單號、刪除者與刪除時間等最少稽核資料。此操作不可復原；先前已匯出的副本不會一併刪除。\n若確定僅為從未實際告知／交付／回簽的誤建或測試單，請輸入單號 '+code+'：');
+      if(entered===null)return;
+      if(entered.trim().toUpperCase()!==code)return showToast('單號不符，未刪除。','warning');
+      if(!same()||qrActive())throw Error('帳號、專案或 QR 收件狀態異動，未刪除。');
+      await withProject(db,p,async(tx,ref,live)=>{
+        const fresh=await tx.get(doc),latest=fresh.data();
+        if(!same()||!isPmOrAdmin(live)||!fresh.exists||!isPurgeableVoidedNotice(latest)||packJson(latest)!==packJson(row)||qrActive())
+          throw Error('作廢單、權限或收件狀態已異動，未刪除。');
+        tx.set(doc,{id,kind:CONTRACTOR_NOTICE_KIND,type:CONTRACTOR_NOTICE_TYPE,status:'purged',
+          purgedBy:u.uid,purgedByEmail:u.email,purgedAt:window.firebase.firestore.FieldValue.serverTimestamp(),
+          purgeReason:'unused-test-or-error',attestation:'never-delivered-no-receipt-no-retention-qr-closed'});
+      });
+      if(same()){
+        ent.plans=ent.plans.filter(x=>x.id!==id);
+        renderEnterpriseWorkspace();
+        showToast('作廢測試單內容已永久清除，僅保留最少稽核資訊。','success');
+      }
+    }catch(e){if(same())showToast('未完成永久刪除：'+e.message,'error');}
+    finally{deletingDrafts.delete(lock);}
+  }
   window.deleteProjectDraft=async function(kind,id){
+    if(kind==='voided-notice')return purgeVoidedNotice(id);
     const p=getProj(),u=ent.user,db=getDb();
     if(!p||!u||!db||!window.isEnterprisePlanActive()||isArchived(p)||p.deleting||p.restoreInProgress||typeof id!=='string'||id.includes('/')||!id)return;
     const same=()=>ent.user?.uid===u.uid&&ent.user?.email===u.email&&getProj()?.id===p.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&!isArchived(getProj())&&!getProj()?.deleting&&!getProj()?.restoreInProgress;

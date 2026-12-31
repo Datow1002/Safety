@@ -1,6 +1,6 @@
 // Run ONLY against a demo emulator. No production credentials/data.
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
-const {doc,collection,setDoc,getDoc,updateDoc,deleteDoc,getDocs,query,where,writeBatch,arrayUnion}=require('firebase/firestore');
+const {doc,collection,setDoc,getDoc,updateDoc,deleteDoc,getDocs,query,where,writeBatch,arrayUnion,serverTimestamp}=require('firebase/firestore');
 const fs=require('node:fs');const assert=require('node:assert/strict');
 (async()=>{
 const env=await initializeTestEnvironment({projectId:'demo-safesite-security',firestore:{host:'127.0.0.1',port:8088,rules:fs.readFileSync(__dirname+'/firestore.rules','utf8')}});
@@ -390,6 +390,32 @@ assert.equal((await getDoc(child(m,'plans',voidNotice))).data().issuerInk,notice
 await no('void notice cannot re-open or finalize',updateDoc(child(m,'plans',voidNotice),{status:'signed',updatedAt:3,confirmed:true,recipientInk:notice.recipientInk}));
 await no('voided notice cannot delete',deleteDoc(child(m,'plans',voidNotice)));
 await no('signed notice cannot delete',deleteDoc(child(m,'plans',noticeId)));
+// Admin-only content purge requires a server-time, exact-shape audit marker.
+// The old voided document remains the target; no original signature or content survives.
+const marker=(id,actor='admin')=>({id,kind:notice.kind,type:notice.type,status:'purged',purgedBy:actor,purgedByEmail:em(actor),purgedAt:serverTimestamp(),purgeReason:'unused-test-or-error',attestation:'never-delivered-no-receipt-no-retention-qr-closed'});
+await no('member cannot purge even own voided notice',setDoc(child(m,'plans',voidNotice),marker(voidNotice,'member')));
+await no('outsider cannot purge a voided notice',setDoc(child(x,'plans',voidNotice,'closed'),marker(voidNotice,'outsider')));
+await no('admin cannot purge without attestation',setDoc(child(a,'plans',voidNotice),{...marker(voidNotice),attestation:''}));
+await no('admin cannot forge purge actor',setDoc(child(a,'plans',voidNotice),marker(voidNotice,'member')));
+await no('admin cannot preserve extraneous signature in purge marker',setDoc(child(a,'plans',voidNotice),{...marker(voidNotice),issuerInk:notice.issuerInk}));
+await no('admin cannot forge purge timestamp',setDoc(child(a,'plans',voidNotice),{...marker(voidNotice),purgedAt:123}));
+await no('admin cannot purge a signed notice',setDoc(child(a,'plans',noticeId),marker(noticeId)));
+await no('admin cannot delete voided notice without retained marker',deleteDoc(child(a,'plans',voidNotice)));
+const waitPurge='CN-'+'8'.repeat(32),closedPurge='CN-'+'9'.repeat(32),foreignPurge='CN-'+'0'.repeat(32);
+await ok('owner saves separate waiting notice',setDoc(child(m,'plans',waitPurge),{...notice,id:waitPurge,status:'waiting-recipient',confirmed:false,recipientInk:''}));
+await no('admin cannot bypass voiding step',setDoc(child(a,'plans',waitPurge),marker(waitPurge)));
+await env.withSecurityRulesDisabled(async c=>{const db=c.firestore(),b=writeBatch(db);b.set(child(db,'plans',closedPurge,'closed'),{...notice,id:closedPurge,status:'voided',confirmed:false,recipientInk:''});b.set(child(db,'plans',foreignPurge,'other'),{...notice,id:foreignPurge,status:'voided',confirmed:false,recipientInk:''});await b.commit();});
+await no('archived notice cannot be purged individually',setDoc(child(a,'plans',closedPurge,'closed'),marker(closedPurge)));
+await no('admin of different project cannot purge',setDoc(child(a,'plans',foreignPurge,'other'),marker(foreignPurge)));
+await ok('admin purges exact voided unused notice with audit marker',setDoc(child(a,'plans',voidNotice),marker(voidNotice)));
+const purgedNotice=(await getDoc(child(a,'plans',voidNotice))).data();
+assert.deepEqual(Object.keys(purgedNotice).sort(),['id','kind','type','status','purgedBy','purgedByEmail','purgedAt','purgeReason','attestation'].sort());
+assert.equal(purgedNotice.status,'purged');assert.equal(purgedNotice.purgedBy,'admin');assert.equal(typeof purgedNotice.purgedAt.toMillis(),'number');
+await no('purged ID cannot be recreated as signed',setDoc(child(m,'plans',voidNotice),{...notice,id:voidNotice}));
+await no('purge marker cannot be altered by manager',updateDoc(child(a,'plans',voidNotice),{purgeReason:'other'}));
+await no('active purge marker cannot be removed',deleteDoc(child(a,'plans',voidNotice)));
+await no('purge marker cannot be created standalone',setDoc(child(a,'plans','CN-'+'1'.repeat(32)),marker('CN-'+'1'.repeat(32))));
+
 console.log('SECURITY ASSERTIONS:',count);
 }finally{await env.cleanup();}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -499,8 +499,21 @@ service cloud.firestore {
         && old.confirmed==false && old.recipientInk=='' && noticeInk(old.issuerInk)
         && d.status=='voided' && d.updatedAt is number && d.updatedAt>old.updatedAt && changedOnly(['status','updatedAt']);
     }
+    // Only an active project's manager may erase a voided issuer-only notice.
+    // The explicit attestation is an accountable human assertion, not proof of
+    // off-system non-delivery. Store a minimal immutable, server-timed marker.
+    function purgeVoidedNotice(old,d,id) {
+      return old.get('kind','')=='contractor-prework-notice-v1' && old.get('type','')=='contractor-notice'
+        && old.id==id && id.matches('CN-[a-f0-9]{32}') && old.status=='voided'
+        && old.confirmed==false && old.recipientInk=='' && noticeInk(old.issuerInk)
+        && d.keys().hasOnly(['id','kind','type','status','purgedBy','purgedByEmail','purgedAt','purgeReason','attestation'])
+        && d.id==id && d.kind==old.kind && d.type==old.type && d.status=='purged'
+        && d.purgedBy==request.auth.uid && d.purgedByEmail==email() && d.purgedAt==request.time
+        && d.purgeReason=='unused-test-or-error' && d.attestation=='never-delivered-no-receipt-no-retention-qr-closed';
+    }
     match /plans/{planId} {
       allow read: if readProject();
+      allow update: if request.resource.data.get('status','')=='purged' && purgeVoidedNotice(resource.data,request.resource.data,planId) && writeProject() && manage(p());
       allow update: if request.resource.data.get('status','')=='voided' && voidWaitingNotice(resource.data,request.resource.data) && writeProject();
       allow create: if request.resource.data.get('kind','')=='owner-submission-v1' && writeProject() && osNew(request.resource.data,planId);
       allow update: if resource.data.get('kind','')=='owner-submission-v1' && writeProject() && osLink(resource.data,request.resource.data,planId);
