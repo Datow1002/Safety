@@ -3368,7 +3368,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       for(const page of stage.children){
         const note=document.createElement('p');note.className='work-live-paper-note';
         note.textContent='編輯預覽・尚未正式歸檔｜正式 PDF 以實際匯出分頁為準'+(kind==='dailylog'&&(ent.loadingDetails||ent.detailErrors?.length||ent.partialDetails?.length)?'｜彙整資料可能不完整':'');
-        page.prepend(note);
+        // Keep the warning inside the content block. The page is a flex column with a bottom signature footer.
+        // Adding a third flex child would distribute spare space above the actual form.
+        (page.firstElementChild||page).prepend(note);
       }
       return livePreviewPaperPages([...stage.children],false);
     }};
@@ -3516,7 +3518,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const uid=ent.user?.uid,email=ent.user?.email,current=()=>uid===ent.user?.uid&&email===ent.user?.email&&p.id===getProj()?.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&(!!savedDate||dateStr===(byId('entDailyDate')?.value||ent.dailyLogDate||getTodayLocalIso()));
       return openWorkPaperPreview('每日施工日誌｜'+dateStr,()=>{
         const stage=buildDailyLogPaper(p,dateStr,saved,summary);
-        if(!saved)for(const page of stage.children){const note=document.createElement('p');note.className='work-live-paper-note';note.textContent='編輯預覽・尚未正式歸檔';page.prepend(note);}
+        if(!saved)for(const page of stage.children){const note=document.createElement('p');note.className='work-live-paper-note';note.textContent='編輯預覽・尚未正式歸檔';(page.firstElementChild||page).prepend(note);}
         return livePreviewPaperPages([...stage.children],false);
       },current,()=>window.downloadDailyLogA4Pdf(savedDate));
     }

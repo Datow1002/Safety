@@ -264,17 +264,17 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    },()=>current(p,u)&&writable(getProj()));
    f.querySelector('[data-field-draft]').onclick=()=>save(false);f.onsubmit=e=>{e.preventDefault();void save(true);};
  }
- function content(r){
+ function content(r,paper=false){
    const line=(k,v)=>'<div><strong>'+esc(k)+'</strong><span>'+esc(v||'未填')+'</span></div>';
    const notice=fieldSafetyNotice(r); const warning=document.createElement('template');warning.innerHTML=notice;
    const scope=notice?line('適用注意事項',warning.content.textContent):'';
 
-   return [line('表單範本／版本',r.title+'｜v'+r.templateVersion),...(scope?[scope]:[]),line('實際日期',r.date),...r.labels.map((l,i)=>line(l,r.values[i])),line('補充說明及處置',r.notes),line('填寫帳號',r.submittedBy),line('附件',(r.attachments||[]).map((x,i)=>isWorkPlanPdf(x)?x.name:'現場照片 '+(i+1)).join('、')||'無'),...(r.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),
+   return [line('表單範本／版本',r.title+'｜v'+r.templateVersion),...(scope?[scope]:[]),line('實際日期',r.date),...r.labels.map((l,i)=>line(l,r.values[i])),line('補充說明及處置',r.notes),...(paper?[]:[line('填寫帳號',r.submittedBy)]),line('附件',(r.attachments||[]).map((x,i)=>isWorkPlanPdf(x)?x.name:'現場照片 '+(i+1)).join('、')||'無'),...(r.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),
     ...(isLendingNotice(r)?[line('第26條第3項｜告知紀錄提示',LENDING_CAUTION),
       '<div><strong>出租／出借方告知人紙本簽認（留白）</strong><span style="display:block;min-height:76px">實際告知人親簽：________________　日期時間：________________</span></div>',
       '<div><strong>承租／借用方受告知人紙本簽認（留白）</strong><span style="display:block;min-height:76px">實際受告知人親簽：________________　日期時間：________________</span></div>']:[]),
     '<div><strong>填寫人簽名</strong>'+(imageSource(r.ink)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.ink)+'" alt="填寫人簽名">':'<span>草稿未簽認</span>')+'</div>',
-    line('審核結果',fieldFormState(r)),line('主管審核備註',r.review),line('主管審核帳號',r.reviewer),
+    line('審核結果',fieldFormState(r)),line('主管審核備註',r.review),...(paper?[]:[line('主管審核帳號',r.reviewer)]),
     '<div><strong>主管審核簽名</strong>'+(imageSource(r.reviewInk)?'<img style="max-height:90px;max-width:100%" src="'+imageSource(r.reviewInk)+'" alt="主管審核簽名">':'<span>尚未審核</span>')+'</div>',
     ...[...r.attachments,...(r.previewPhotos||[])].filter(x=>typeof x==='string'&&imageSource(x)).map(x=>'<div class="plan-image"><strong>現場佐證照片</strong><img src="'+imageSource(x)+'" alt="現場佐證照片"></div>')];
  }
@@ -298,7 +298,7 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
     const addPage=()=>{const page=document.createElement('section');page.innerHTML='<header>工安表單範本庫｜'+esc(r.projectCode||'')+' '+esc(r.project||'')+'</header><h2>'+esc(r.title)+'（'+esc(fieldFormState(r))+'）</h2>'+(r.status==='draft'?'<p style="font-size:18px;font-weight:800;color:#9a3412">草稿：未簽認、非正式核備</p>':'')+(isLendingNotice(r)?'<p style="font-size:14px;font-weight:750;color:#9a3412">第26條第3項｜非開工許可・系統內部簽名非雙方簽認</p>':'')+'<article class="permit-sheet"></article><footer></footer>';stage.append(page);pages.push(page);return page.querySelector('article');};
     await document.fonts.ready;let sheet=addPage();
     const fits=()=>sheet.offsetHeight<=(isLendingNotice(r)?800:900)&&(!isLendingNotice(r)||sheet.getBoundingClientRect().bottom<=sheet.parentElement.getBoundingClientRect().bottom-74);
-    for(const html of content(r)){const t=document.createElement('template');t.innerHTML=html;const el=t.content.firstElementChild,span=el.querySelector(':scope > span'),parts=[];
+    for(const html of content(r,true)){const t=document.createElement('template');t.innerHTML=html;const el=t.content.firstElementChild,span=el.querySelector(':scope > span'),parts=[];
       if(span&&(span.textContent.length>350||(span.textContent.match(/\n/g)||[]).length>14)){let part='',lines=0;const flush=()=>{const b=el.cloneNode(true);b.querySelector('span').textContent=part;if(parts.length)b.querySelector('strong').textContent+='（續）';parts.push(b);part='';lines=0;};for(const ch of span.textContent){if(part.length>=350||lines>=14)flush();part+=ch;if(ch==='\n')lines++;}if(part)flush();}else parts.push(el);
       for(const item of parts){if(!stillCurrent())throw Error('帳號或專案已切換');sheet.append(item);await Promise.all([...item.querySelectorAll('img')].map(img=>img.decode()));if(!fits()){item.remove();sheet=addPage();sheet.append(item);if(!fits())throw Error('單項內容過長');}}
     }
