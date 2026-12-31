@@ -2814,8 +2814,22 @@ test('工安表單範本庫 custom version, cloud draft attachments, signed subm
  await modal.locator('[name=result]').selectOption('approved');await modal.locator('[name=review]').fill('核對現場及附件');
  await ink();await modal.getByRole('button',{name:'確認審核結果',exact:true}).click();await modal.waitFor({state:'hidden'});
  r=await p.evaluate(()=>[...qaPlanRows.values()].find(isFieldRecord));assert.equal(r.status,'approved');assert.equal(r.reviewer,'lead@example.test');
+ assert.equal(r.submittedBy,'worker@example.test');
+ await module.getByRole('button',{name:'預覽 A4',exact:true}).click();
+ const formPreview=p.locator('dialog.work-paper-preview-dialog[open]');await formPreview.locator('.work-live-paper').first().waitFor();
+ const shown=await formPreview.locator('.work-live-pages').innerText();
+ assert.doesNotMatch(shown,/填寫帳號|主管審核帳號|worker@example.test|lead@example.test/);
+ assert.match(shown,/填寫人簽名|主管審核簽名/);
+ assert.match(shown,/核對現場及附件/);
+ await formPreview.getByRole('button',{name:'關閉',exact:true}).click();
+ await p.evaluate(()=>{window.qaFieldPdfText=[];const render=window.html2canvas;window.html2canvas=(el,opts)=>{if(el.closest('.plan-print'))qaFieldPdfText.push(el.innerText);return render(el,opts);};});
+
  const downloaded=p.waitForEvent('download');await module.getByRole('button',{name:'A4 PDF',exact:true}).click();const doc=await downloaded;assert.match(doc.suggestedFilename(),/已核備紀錄\.pdf$/);
  const file=await doc.path();assert.equal(require('fs').readFileSync(file).subarray(0,5).toString(),'%PDF-');
+ const printed=(await p.evaluate(()=>qaFieldPdfText)).join(' ');
+ assert.doesNotMatch(printed,/填寫帳號|主管審核帳號|worker@example.test|lead@example.test/);
+ assert.match(printed,/核對現場及附件/);assert.match(printed,/填寫人簽名/);
+ assert.equal(await p.evaluate(()=>[...qaPlanRows.values()].find(isFieldRecord).reviewer),'lead@example.test');
  await p.evaluate(()=>{enterpriseState.plans=[...qaPlanRows.values()];setEnterpriseSubTab('plans');});
  assert.equal(await p.locator('[data-workbench-module=plans]').getByText('業主專用巡查表',{exact:false}).count(),0);
 });
