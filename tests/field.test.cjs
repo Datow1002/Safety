@@ -3685,9 +3685,10 @@ test('desktop professional workbench A4 follows each editable document, switches
   await paper.getByText('QA 計畫書即時預覽',{exact:true}).first().waitFor();
   assert.match(await modal.locator('.work-live-editor-preview').innerText(),/未送審/);
   assert.equal(await paper.getByText('編製',{exact:true}).count(),0);
-  assert.match(await paper.innerText(),/專案審核/);
-  assert.match(await paper.innerText(),/業主／監造紙本簽核/);
-  assert.doesNotMatch(await paper.innerText(),/lead@example\.test/);
+  const paperText=(await paper.allTextContents()).join(' ');
+  assert.match(paperText,/專案審核/);
+  assert.match(paperText,/業主／監造紙本簽核/);
+  assert.doesNotMatch(paperText,/lead@example\.test/);
   await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
   await paper.locator('img[alt="現場配置圖"]').waitFor();
   await modal.getByRole('button',{name:'關閉',exact:true}).click();
