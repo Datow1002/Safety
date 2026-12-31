@@ -44,7 +44,7 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
      (ent.detailErrors?.includes('formLibrary')?'<p role="alert">部分表單未讀取，請重新整理。</p>':ent.partialDetails?.includes('formLibrary')?'<p>僅顯示已載入紀錄。'+button('載入完整資料','loadAllProjectDetails()')+'</p>':'')+
      '<section class="field-library-drafts"><h3>我的草稿（'+myDrafts.length+' 筆已載入）</h3><p>尚未送審，可以繼續編輯。</p>'+(myDrafts.length?myDrafts.map(recordCard).join(''):'<p>目前沒有已載入的草稿。</p>')+'</section>'+
      '<h3>選擇表單開始填寫</h3><label>搜尋範本名稱或分類<input type="search" maxlength="100" placeholder="例如 臨時用電、機電工程" oninput="workFieldForms.search(this.value)"></label><p data-field-search-count role="status" class="text-xs text-slate-600"></p><div class="field-form-cards">'+templates().map(t=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(t.title)+'</strong><small>'+esc(t.category)+'｜'+(t.id.startsWith('builtin-')?'內建參考範本':'專案自訂 v'+t.version)+'</small></div>'+(writable(p)?button('填寫',"workFieldForms.open('"+eventArg(t.id)+"')",true):'')+(custom?button('另存自訂版',"workFieldForms.custom('"+eventArg(t.id)+"')"):'')+'</div>').join('')+'</div>'+
-     (custom?button('建立自訂範本','workFieldForms.custom()'):'')+'<h3>本專案其他表單紀錄</h3>'+
+     (custom?'<div class="permit-bar">'+button('建立自訂範本','workFieldForms.custom()')+button('從其他專案複製範本','workFieldForms.copyFromProject()')+'</div>':'')+'<h3>本專案其他表單紀錄</h3>'+
       (history.length?history.map(recordCard).join(''):'<p>尚無其他表單紀錄。</p>')+'</div>';
  }
  function modal(title,markup){
@@ -60,17 +60,52 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    };for(const field of initial)add(field);f.querySelector('[data-schema-add]').onclick=()=>add();
    return ()=>[...list.children].map(r=>({label:r.querySelector('[data-schema-label]').value.trim(),kind:r.querySelector('[data-schema-kind]').value,required:r.querySelector('[data-schema-required]').checked}));
  }
- function custom(id=''){
-   const p=getProj(),u=ent.user,t=templates().find(x=>x.id===id);if(!current(p,u)||!writable(p)||!isPmOrAdmin(p)||(id&&!t))return;
-   const {d,f}=modal('另存專案自訂範本','<p>可編輯欄位名稱、型態及必填設定，最多 12 欄。儲存為新版本，舊版及已簽認表單保持不變。</p><label>範本名稱<input name="title" maxlength="100" value="'+esc(t?t.title+'（自訂）':'')+'" required></label><label>分類<input name="category" maxlength="40" value="'+esc(t?.category||'自訂')+'" required></label><div data-schema-fields></div><button type="button" class="permit-action" data-schema-add>新增欄位</button><button type="submit" class="permit-action primary">儲存新範本</button>');
+ function custom(id='',copied=null){
+   const p=getProj(),u=ent.user,t=copied?.template||templates().find(x=>x.id===id);if(!current(p,u)||!writable(p)||!isPmOrAdmin(p)||(id&&!t))return;
+   const {d,f}=modal('另存專案自訂範本','<p>可編輯欄位名稱、型態及必填設定，最多 12 欄。儲存為新版本，舊版及已簽認表單保持不變。</p>'+(copied?'<p class="work-guide-banner">來源：'+esc(copied.source)+'｜v'+esc(t.version)+'。只複製範本欄位，不包含已填紀錄、簽名、照片或附件。本案另建 v1，來源後續改版不會自動覆蓋。</p>':'')+'<label>範本名稱<input name="title" maxlength="100" value="'+esc(t?(copied?t.title:(t.title+'（自訂）').slice(0,100)):'')+'" required></label><label>分類<input name="category" maxlength="40" value="'+esc(t?.category||'自訂')+'" required></label><div data-schema-fields></div><button type="button" class="permit-action" data-schema-add>新增欄位</button><button type="submit" class="permit-action primary">儲存新範本</button>');
    const read=schemaEditor(f,t?.fields||[fieldSpec('作業位置')]);f.onsubmit=async e=>{
      e.preventDefault();if(f.inert)return;f.inert=true;
      try{const data=new FormData(f),title=String(data.get('title')||'').trim(),category=String(data.get('category')||'').trim(),schema=fieldSchema({fields:read()});if(!title||!category||!validFieldSchema(schema))throw Error('請填齊範本名稱、分類及欄位。');
-       const id='FT-'+crypto.randomUUID().replaceAll('-','').toLowerCase(),prev=t?.id||'',version=(t?.id.startsWith('FT-')?t.version:0)+1;
+       const id='FT-'+crypto.randomUUID().replaceAll('-','').toLowerCase(),prev=copied?'':t?.id||'',version=copied?1:(t?.id.startsWith('FT-')?t.version:0)+1;
        const row={id,kind:FIELD_TEMPLATE_KIND,type:'field-form-template',status:'template',title,category,previousId:prev,version,formAt:Date.now(),author:u.uid,submittedBy:u.email,...schema};
        await withProject(getDb(),p,async(tx,ref,live)=>{const doc=ref.collection('plans').doc(id);if(!current(p,u)||!isPmOrAdmin(live)||(await tx.get(doc)).exists)throw Error('專案權限或版本變更');if(prev.startsWith('FT-')){const old=(await tx.get(ref.collection('plans').doc(prev))).data();if(!isFieldTemplate(old)||old.version!==t.version)throw Error('範本已變更');}tx.set(doc,row);});
        sync(row,p,u);d.close();showToast('自訂範本已儲存（保留原版本）','success');
      }catch(e){f.querySelector('[role=alert]').textContent=e.message;}finally{f.inert=false;}
+   };
+ }
+ // Explicit reuse between projects managed by the current user. No organization
+ // membership is inferred from names, and no records or access rights transfer.
+ function copyFromProject(){
+   const p=getProj(),u=ent.user;
+   if(!current(p,u)||!writable(p)||!isPmOrAdmin(p))return;
+   const sources=(ent.projects||[]).filter(source=>source.id!==p.id&&isPmOrAdmin(source)&&!source.deleting&&!source.restoreInProgress);
+   const options=sources.map(source=>'<option value="'+esc(source.id)+'">'+esc([source.code,source.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
+   const {d,f}=modal('從其他專案複製範本','<p class="work-guide-banner">從本人具有管理權限的工程專案選擇自訂範本，複製空白欄位到目前專案。請確認範本允許跨案使用；不會複製紀錄、附件或人員權限。</p><p>目標：<strong>'+esc([p.code,p.name].filter(Boolean).join(' ｜ '))+'</strong></p>'+(sources.length?'<label>來源專案<select name="sourceProject"><option value="">請選擇來源專案</option>'+options+'</select></label><p data-template-status role="status">先選擇來源專案。</p><div data-template-sources></div>':'<p>目前沒有其他可管理的專案。可將公司常用範本集中於有權管理的工程，再按需複製。</p>'));
+   if(!sources.length)return;
+   const picker=f.elements.sourceProject,list=f.querySelector('[data-template-sources]'),status=f.querySelector('[data-template-status]');
+   let request=0;
+   const active=(seq,sourceId)=>d.open&&current(p,u)&&picker.value===sourceId&&request===seq;
+   const server=async ref=>{const snap=await ref.get({source:'server'});if(!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)throw Error('尚未取得來源最新資料');return snap.data();};
+   const checkSource=async ref=>{const live=await server(ref);if(!isPmOrAdmin(live)||live.deleting||live.restoreInProgress)throw Error('來源專案管理權限已變更');};
+   const validSource=row=>isFieldTemplate(row)&&row.status==='template'&&/^FT-[a-f0-9]{32}$/.test(row.id)&&Number.isInteger(row.version)&&row.version>=1&&typeof row.title==='string'&&row.title.trim()&&row.title.length<=100&&typeof row.category==='string'&&row.category.trim()&&row.category.length<=40&&validFieldSchema(row);
+   picker.onchange=async()=>{
+     const seq=++request,sourceId=picker.value,source=sources.find(x=>x.id===sourceId);list.replaceChildren();status.textContent=source?'正在讀取來源自訂範本…':'先選擇來源專案。';if(!source)return;
+     try {
+       const ref=getDb().collection('projects').doc(sourceId);await checkSource(ref);if(!active(seq,sourceId))return;
+       const page=await ref.collection('plans').where('kind','==',FIELD_TEMPLATE_KIND).limit(101).get({source:'server'});
+       if(!active(seq,sourceId))return;if(page.metadata?.fromCache||page.metadata?.hasPendingWrites)throw Error('尚未取得來源最新範本');
+       const available=page.docs.slice(0,100).map(doc=>({...doc.data(),id:doc.id})).filter(validSource);
+       status.textContent=available.length?'讀取 '+available.length+' 份自訂範本'+(page.docs.length>100?'（最多顯示 100 份）':'')+'；請選擇後核對內容。':'來源尚無有效自訂範本。';
+       for(const row of available){const card=document.createElement('div');card.className='permit-row';const info=document.createElement('div');info.className='record-card-copy';const title=document.createElement('strong');title.textContent=row.title;const subtitle=document.createElement('small');subtitle.textContent=row.category+'｜v'+row.version+'｜'+row.labels.length+' 欄';info.append(title,subtitle);const b=document.createElement('button');b.type='button';b.className='permit-action';b.textContent='複製並編輯';card.append(info,b);list.append(card);
+         b.onclick=async()=>{if(!active(seq,sourceId)||b.disabled)return;b.disabled=true;status.textContent='正在核對來源範本…';try{
+           await checkSource(ref);if(!active(seq,sourceId))return;
+           const fresh=await server(ref.collection('plans').doc(row.id));
+           if(!active(seq,sourceId))return;
+           if(!validSource(fresh)||fresh.id!==row.id||fresh.version!==row.version||JSON.stringify(fieldSchema(fieldTemplateView(fresh)))!==JSON.stringify(fieldSchema(fieldTemplateView(row)))||fresh.title!==row.title||fresh.category!==row.category)throw Error('來源範本已變更，請重新選擇');
+           d.close();custom('',{source:[source.code,source.name].filter(Boolean).join(' ｜ '),template:fieldTemplateView(fresh)});
+         }catch(e){if(active(seq,sourceId))status.textContent=e.message;}finally{b.disabled=false;}};
+       }
+     }catch(e){if(active(seq,sourceId))status.textContent=e.message;}
    };
  }
  function signMarkup(label){return '<div class="permit-sign"><strong>'+esc(label)+'</strong><button type="button" class="permit-action" data-field-clear>清除</button><canvas id="field-library-pad" aria-label="'+esc(label)+'"></canvas><span id="field-library-hint">請親筆簽名</span></div>';}
@@ -222,5 +257,5 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
    }catch(e){showToast('PDF 產生失敗：'+e.message,'error');}finally{stage?.remove();}
  }
  function search(value){const q=String(value||'').trim().toLowerCase(),cards=[...document.querySelectorAll('.field-form-library .field-form-cards .permit-row')];let n=0;for(const card of cards){card.hidden=!!q&&!card.querySelector('.record-card-copy').textContent.toLowerCase().includes(q);if(!card.hidden)n++;}const count=document.querySelector('[data-field-search-count]');if(count)count.textContent=q?'符合 '+n+' 份範本':'';}
- return {panel,search,custom,open,resume,revise,view,review,attachment,pdf};
+ return {panel,search,custom,copyFromProject,open,resume,revise,view,review,attachment,pdf};
 }

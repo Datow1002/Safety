@@ -3034,3 +3034,54 @@ test('mobile input fonts prevent focus magnification across host modules and nat
  assert.doesNotMatch(before.meta,/user-scalable=no|maximum-scale=1(?:[ ,]|$)/i);
  assert.equal(await p.evaluate(()=>document.body.classList.contains('kb-open')),false);
 });
+
+test('managed project custom templates can be explicitly copied without copying records or permission and keep independent target versions',async t=>{
+ const p=await permitFixture(t);
+ await p.evaluate(()=>{
+   const target=enterpriseState.projects[0],source={id:'source',name:'公司常用範本來源',code:'S1',status:'active',pmEmail:target.pmEmail,adminEmails:[target.pmEmail]},notManaged={id:'other',name:'非管理專案',pmEmail:'another@example.test',memberEmails:[target.pmEmail]};
+   enterpriseState.projects=[target,source,notManaged];
+   window.qaSourceLive={...source};
+   window.qaTemplateSource={id:'FT-'+'f'.repeat(32),kind:'field-form-template-v1',type:'field-form-template',status:'template',title:'業主指定檢點',category:'機電工程',previousId:'',version:1,formAt:123,author:'source-pm',submittedBy:target.pmEmail,labels:['設備編號','現場檢點'],kinds:['short','result'],required:[true,true]};
+   window.qaSourceReads=0;window.qaTemplateWrites=[];
+   const targetRef={get:async()=>({exists:true,data:()=>target}),collection:()=>({doc:id=>({id,get:async()=>({exists:false,data:()=>undefined})})})};
+   const sourceRef={get:async()=>({exists:true,data:()=>qaSourceLive}),collection:()=>({where:(k,o,v)=>({limit:n=>({get:async()=>{qaSourceReads++;return {docs:[{id:qaTemplateSource.id,data:()=>qaTemplateSource},{id:'private-record',data:()=>({kind:'field-form-record-v1',title:'不應傳給其他專案',values:['機密']})}],metadata:{}};}})}),doc:id=>({get:async()=>({exists:id===qaTemplateSource.id,data:()=>qaTemplateSource})})})};
+   firebase.firestore=()=>({collection:()=>({doc:id=>id==='source'?sourceRef:targetRef}),runTransaction:fn=>fn({get:ref=>ref.get(),set:(ref,row)=>{qaTemplateWrites.push(row);qaPlanRows.set(ref.id,row);}})});
+   openProfessionalShortcut('formLibrary');
+ });
+ const module=p.locator('[data-workbench-module=formLibrary]');
+ await module.getByRole('button',{name:'從其他專案複製範本',exact:true}).click();
+ let picker=p.getByRole('dialog',{name:'從其他專案複製範本',exact:true});
+ assert.deepEqual(await picker.locator('select option').evaluateAll(xs=>xs.map(x=>x.value)),['','source']);
+ await picker.locator('[name=sourceProject]').selectOption('source');
+ await picker.getByRole('button',{name:'複製並編輯',exact:true}).waitFor();
+ assert.equal(await picker.getByRole('button',{name:'複製並編輯',exact:true}).count(),1);
+ assert.doesNotMatch(await picker.innerText(),/不應傳給其他專案|機密/);
+ assert.equal(await p.evaluate(()=>qaTemplateWrites.length),0);
+ // Source change while list is open must not be copied silently.
+ await p.evaluate(()=>{qaTemplateSource={...qaTemplateSource,title:'來源改版'};});
+ await picker.getByRole('button',{name:'複製並編輯',exact:true}).click();
+ await p.waitForFunction(()=>document.querySelector('[data-template-status]').textContent.includes('已變更'));
+ assert.equal(await p.evaluate(()=>qaTemplateWrites.length),0);
+ await picker.locator('[name=sourceProject]').selectOption('');
+ await p.evaluate(()=>{qaSourceLive={...qaSourceLive,pmEmail:'revoked@example.test',adminEmails:[]};});
+ await picker.locator('[name=sourceProject]').selectOption('source');
+ await p.waitForFunction(()=>document.querySelector('[data-template-status]').textContent.includes('管理權限已變更'));
+ assert.equal(await p.evaluate(()=>qaSourceReads),1);
+ await picker.locator('[name=sourceProject]').selectOption('');
+ await p.evaluate(()=>{qaSourceLive=enterpriseState.projects.find(x=>x.id==='source');});
+ await picker.locator('[name=sourceProject]').selectOption('source');
+ await picker.getByRole('button',{name:'複製並編輯',exact:true}).click();
+ const editor=p.getByRole('dialog',{name:'另存專案自訂範本',exact:true});await editor.waitFor();
+ assert.match(await editor.innerText(),/只複製範本欄位/);
+ assert.equal(await editor.locator('[name=title]').inputValue(),'來源改版');
+ assert.deepEqual(await editor.locator('[data-schema-label]').evaluateAll(xs=>xs.map(x=>x.value)),['設備編號','現場檢點']);
+ await editor.locator('[name=title]').fill('本案業主檢點');
+ await editor.getByRole('button',{name:'儲存新範本',exact:true}).click();await editor.waitFor({state:'hidden'});
+ const row=await p.evaluate(()=>qaTemplateWrites[0]);assert.equal(row.version,1);assert.equal(row.previousId,'');assert.notEqual(row.id,'FT-'+'f'.repeat(32));
+ assert.equal(row.author,'pm');assert.deepEqual(row.labels,['設備編號','現場檢點']);assert.equal(Object.keys(row).length,14);assert.equal(await p.evaluate(()=>qaTemplateSource.title),'來源改版');
+ await module.locator('.permit-row').filter({hasText:'本案業主檢點'}).getByRole('button',{name:'填寫',exact:true}).click();
+ const doc=p.locator('dialog.field-form-modal[open]');assert.equal(await doc.locator('[name=v0]').inputValue(),'');assert.equal(await doc.locator('[name=v1]').inputValue(),'');
+ await doc.getByRole('button',{name:'關閉',exact:true}).click();
+ await p.evaluate(()=>{enterpriseState.user={uid:'member',email:'worker@example.test',name:'施工員'};renderEnterpriseWorkspace();});
+ assert.equal(await module.getByRole('button',{name:'從其他專案複製範本',exact:true}).count(),0);
+});
