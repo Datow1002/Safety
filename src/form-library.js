@@ -36,6 +36,64 @@ const LENDING_LEGAL_LINKS='<p class="text-xs">法源：<a href="https://law.moj.
 const fieldSchema=t=>({labels:t.fields.map(f=>f.label),kinds:t.fields.map(f=>f.kind),required:t.fields.map(f=>f.required)});
 const validFieldSchema=d=>Array.isArray(d?.labels)&&d.labels.length>=1&&d.labels.length<=12&&Array.isArray(d.kinds)&&Array.isArray(d.required)&&d.kinds.length===d.labels.length&&d.required.length===d.labels.length&&d.labels.every(x=>typeof x==='string'&&x.trim()&&x.length<=70)&&d.kinds.every(k=>Object.hasOwn(FIELD_TYPES,k))&&d.required.every(x=>typeof x==='boolean');
 const fieldTemplateView=r=>({id:r.id,title:r.title,category:r.category,version:r.version,fields:r.labels.map((label,i)=>fieldSpec(label,r.kinds[i],r.required[i]))});
+// This optional reference uses modeled outdoor conditions, not a station or on-site reading.
+const WEATHER_REFERENCE_LABEL='實際天候及測量／資訊來源';
+const isWeatherReference=(t,field)=>t?.id==='builtin-weather'&&field?.label===WEATHER_REFERENCE_LABEL&&field.kind==='long';
+const taiwanDate=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+function formatFieldWeatherReference(data,now=Date.now()){
+ const c=data?.current,u=data?.current_units;
+ const stamp=typeof c?.time==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(c.time)?Date.parse(c.time+':00+08:00'):NaN;
+ if(data?.utc_offset_seconds!==28800||!Number.isFinite(stamp)||stamp>now+15*60000||now-stamp>60*60000||u?.temperature_2m!=='°C'||!Number.isFinite(c.temperature_2m)||c.temperature_2m< -90||c.temperature_2m>60)throw Error('氣象資料不完整或時間過舊，請手動填寫。');
+ const num=(k,unit,min,max)=>u[k]===unit&&Number.isFinite(c[k])&&c[k]>=min&&c[k]<=max?c[k].toFixed(1)+unit:'未提供';
+ const code=Number.isInteger(c.weather_code)?c.weather_code:-1;
+ const desc=({0:'晴朗',1:'大致晴朗',2:'局部多雲',3:'陰天',45:'霧',48:'霧淞',51:'小毛毛雨',53:'毛毛雨',55:'強毛毛雨',56:'凍毛毛雨',57:'凍毛毛雨',61:'小雨',63:'中雨',65:'大雨',66:'凍雨',67:'凍雨',71:'小雪',73:'雪',75:'大雪',77:'雪粒',80:'小陣雨',81:'陣雨',82:'強陣雨',85:'陣雪',86:'強陣雪',95:'雷雨',96:'雷雨伴冰雹',99:'雷雨伴冰雹'})[code]||'未提供';
+ const interval=Number.isInteger(c.interval)&&c.interval>0&&c.interval<=3600?c.interval/60:0;
+ const precipitation=interval?('前'+interval+'分鐘降水 '+num('precipitation','mm',0,500)):'降水時段未提供';
+ return ['【Open-Meteo 戶外氣象模式參考，非現場實測】','資料時間：'+c.time.replace('T',' ')+'（台灣時間）','天候：'+desc+'｜氣溫 '+num('temperature_2m','°C',-90,60)+'｜相對濕度 '+num('relative_humidity_2m','%',0,100),'10m 風速 '+num('wind_speed_10m','m/s',0,150)+'｜陣風 '+num('wind_gusts_10m','m/s',0,150)+'｜'+precipitation,'來源：https://open-meteo.com/ （CC BY 4.0，數值已格式化）','請另記錄現場實際天候及適用之量測（含必要之 WBGT），不得以此判定作業安全。'].join('\n');
+}
+function bindFieldWeatherReference(d,f,stillCurrent){
+ const btn=f.querySelector('[data-field-weather]');if(!btn)return;
+ const field=f.elements[btn.dataset.fieldWeather],status=f.querySelector('[data-field-weather-state]');
+ let controller=null,revision=0;
+ field.addEventListener('input',()=>revision++);
+ f.elements.date.addEventListener('input',()=>revision++);
+ f.elements.date.addEventListener('change',()=>revision++);
+ const active=()=>d.open&&f.isConnected&&!f.inert&&stillCurrent();
+ const unsigned=()=>!f.elements.confirmed.checked&&f.querySelector('canvas')?.dataset.ink!=='true';
+ d.addEventListener('close',()=>controller?.abort(),{once:true});
+ btn.onclick=async()=>{
+   if(btn.disabled||!active())return;
+   if(!unsigned()){status.textContent='請先清除簽名及核對確認，再取得資料。';return;}
+   const date=f.elements.date.value;
+   if(date!==taiwanDate()){status.textContent='即時氣象僅限今日。請先確認實際填寫日期；其他日期請手動填寫當時紀錄。';return;}
+   if(!navigator.geolocation){status.textContent='此裝置不支援定位，請手動填寫。';return;}
+   const initial=field.value,seq=revision;
+   const relevant=()=>active()&&unsigned()&&field.value===initial&&f.elements.date.value===date&&date===taiwanDate()&&seq===revision;
+   btn.disabled=true;status.textContent='定位中…';
+   let timer;
+   try{
+     const pos=await new Promise((resolve,reject)=>navigator.geolocation.getCurrentPosition(resolve,reject,{enableHighAccuracy:false,timeout:10000,maximumAge:60000}));
+     if(!relevant())return;
+     const {latitude,longitude}=pos.coords;
+     if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)throw Error('定位資料不完整。');
+     status.textContent='取得氣象資料中…';controller=new AbortController();timer=setTimeout(()=>controller.abort(),12000);
+     const query=new URLSearchParams({latitude:latitude.toFixed(2),longitude:longitude.toFixed(2),current:'temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_gusts_10m,precipitation',temperature_unit:'celsius',wind_speed_unit:'ms',precipitation_unit:'mm',timezone:'Asia/Taipei'});
+     const response=await fetch('https://api.open-meteo.com/v1/forecast?'+query,{signal:controller.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+     if(!response.ok)throw Error('氣象服務暫時無法連線。');
+     const ref=formatFieldWeatherReference(await response.json());
+     if(!relevant())return;
+     const text=(initial.trimEnd()?initial.trimEnd()+'\n\n':'')+ref;
+     if(text.length>field.maxLength){status.textContent='欄位空間不足，請先整理原文字，再重新取得資料。';return;}
+     field.value=text;field.dispatchEvent(new Event('input',{bubbles:true}));
+     status.textContent='已加入參考資料，原文字保留。請補充現場實測及核對結果。';
+   }catch(e){
+     if(relevant())status.textContent=e?.code===1?'未授權定位，請手動填寫。':e?.name==='AbortError'?'氣象服務逾時，請重試或手動填寫。':'無法取得氣象資料，請重試或手動填寫。';
+   }finally{
+     clearTimeout(timer);controller=null;btn.disabled=false;
+     if(active()&&['定位中…','取得氣象資料中…'].includes(status.textContent))status.textContent='資料未帶入（填寫內容或狀態已變更）。';
+   }
+ };
+}
 // Incident paperwork never delays emergency response, constitutes official reporting, or authorizes restarting work.
 function fieldSafetyNotice(t){
  const id=t?.templateId||t?.id;
@@ -206,13 +264,16 @@ function createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArc
        field.kind==='long'?'<textarea name="v'+i+'" maxlength="1500" rows="3"'+place+described+'>'+initial(i)+'</textarea>':
        field.kind==='result'?'<select name="v'+i+'"'+described+'><option value="">請依實際情況選擇</option>'+FIELD_RESULTS.map(x=>'<option '+(base?.values?.[i]===x?'selected':'')+'>'+esc(x)+'</option>').join('')+'</select>':
        '<input name="v'+i+'" type="'+(field.kind==='date'?'date':'text')+'" maxlength="1500" value="'+initial(i)+'"'+place+described+'>';
-     return '<label>'+esc(field.label)+(field.required?'（必填）':'（選填）')+control+'<small class="field-form-guide" id="'+helpId+'">'+esc(guide.help)+'</small></label>';
+     const label='<label>'+esc(field.label)+(field.required?'（必填）':'（選填）')+control+'<small class="field-form-guide" id="'+helpId+'">'+esc(guide.help)+'</small></label>';
+     if(!isWeatherReference(t,field))return label;
+     return '<div class="field-weather-reference"><div class="flex flex-wrap items-center justify-between gap-2"><strong class="text-sm">戶外氣象參考（選用）</strong><button type="button" class="permit-action" data-field-weather="v'+i+'">定位取得氣象資料</button></div><p class="text-xs">主動定位時，將約 1 公里精度的位置傳送給 <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a>；不儲存座標。模式資料非氣象站或現場實測，不能取代實際查驗。<br>免費 API 僅供非商業用途，商用前須確認授權。</p><p data-field-weather-state role="status" class="text-xs"></p>'+label+'</div>';
    }).join('');
    const {d,f}=modal(t.title,fieldSafetyNotice(t)+'<p class="work-guide-banner">範本 v'+esc(t.version)+'｜灰字為填寫提示，可點右上角「填寫範本」查看完整虛構示例。實際核對內容再填；不符合、不適用或尚未確認請於補充說明記錄原因及處置。草稿可續填，送審需重新親筆簽名。'+(rejected?' 此為退回紀錄的另開草稿，不複製簽名或附件。':'')+'</p>'+(isLendingNotice(t)?'<p class="work-guide-banner">'+esc(LENDING_CAUTION)+'</p>'+LENDING_LEGAL_LINKS:'')+'<label>實際檢查／填寫日期<input type="date" name="date" value="'+esc(base?.date||'')+'"><small class="field-form-guide">填實際檢查或填寫的日期，不以預定日期代替。</small></label><div class="field-form-fields">'+fields+'</div><label>補充說明、異常處置及責任（如適用）<textarea name="notes" rows="3" maxlength="1500" placeholder="例：異常位置、處置方式、責任人、期限及複查結果">'+esc(base?.notes||'')+'</textarea><small class="field-form-guide">若有不符合、待確認或不適用，請依實際情況寫明原因及後續安排。</small></label><label>現場照片或 PDF（最多2份、PDF合計5 MB）<input type="file" name="attachments" accept="image/*,application/pdf,.pdf" multiple><small class="field-form-guide">可附現場照片、實際查驗紀錄或 PDF 原件；勿上傳與本次作業無關的個資。</small></label>'+(prior?.attachments?.length?'<p>原附件 '+prior.attachments.length+' 份</p><label class="permit-check"><input name="replace" type="checkbox">移除原附件並替換</label>':'')+signMarkup('填寫人簽名')+'<label class="permit-check"><input name="confirmed" type="checkbox">我已實際核對填寫內容及附件</label><div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-field-draft>儲存草稿</button><button type="submit" class="permit-action primary">簽認並送審</button></div>');
    bindReadOnlyWorkExample(f,()=>openFieldFormExample(t));
    const guided=guideFieldEditor(d,f,t,schema);
    bindSiteComplianceEditor(f,t,ent,siteSeed);guided.refresh();
    const ink=bindInk(f),id=prior?.id||'FF-'+crypto.randomUUID().replaceAll('-','').toLowerCase();
+   bindFieldWeatherReference(d,f,()=>current(p,u)&&writable(getProj()));
    let dirty=false;const markDirty=()=>{dirty=true;guided.setState('有尚未儲存的編輯');};f.addEventListener('input',markDirty);f.addEventListener('change',markDirty);f.querySelector('canvas').addEventListener('pointerdown',markDirty);
    const inkObserver=new MutationObserver(markDirty);inkObserver.observe(f.querySelector('canvas'),{attributes:true,attributeFilter:['data-ink']});d.addEventListener('close',()=>inkObserver.disconnect(),{once:true});
    const close=()=>!f.inert&&(!dirty||confirm('尚未儲存本次編輯，確定關閉？可先儲存草稿。'));f.querySelector('[data-field-close]').onclick=()=>{if(close())d.close();};d.addEventListener('cancel',e=>{if(!close())e.preventDefault();});
