@@ -962,7 +962,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     modal.className = workPlan ? 'permit-dialog work-plan-dialog' : 'permit-dialog';
     modal.setAttribute('aria-label', title);
     modal.innerHTML = `<form class="permit-panel"><div class="permit-bar"><h3>${esc(title)}</h3>
-      ${action('關閉',"this.closest('dialog').close()")}</div>${save ? '<p class="work-guide-banner">灰字為填寫提示；點選欄位會顯示完整說明，不會自動帶入資料或判定合格。</p>' : ''}${content}
+      ${action('關閉',"this.closest('dialog').close()")}</div>${save ? '<p class="work-guide-banner">欄位下方灰字為填寫提示；選取欄位時加亮顯示，不會自動帶入資料或判定合格。</p>' : ''}${content}
       <p role="alert" class="text-rose-700"></p>
       ${save ? `<button type="submit" class="permit-action primary">${submitLabel}</button>` : ''}</form>`;
     document.body.appendChild(modal);
