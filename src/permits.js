@@ -770,7 +770,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       const active=document.activeElement;
       if(!form.contains(active) || !active.matches('input:not([type=checkbox]):not([type=file]), textarea, select'))return;
       const item=active.getBoundingClientRect(), frame=modal.getBoundingClientRect();
-      const top=Math.max(frame.top,header?.getBoundingClientRect().bottom||frame.top)+8, bottom=frame.bottom-14;
+      const top=Math.max(frame.top,header?.getBoundingClientRect().bottom||frame.top)+8;
+      const footer=form.querySelector('.field-form-footer');
+      const footTop=footer&&getComputedStyle(footer).position==='sticky'?footer.getBoundingClientRect().top:frame.bottom;
+      const bottom=Math.max(top+45,Math.min(frame.bottom-14,footTop-8));
       // Scroll only the dialog, not the underlying TBM or the browser viewport.
       if(item.bottom>bottom)modal.scrollTop+=item.bottom-bottom;
       else if(item.top<top)modal.scrollTop+=item.top-top;
@@ -802,6 +805,25 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       mobile.removeEventListener?.('change',resize);
     };
   }
+  // Navigation only. Long paper-style forms stay fully visible and retain their
+  // existing validation, source pickers, draft buttons, signatures and PDF output.
+  function bindLongDocumentSectionLinks(form){
+    const headings=[...form.querySelectorAll(':scope > h3')],submit=form.querySelector(':scope > button[type=submit]');
+    if(headings.length<2||!submit)return;
+    const sections=document.createElement('details');sections.className='long-doc-navigation';
+    sections.innerHTML='<summary>長表單：快速前往各區段</summary><nav aria-label="填寫區段"></nav>';
+    const nav=sections.querySelector('nav');
+    const first=form.querySelector(':scope > .permit-grid');
+    const go=(label,node)=>{
+      if(!node)return;const b=document.createElement('button');b.type='button';b.className='permit-action';b.textContent=label;
+      b.onclick=()=>{sections.open=false;node.scrollIntoView({block:'start',behavior:'auto'});if(node.matches('h3,div'))node.tabIndex=-1;node.focus({preventScroll:true});};
+      nav.append(b);
+    };
+    if(first&&first.compareDocumentPosition(headings[0])&Node.DOCUMENT_POSITION_FOLLOWING)go('前往：基本資料',first);
+    for(const h of headings)go('前往：'+h.textContent.trim(),h);
+    go('前往：儲存／送審',submit);
+    form.querySelector('.permit-bar').after(sections);
+  }
   function dialog(title, content, submitLabel, save, workPlan=false) {
     const modal = document.createElement('dialog');
     modal.className = workPlan ? 'permit-dialog work-plan-dialog' : 'permit-dialog';
@@ -821,6 +843,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     releaseGrowth=bindWorkDocumentGrowth(form);
     bindWorkPeople(form);
     if(workPlan)releaseChecklist=bindWorkPlanCompleteness(form);
+    if(save)bindLongDocumentSectionLinks(form);
     for (const canvas of form.querySelectorAll('canvas')) {
       bindPad(canvas, canvas.id.replace('permit-', 'hint-'), ()=>'#13283c', ink=>canvas.dataset.ink=String(ink), false);
     }
