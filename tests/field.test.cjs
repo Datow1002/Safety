@@ -3777,6 +3777,9 @@ test('plan emergency and crane diagrams update live, persist per machine in draf
   const originalRadius=await radius.inputValue(),originalCapacity=await capacity.inputValue();
   await modal.locator('[name=emergency]').fill('原本現場補充說明，保留此句。');
   await modal.locator('[data-plan-emergency-toggle]').click();
+  assert.match(await modal.locator('[data-plan-emergency-field=scenario]').inputValue(),/吊物墜落/);
+  assert.equal(await modal.locator('[data-plan-emergency-field=resources]').inputValue(),'');
+  await modal.locator('[data-plan-emergency-field=resources]').fill('確認救援器材實際位置、支援窗口及演練安排');
   for(const [key,value] of Object.entries({site:'測試工安 0900-000-000',owner:'測試業主窗口',target:'立即',rescue:'受訓急救人員到場並聯絡救護',route:'A區集合點及北門救護車動線',branch:'停工隔離並依實際事故分工',follow:'會同勞工代表調查改善回報'}))
     await modal.locator('[data-plan-emergency-field='+key+']').fill(value);
   const crane=modal.locator('[data-plan-crane-machine=M01]');
@@ -3801,6 +3804,9 @@ test('plan emergency and crane diagrams update live, persist per machine in draf
   await modal.waitFor({state:'hidden'});
   const saved=await p.evaluate(()=>[...qaPlanRows.values()].find(x=>x.type==='lifting'&&x.status==='draft'));
   assert.ok(saved.emergency.includes('原本現場補充說明'));
+  assert.ok(saved.emergency.includes('【緊急應變流程圖 v2】'));
+  assert.ok(saved.emergency.includes('吊物墜落'));
+  assert.ok(saved.emergency.includes('確認救援器材實際位置'));
   assert.ok(saved.emergency.includes('測試工安 0900-000-000'));
   assert.equal(saved.details.find(x=>x.id==='M01'&&x.key==='cranePlanningTonnageV1').value,'50');
   assert.equal(saved.details.find(x=>x.id==='M02'&&x.key==='cranePlanningTonnageV1').value,'');
@@ -3816,7 +3822,7 @@ test('plan emergency and crane diagrams update live, persist per machine in draf
     const pages=await workPermits.plans.buildPlanPdfBlob(row,()=>true,true);
     const all=pages.join('');
     const blob=await workPermits.plans.buildPlanPdfBlob(row,()=>true,false);
-    return {emergency:all.includes('data-plan-emergency-diagram'),cranes:(all.match(/data-plan-crane-sheet=/g)||[]).length,header:new TextDecoder().decode(await blob.slice(0,5).arrayBuffer())};
+    return {emergency:all.includes('data-plan-emergency-diagram'),scenario:all.includes('吊物墜落'),resources:all.includes('確認救援器材實際位置'),cranes:(all.match(/data-plan-crane-sheet=/g)||[]).length,header:new TextDecoder().decode(await blob.slice(0,5).arrayBuffer())};
   },saved);
-  assert.deepEqual(rendered,{emergency:true,cranes:2,header:'%PDF-'});
+  assert.deepEqual(rendered,{emergency:true,scenario:true,resources:true,cranes:2,header:'%PDF-'});
 });
