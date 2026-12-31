@@ -1320,7 +1320,7 @@ test('21-3 grouped bank, quick self assessment, signed revision, PDF and combine
   assert.equal(row.riskChecks.length,4);
   assert.equal(row.riskMatrixVersion,'osha-construction-3x3-v1');
   assert.deepEqual(row.riskScores[0],{before:{likelihood:3,severity:3,score:9,level:'高'},after:{likelihood:1,severity:3,score:3,level:'中'}});
-  assert.match(row.risks[0][2],/高.*9/);
+  assert.match(row.risks[0].values[2],/高.*9/);
   assert.equal(row.status,'approved');
   const download=p.waitForEvent('download',{timeout:30000});
   await p.getByText('A4 PDF',{exact:true}).first().click();
@@ -2070,7 +2070,7 @@ test('approved assessments and signed notices seed fresh documents without reusi
   const plan=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.type==='hotwork'));
   assert.equal(plan.status,'pending');assert.equal(plan.reusedSourceId,notice.id);assert.equal(plan.reusedSourceType,'contractor-notice');
   assert.equal(plan.reviewInk,undefined);assert.equal(plan.attachments.length,0);
-  assert.match(plan.risks[0][1],/觸電/);
+  assert.match(plan.risks[0].values[1],/觸電/);
   await p.evaluate(()=>setEnterpriseSubTab('notices'));
   p.once('dialog',d=>d.accept());
   await p.locator('[data-notice-id="'+notice.id+'"]').getByRole('button',{name:'帶入 TBM',exact:true}).click();
@@ -2567,4 +2567,142 @@ test('full-screen document signatures isolate fields, preserve cancellation and 
   assert.equal(await source.evaluate(el=>cropSignatureCanvasToDataUrl(el)),before);
   await expandedInk(p,'permit-watch');assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
   await modal.getByRole('button',{name:'關閉',exact:true}).click();
+});
+
+test('plan drafts persist incomplete fields, attachments and risk selections across reopen; owner only and fresh submit',async t=>{
+  const p=await permitFixture(t);await p.evaluate(()=>setEnterpriseSubTab('plans'));
+  await p.locator('.plan-types button[onclick*="hotwork"]').click();
+  const modal=p.locator('.work-plan-dialog');
+  await modal.locator('[name=task]').fill('草稿動火作業');
+  await modal.locator('[name=risk2L]').first().selectOption('2');
+  await modal.locator('[name=diagram]').setInputFiles(path.join(__dirname,'../icons/icon-192.png'));
+  await modal.locator('[name=attachments]').setInputFiles({name:'proof.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\nproof')});
+  await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+  const draft=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.type==='hotwork'));
+  assert.equal(draft.status,'draft');assert.equal(draft.plannerInk,'');assert.equal(draft.attachments.length,1);assert.ok(draft.diagram);
+  const row=p.locator('.permit-row').filter({hasText:draft.id});
+  assert.equal(await row.getByRole('button',{name:'一鍵送審包 ZIP'}).count(),0);
+  assert.equal(await row.getByRole('button',{name:'產生作業許可'}).count(),0);
+  await row.getByRole('button',{name:'繼續編輯'}).click();
+  assert.equal(await modal.locator('[name=task]').inputValue(),'草稿動火作業');
+  assert.equal(await modal.locator('[name=risk2L]').first().inputValue(),'2');
+  assert.equal(await modal.locator('canvas[data-ink=true]').count(),0);
+  for(const field of await modal.locator('input[type=text],textarea,[data-person-part=name]').all()){
+    if(!await field.isVisible() || !await field.isEditable() || await field.inputValue())continue;
+    await field.fill('實際施工補充資料');
+  }
+  for(const input of await modal.locator('input[type=number]').all())await input.fill('1');
+  for(const input of await modal.locator('[name=risk2L],[name=risk2S],[name=risk4L],[name=risk4S]').all())await input.selectOption('1');
+  await ink(p,'permit-planner');await modal.locator('[type=submit]').click();await modal.waitFor({state:'hidden'});
+  const final=await p.evaluate(id=>qaPlanRows.get(id),draft.id);
+  assert.equal(final.status,'pending');assert.ok(final.plannerInk);assert.equal(final.attachments[0].fileId,draft.attachments[0].fileId);assert.equal(final.draftFields,undefined);
+  await p.locator('.plan-types button[onclick*="lifting"]').click();
+  await modal.locator('[data-transport-add=machines]').click();
+  await modal.locator('[data-transport-card=machines]').last().locator('input[type=text]').first().fill('第二台吊車');
+  await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+  const lift=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.type==='lifting'));
+  await p.locator('.permit-row').filter({hasText:lift.id}).getByRole('button',{name:'繼續編輯'}).click();
+  assert.equal(await modal.locator('[data-transport-card=machines]').count(),2);
+  assert.equal(await modal.locator('[data-transport-card=machines]').last().locator('input[type=text]').first().inputValue(),'第二台吊車');
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+});
+
+test('article213 risk assessment saves incomplete draft and preserves checked rows without claiming approval',async t=>{
+  const p=await permitFixture(t);await p.evaluate(()=>setEnterpriseSubTab('plans'));
+  await p.locator('input[name=quickRiskPreset]').first().evaluate(el=>{el.checked=true;});
+  await p.evaluate(()=>workPermits.plans.quickSelected());
+  const modal=p.locator('.work-plan-dialog');
+  await modal.locator('[name=location]').fill('評估草稿區域');
+  await modal.locator('[name=risk2L]').first().selectOption('3');
+  await modal.locator('[name=risk2S]').first().selectOption('3');
+  await modal.locator('[name=riskStatus]').first().selectOption('未通過、待改善');
+  await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+  const row=await p.evaluate(()=>[...qaPlanRows.values()].find(r=>r.type==='article213'));
+  assert.equal(row.status,'draft');assert.equal(row.risks[0].values[2],'高（L3×S3＝9）');assert.equal(row.riskChecks[0],'未通過、待改善');
+  const record=p.locator('.permit-row').filter({hasText:row.id});
+  assert.equal(await record.getByRole('button',{name:'帶入 TBM'}).count(),0);
+  await record.getByRole('button',{name:'繼續編輯'}).click();
+  assert.equal(await modal.locator('[name=risk2L]').first().inputValue(),'3');
+  assert.equal(await modal.locator('[name=riskStatus]').first().inputValue(),'未通過、待改善');
+  await modal.locator('[name=location]').fill('草稿修訂區域');
+  await modal.getByRole('button',{name:'儲存草稿',exact:true}).click();await modal.waitFor({state:'hidden'});
+  assert.equal(await p.evaluate(id=>qaPlanRows.get(id).draftVersion,row.id),2);
+  assert.equal(await p.evaluate(id=>qaPlanRows.get(id).location,row.id),'草稿修訂區域');
+});
+
+test('daily and inspection local drafts retain compressed photos after reload, isolate project/date and clear only the successfully archived draft',async t=>{
+  const {host:p}=await fixture(t);
+  async function hydrate(){
+    await p.evaluate(()=>{
+      const a={id:'draft-a',name:'甲測試專案',contractors:['甲工程'],pmEmail:'lead@example.test'},b={...a,id:'draft-b',name:'乙測試專案'};
+      window.qaDraftCloud=new Map();window.qaDraftWrites=[];window.qaDraftReject=true;
+      const db={collection:()=>({doc:id=>({id,get:async()=>({data:()=>id===a.id?a:b}),collection:type=>{
+        const q={doc:(rowId='generated-inspection')=>({id:rowId,key:id+'/'+type+'/'+rowId,get:async()=>({data:()=>qaDraftCloud.get(id+'/'+type+'/'+rowId)})}),orderBy:()=>q,limit:()=>q,startAfter:()=>q,get:async()=>({docs:[...qaDraftCloud].filter(([key])=>key.startsWith(id+'/'+type+'/')).map(([key,data])=>({id:key.split('/').pop(),data:()=>data})),metadata:{fromCache:false,hasPendingWrites:false}})};return q;
+      }})}),runTransaction:async fn=>{if(qaDraftReject)throw Error('mock offline');return fn({get:ref=>ref.get(),set:(ref,data)=>{qaDraftWrites.push(ref.key);qaDraftCloud.set(ref.key,data);}});}};
+      window.firebase={apps:[{}],firestore:()=>db};
+      Object.assign(enterpriseState,{plan:'enterprise',user:{uid:'draft-user',email:a.pmEmail,name:'測試員'},projects:[a,b],selectedProjectId:a.id,busy:false,detailErrors:[],partialDetails:[],loadingDetails:false,dailyLogDate:'2026-12-30'});
+      switchTab(5);setEnterpriseSubTab('dailylog');
+    });
+  }
+  await hydrate();
+  const image=path.join(__dirname,'../icons/icon-192.png');
+  const daily=()=>p.locator('#entDailyWorkItems');
+  await daily().fill('甲專案第一日工作');
+  await p.locator('input[onchange="onDailyLogPhotosSelected(this)"]').setInputFiles(image);
+  await p.locator('input[oninput^="updateDailyLogPhotoCaption"]').fill('施工照標題');
+  await p.getByRole('button',{name:'儲存草稿',exact:true}).click();
+  assert.match(await p.locator('#entDailyDraftStatus').innerText(),/本機草稿/);
+  assert.equal(await p.evaluate(()=>qaDraftWrites.length),0);
+  await p.locator('#entDailyDate').fill('2026-12-31');
+  await daily().fill('第二日草稿');
+  await p.locator('#entDailyDate').fill('2026-12-30');assert.equal(await daily().inputValue(),'甲專案第一日工作');
+  assert.equal(await p.locator('input[oninput^="updateDailyLogPhotoCaption"]').inputValue(),'施工照標題');
+  await p.evaluate(()=>setEnterpriseSubTab('inspections'));
+  await p.locator('#entInspDesc').fill('甲專案缺失草稿');
+  await p.locator('#entInspPhotoInput').setInputFiles(image);
+  await p.locator('#entInspPhotoPreview img').waitFor();
+  await p.getByRole('button',{name:'儲存草稿',exact:true}).click();
+  assert.equal(await p.evaluate(()=>qaDraftWrites.length),0);
+  await p.evaluate(()=>selectEnterpriseProject('draft-b'));
+  assert.equal(await p.locator('#entInspDesc').inputValue(),'');
+  await p.locator('#entInspDesc').fill('乙專案缺失草稿');
+  await p.evaluate(()=>selectEnterpriseProject('draft-a'));
+  assert.equal(await p.locator('#entInspDesc').inputValue(),'甲專案缺失草稿');
+  await p.reload();await hydrate();
+  assert.equal(await daily().inputValue(),'甲專案第一日工作');
+  assert.equal(await p.locator('input[oninput^="updateDailyLogPhotoCaption"]').inputValue(),'施工照標題');
+  await p.getByRole('button',{name:'儲存歸檔',exact:true}).click();
+  await p.waitForFunction(()=>!enterpriseState.busy);
+  assert.equal(await daily().inputValue(),'甲專案第一日工作');
+  assert.equal(await p.evaluate(()=>qaDraftWrites.length),0);
+  await p.evaluate(()=>qaDraftReject=false);
+  await p.getByRole('button',{name:'儲存歸檔',exact:true}).click();
+  await p.waitForFunction(()=>!enterpriseState.busy&&qaDraftWrites.length===1);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_dl_draft_draft-user::draft-a::2026-12-30')),null);
+  assert.ok(await p.evaluate(()=>localStorage.getItem('tbm_dl_draft_draft-user::draft-a::2026-12-31')));
+  const archivedDaily=await p.evaluate(()=>qaDraftCloud.get('draft-a/dailyLogs/2026-12-30'));assert.equal(archivedDaily.photos[0].caption,'施工照標題');
+  await p.evaluate(()=>{setEnterpriseSubTab('inspections');qaDraftReject=true;});
+  assert.equal(await p.locator('#entInspDesc').inputValue(),'甲專案缺失草稿');
+  await p.locator('#entInspPhotoPreview img').waitFor();
+  await p.getByRole('button',{name:'建立缺失單並歸檔',exact:true}).click();
+  await p.waitForFunction(()=>!enterpriseState.busy);
+  assert.equal(await p.locator('#entInspDesc').inputValue(),'甲專案缺失草稿');
+  await p.evaluate(()=>qaDraftReject=false);
+  await p.getByRole('button',{name:'建立缺失單並歸檔',exact:true}).click();
+  await p.waitForFunction(()=>!enterpriseState.busy&&qaDraftWrites.length===2);
+  assert.equal(await p.evaluate(()=>localStorage.getItem('tbm_insp_draft_draft-user::draft-a::inspection')),null);
+  assert.ok(await p.evaluate(()=>localStorage.getItem('tbm_insp_draft_draft-user::draft-b::inspection')));
+  assert.match(await p.evaluate(()=>qaDraftCloud.get('draft-a/inspections/generated-inspection').beforePhoto),/^data:image\/jpeg;base64,/);
+  // Quota failure must not claim a saved draft or discard its in-memory fields.
+  await p.evaluate(()=>{window.qaOriginalSet=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.startsWith('tbm_insp_draft_'))throw new DOMException('storage full','QuotaExceededError');return qaOriginalSet.call(this,k,v);};});
+  await p.locator('#entInspDesc').fill('容量測試');
+  await p.getByRole('button',{name:'儲存草稿',exact:true}).click();
+  assert.match(await p.locator('#entInspectionDraftStatus').innerText(),/未能儲存/);
+  assert.equal(await p.locator('#entInspDesc').inputValue(),'容量測試');
+  await p.evaluate(()=>Storage.prototype.setItem=qaOriginalSet);
+  await p.getByRole('button',{name:'儲存草稿',exact:true}).click();assert.match(await p.locator('#entInspectionDraftStatus').innerText(),/已載入／儲存/);
+  // Different account cannot load prior account's drafts, even without a reload.
+  await p.evaluate(()=>{enterpriseState.user={uid:'other-draft-user',email:'other@example.test',name:'其他測試員'};setEnterpriseSubTab('inspections');});
+  assert.equal(await p.locator('#entInspDesc').inputValue(),'');
+  assert.equal(await p.locator('#entInspPhotoPreview img').count(),0);
 });

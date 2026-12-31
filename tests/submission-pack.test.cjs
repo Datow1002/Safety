@@ -30,7 +30,9 @@ async function fixture(t){
     const qualification={id:'QL-'+'d'.repeat(32),kind:'qualification-ledger-v1',type:'qualification-ledger',status:'qualification',category:'person',name:'測試操作員',company:'甲承攬',detail:'操作人員',cert1No:'QA-01',cert1Expiry:'2020-01-01',cert1Ref:'由廠商保管正本',version:1,disabled:false,attachments:[evidence],revisedAt:2};
     const permit={id:'HW-QA01',type:'hotwork',status:'approved',project:project.name,task:base.task,location:base.location,contractor:base.contractor,applicant:'王工',date:'2027-01-01',start:'08:00',end:'18:00',controls:'測試',details:[{label:'測試',value:'紀錄'}],checks:['確認'],applicantInk:data,watchInk:data,reviewInk:data,planId:plan.id,submittedBy:user.email,submittedAt:base.submittedAt,updatedAt:3,version:1};
     const pendingAssessment={...assessment,id:'RA-QA-R02',status:'pending'};
-    const rows={plans:new Map([plan,assessment,notice,qualification,pendingAssessment].map(row=>[row.id,row])),permits:new Map([[permit.id,permit]])};
+    const draftPlan={...plan,id:'PL-DRAFT-R01',task:'不應送審草稿計畫',status:'draft',author:user.uid};
+    const draftPermit={...permit,id:'HW-DRAFT',task:'不應送審草稿許可',status:'draft',author:user.uid};
+    const rows={plans:new Map([plan,assessment,notice,qualification,pendingAssessment,draftPlan].map(row=>[row.id,row])),permits:new Map([[permit.id,permit],[draftPermit.id,draftPermit]])};
     rows.plans.set(workPlanPdfPartId(evidence,0),{kind:WORK_PLAN_PDF_CHUNK_KIND,fileId:evidence.fileId,index:0,parts:1,data:bytesToBase64(fileBytes)});
     window.qaPackRows=rows;
     window.qaReads=[];
@@ -43,7 +45,7 @@ async function fixture(t){
       return {id,exists:!!data,data:()=>data,metadata:{fromCache:false,hasPendingWrites:false}};
     }}),where:()=>({get:async()=>({docs:[]})})})};
     firebase={apps:[{}],firestore:()=>({collection:()=>({doc:()=>doc}),runTransaction:()=>{qaWrites.push('transaction');throw Error('Unexpected write')}})};
-    Object.assign(enterpriseState,{plan:'enterprise',user,projects:[project],selectedProjectId:project.id,plans:[plan,assessment,notice,pendingAssessment],qualifications:[qualification],permits:[permit]});
+    Object.assign(enterpriseState,{plan:'enterprise',user,projects:[project],selectedProjectId:project.id,plans:[plan,assessment,notice,pendingAssessment,draftPlan],qualifications:[qualification],permits:[permit,draftPermit]});
     getLocalTimeString=()=> '08:00';
     switchTab(5);setEnterpriseSubTab('plans');
     return {pdf:Array.from(fileBytes),part:workPlanPdfPartId(evidence,0),planId:plan.id};
@@ -111,4 +113,59 @@ test('integrated pack refuses stale selected version, missing evidence and inval
   await newModal.getByRole('button',{name:'下載整合送審包 ZIP'}).click();
   await p.waitForFunction(()=>document.querySelector('[aria-label="整合送審文件包"] [role=alert]').textContent.includes('只接受有效'));
   assert.equal(await p.evaluate(()=>packDownloads),0);
+});
+
+test('submission bundle local draft resumes selected unchanged references, text and exact attachments; no cloud writes',async t=>{
+  const {p,modal,png,planId}=await fixture(t);
+  await modal.locator('[name=packTitle]').fill('保留送審草稿');
+  await modal.locator('[name=packChecklist]').fill('未完成核對事項');
+  await modal.locator('[name=packDocument]').first().check();
+  await modal.locator('[name=packFiles]').setInputFiles({name:'草稿附件.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  await modal.getByRole('button',{name:'儲存本機草稿'}).click();
+  await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('本機草稿已儲存'));
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.getByRole('button',{name:'續填本機草稿',exact:true}).click();
+  let reopened=p.getByRole('dialog',{name:'整合送審文件包'});
+  await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('已載入本機草稿'));
+  assert.equal(await reopened.locator('[name=packTitle]').inputValue(),'保留送審草稿');
+  assert.equal(await reopened.locator('[name=packChecklist]').inputValue(),'未完成核對事項');
+  assert.equal(await reopened.locator('[name=packDocument]:checked').count(),1);
+  assert.match(await reopened.locator('[data-pack-restored-files]').innerText(),/草稿附件.png/);
+  const dl=p.waitForEvent('download',{timeout:90000});
+  await reopened.getByRole('button',{name:'下載整合送審包 ZIP'}).click();
+  const zip=unzipSync(fs.readFileSync(await (await dl).path()));
+  assert.deepEqual(Buffer.from(zip['補充附件/01-草稿附件.png']),Buffer.from(png,'base64'));
+  assert.equal(await p.evaluate(()=>qaWrites.length),0);
+  // Changed source document and a different account cannot silently reuse the selection.
+  await reopened.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(id=>{enterpriseState.plans=enterpriseState.plans.map(r=>r.id===id?{...r,task:'已變更版本'}:r);},planId);
+  await p.getByRole('button',{name:'續填本機草稿',exact:true}).click();
+  reopened=p.getByRole('dialog',{name:'整合送審文件包'});
+  await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('文件已變更'));
+  assert.equal(await reopened.locator('[name=packDocument]:checked').count(),0);
+  await reopened.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(()=>{enterpriseState.user={uid:'other',email:'other@example.test',name:'另一人'};});
+  await p.getByRole('button',{name:'續填本機草稿',exact:true}).click();
+  await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('沒有本機草稿'));
+  assert.equal(await p.getByRole('dialog',{name:'整合送審文件包'}).locator('[name=packTitle]').inputValue(),'');
+});
+
+test('professional workbench distinguishes own unfinished drafts from documents pending supervisor review',async t=>{
+  const {p,modal}=await fixture(t);
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();
+  await p.evaluate(()=>{
+    enterpriseState.loadingDetails=false;enterpriseState.detailErrors=[];enterpriseState.partialDetails=[];
+    const owned=enterpriseState.plans.find(r=>r.status==='draft');
+    enterpriseState.plans.push({...owned,id:'PL-PEER-DRAFT',author:'peer',submittedBy:'peer@example.test'});
+    openProfessionalWorkbenchHome();
+  });
+  const card=p.locator('#professionalWorkbenchMount');
+  const details=card.locator('details').filter({hasText:'我的草稿／待簽認'});
+  assert.match(await details.locator('summary').innerText(),/2 筆/);
+  const metric=card.getByRole('button',{name:/待主管審核/});
+  assert.match(await metric.innerText(),/1 件/);
+  await details.locator('summary').click();
+  await details.getByRole('button',{name:'計畫／評估 1',exact:true}).click();
+  assert.match(await card.innerText(),/計畫與許可/);
+  assert.equal(await p.evaluate(()=>qaWrites.length),0);
 });

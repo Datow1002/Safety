@@ -238,6 +238,30 @@ service cloud.firestore {
         ) && coordinationSources(d) && coordinationParticipants(d) && coordinationDecisions(d);
     }
     function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d) && !qualificationDoc(d) && !coordinationDoc(d); }
+    function workPlanDraft(d,id) {
+      return planDoc(d) && d.id == id && d.type in ['lifting','moving','confined','height','hotwork','panel-loto','excavation','article213']
+        && d.status == 'draft' && d.author == request.auth.uid && d.submittedBy == email()
+        && d.draftVersion is int && d.draftVersion > 0 && d.draftFields is map && d.draftPeople is map
+        && d.get('plannerInk','') == '' && d.get('review','') == '' && d.get('reviewInk','') == ''
+        && d.get('successor','') == '';
+    }
+    function planDraftOwner(d) { return d.status == 'draft' && d.author == request.auth.uid && d.submittedBy == email(); }
+    function planDraftUpdate(old,d,id) {
+      return planDraftOwner(old) && planDoc(d) && d.id == id
+        && !d.diff(old).affectedKeys().hasAny(['id','kind','type','author','submittedBy','root','revision','replaces','successor'])
+        && d.updatedAt > old.updatedAt
+        && ((workPlanDraft(d,id) && d.draftVersion == old.draftVersion+1 && d.draftPrevious == old.draftPrevious)
+          || (d.status == 'pending' && !d.keys().hasAny(['draftFields','draftPeople','draftVersion','draftSource','draftPrevious'])
+            && noticeInk(d.plannerInk) && d.get('review','') == '' && d.get('reviewInk','') == ''
+            && [d.task,d.location,d.contractor,d.period,d.manager,d.criteria,d.procedure,d.controls,d.emergency,d.recipient,d.planner,d.reason,d.submittedAt].join('|').size() > 12
+            && ![d.task,d.location,d.contractor,d.period,d.manager,d.criteria,d.procedure,d.controls,d.emergency,d.recipient,d.planner,d.reason,d.submittedAt].hasAny([''])
+            && d.risks is list && d.risks.size()>0 && d.details is list && d.details.size()>0
+            && (d.type == 'article213' ? d.article213PresetIds is list && d.article213PresetIds.size()>0
+              && d.riskChecks is list && d.riskChecks.size() == d.risks.size()
+              && d.riskChecks.hasOnly(['尚未確認','已查核','未通過、待改善'])
+              : d.diagram is string && d.diagram.size()>0)
+            && (old.draftPrevious == null || getAfter(planPath(old.draftPrevious.id)).data.successor == id)));
+    }
     match /plans/{planId} {
       allow read: if readProject();
       allow create: if coordinationDoc(request.resource.data) && coordinationAccess() && validCoordination(request.resource.data,planId);
@@ -246,6 +270,7 @@ service cloud.firestore {
       allow create: if qualificationDoc(request.resource.data) && writeProject() && manage(p())
         && request.resource.data.version == 1 && validQualification(request.resource.data,planId);
       allow create: if noticeDoc(request.resource.data) && writeProject() && validNotice(request.resource.data,planId);
+      allow create: if request.resource.data.status == 'draft' && request.resource.data.get('type','') in ['lifting','moving','confined','height','hotwork','panel-loto','excavation','article213'] && workPlanDraft(request.resource.data,planId) && writeProject() && request.resource.data.draftVersion == 1;
       allow create: if planDoc(request.resource.data) && writeProject() && request.resource.data.status == 'pending'
         && request.resource.data.submittedBy == email() && request.resource.data.id == planId
         && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '';
@@ -256,7 +281,8 @@ service cloud.firestore {
         && getAfter(planPath(request.resource.data.planId)).data.submittedBy == email()
         && request.resource.data.data is string && request.resource.data.data.size() <= 700000
         && (getAfter(planPath(request.resource.data.planId)).data.status == 'pending'
-          || qualificationChunk(request.resource.data,planId,getAfter(planPath(request.resource.data.planId)).data));
+          || (getAfter(planPath(request.resource.data.planId)).data.status == 'qualification' && qualificationChunk(request.resource.data,planId,getAfter(planPath(request.resource.data.planId)).data))
+          || (getAfter(planPath(request.resource.data.planId)).data.status == 'draft' && planDoc(getAfter(planPath(request.resource.data.planId)).data) && planDraftOwner(getAfter(planPath(request.resource.data.planId)).data)));
       allow update: if coordinationDoc(resource.data) && coordinationAccess() && resource.data.status == 'draft'
         && request.resource.data.updatedAt > resource.data.updatedAt
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['id','kind','type','author','submittedBy','submittedAt','sourceRefs'])
@@ -265,16 +291,62 @@ service cloud.firestore {
       allow update: if qualificationDoc(resource.data) && writeProject() && manage(p())
         && request.resource.data.category == resource.data.category && request.resource.data.version == resource.data.version+1
         && validQualification(request.resource.data,planId);
+      allow update: if resource.data.status == 'draft' && resource.data.get('type','') in ['lifting','moving','confined','height','hotwork','panel-loto','excavation','article213'] && planDoc(resource.data) && planDraftUpdate(resource.data,request.resource.data,planId) && writeProject();
       allow update: if planDoc(resource.data) && writeProject() && (
         (manage(p()) && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && changedOnly(['status','review','reviewInk','updatedAt','id']))
         || (manage(p()) && resource.data.status == 'approved' && request.resource.data.status == 'superseded' && changedOnly(['status','updatedAt','id']))
-        || (resource.data.status in ['approved','rejected'] && resource.data.get('successor','') == '' && changedOnly(['successor','id']) && request.resource.data.successor is string && !exists(planPath(request.resource.data.successor)) && getAfter(planPath(request.resource.data.successor)).data.status == 'pending' && getAfter(planPath(request.resource.data.successor)).data.submittedBy == email() && planDoc(getAfter(planPath(request.resource.data.successor)).data)));
+        || (resource.data.status in ['approved','rejected'] && resource.data.get('successor','') == '' && changedOnly(['successor','id']) && request.resource.data.successor is string && (!exists(planPath(request.resource.data.successor)) || (planDraftOwner(get(planPath(request.resource.data.successor)).data) && get(planPath(request.resource.data.successor)).data.draftPrevious.id == planId)) && getAfter(planPath(request.resource.data.successor)).data.status == 'pending' && getAfter(planPath(request.resource.data.successor)).data.submittedBy == email() && planDoc(getAfter(planPath(request.resource.data.successor)).data)));
       allow delete: if removeArchived();
+    }
+    function permitDraft(d) { return d.get('kind','') == 'work-permit-draft-v1' || d.get('status','') == 'draft'; }
+    function permitType(t) { return t in ['hotwork','lifting','height','confined','panel-loto','moving','excavation']; }
+    function permitText(d,k,max,complete) {
+      return d[k] is string && d[k].size() <= max && (!complete || d[k].size() > 0);
+    }
+    function permitInputFields(d,complete) {
+      return permitText(d,'task',650,complete) && permitText(d,'location',650,complete)
+        && permitText(d,'contractor',180,complete) && permitText(d,'applicant',180,complete)
+        && permitText(d,'controls',650,complete)
+        && d.date is string && (d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') || (!complete && d.date == ''))
+        && d.start is string && (d.start.matches('[0-9]{2}:[0-9]{2}') || (!complete && d.start == ''))
+        && d.end is string && (d.end.matches('[0-9]{2}:[0-9]{2}') || (!complete && d.end == ''))
+        && d.details is list && d.details.size() <= 420 && (!complete || d.details.size() > 0)
+        && d.diagram is string && d.diagram.size() <= 600000
+        && (d.diagram == '' || d.diagram.matches('data:image/(jpeg|png|webp);base64,.*'))
+        && (!complete || d.type != 'lifting' || d.diagram.size() > 30);
+    }
+    function permitDraftShape(d,id) {
+      return id.matches('(WP|HW|LT)-[a-f0-9]{16}') && d.keys().size() == 23
+        && d.keys().hasOnly(['kind','status','type','title','project','author','submittedBy','draftCreatedAt','planId','task','location','contractor','applicant','date','start','end','controls','details','people','draftChecks','diagram','version','updatedAt'])
+        && d.kind == 'work-permit-draft-v1' && d.status == 'draft' && permitType(d.type)
+        && permitText(d,'title',180,true) && d.project == p().name
+        && d.author == request.auth.uid && d.submittedBy == email() && d.draftCreatedAt is string
+        && d.planId is string && d.planId.size() <= 100
+        && d.version is int && d.version >= 1 && d.updatedAt is number
+        && d.people is list && d.people.size() <= 100
+        && d.draftChecks is list && d.draftChecks.size() <= 3 && d.draftChecks.hasOnly([0,1,2])
+        && permitInputFields(d,false);
+    }
+    function permitInk(v) { return v is string && v.size() > 30 && v.size() <= 400000 && v.matches('data:image/png;base64,.*'); }
+    function permitDraftSubmit(old,d) {
+      return d.keys().hasOnly(['type','title','status','project','author','submittedBy','submittedAt','task','location','contractor','applicant','date','start','end','controls','details','checks','applicantInk','watchInk','planId','planRisks','diagram','version','updatedAt'])
+        && !permitDraft(d) && d.status == 'pending' && d.author == request.auth.uid && d.submittedBy == email()
+        && d.type == old.type && d.title == old.title && d.project == p().name && d.submittedAt is string
+        && permitInputFields(d,true) && permitInk(d.applicantInk) && (d.type == 'hotwork' ? permitInk(d.watchInk) : d.watchInk == '')
+        && d.checks is list && d.checks.size() == (d.type in ['hotwork','lifting'] ? 3 : 2)
+        && d.get('planId','') == old.planId && approvedPlan(d)
+        && (old.planId == '' ? !d.keys().hasAny(['planId','planRisks']) : d.planRisks is list && d.planRisks.size() <= 420);
     }
     match /permits/{permitId} {
       allow read: if readProject();
-      allow create: if importCopy() || (writeProject() && request.resource.data.status == 'pending' && request.resource.data.author == request.auth.uid && request.resource.data.submittedBy == email() && request.resource.data.version == 1 && approvedPlan(request.resource.data) && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '');
-      allow update: if writeProject() && request.resource.data.version == resource.data.version+1 && (
+      allow create: if importCopy() || (writeProject() && permitDraft(request.resource.data) && permitDraftShape(request.resource.data,permitId) && request.resource.data.version == 1) || (writeProject() && !permitDraft(request.resource.data) && request.resource.data.status == 'pending' && request.resource.data.author == request.auth.uid && request.resource.data.submittedBy == email() && request.resource.data.version == 1 && approvedPlan(request.resource.data) && request.resource.data.get('review','') == '' && request.resource.data.get('reviewInk','') == '');
+      allow update: if writeProject() && permitDraft(resource.data) && resource.data.kind == 'work-permit-draft-v1' && resource.data.status == 'draft'
+        && resource.data.author == request.auth.uid && resource.data.submittedBy == email()
+        && request.resource.data.version == resource.data.version+1 && request.resource.data.updatedAt > resource.data.updatedAt
+        && ((permitDraftShape(request.resource.data,permitId) && request.resource.data.type == resource.data.type
+             && request.resource.data.planId == resource.data.planId && request.resource.data.draftCreatedAt == resource.data.draftCreatedAt)
+            || permitDraftSubmit(resource.data,request.resource.data));
+      allow update: if writeProject() && !permitDraft(resource.data) && !permitDraft(request.resource.data) && request.resource.data.version == resource.data.version+1 && (
         (manage(p()) && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && (request.resource.data.status == 'rejected' || approvedPlan(request.resource.data)) && changedOnly(['status','review','reviewInk','version','updatedAt']))
         || (resource.data.status == 'approved' && (manage(p()) || resource.data.author == request.auth.uid) && request.resource.data.status in ['approved','closed'] && changedOnly(['during','after','closeInk','status','version','updatedAt'])));
       allow delete: if removeArchived();

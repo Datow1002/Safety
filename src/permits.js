@@ -115,7 +115,7 @@ function workTransportLayout(type,labels) {
   const machine=type==='lifting'?[2,8,9,10]:[2,3];
   return {machine, cargo:[0,1], op:labels.map((_,i)=>i).filter(i=>!machine.includes(i)&&i!==0&&i!==1)};
 }
-function workTransportInitial(type,labels,details=[]) {
+function workTransportInitial(type,labels,details=[],draft=false) {
   const layout=workTransportLayout(type,labels),groups={machines:[],cargo:[],operations:[]};
   const blank=(section,id)=>({id,values:{},links:[],name:'',qty:'1',kind:'設備',dimensions:'',machine:''});
   if(details.some(x=>x.section)) {
@@ -131,7 +131,7 @@ function workTransportInitial(type,labels,details=[]) {
       else if(row.key==='cargoRef')item.links.push({cargo:row.ref,qty:row.qty});
       else item.values[row.key]=row.value;
     }
-    if(Object.values(groups).some(g=>!g.length||g.length>WORK_EQUIPMENT_MAX)||groups.operations.some(o=>!groups.machines.some(m=>m.id===o.machine)||!o.links.length||o.links.some(l=>!groups.cargo.some(c=>c.id===l.cargo))))throw Error('原單機具與物件關聯不完整，請核對資料');
+    if(Object.values(groups).some(g=>!g.length||g.length>WORK_EQUIPMENT_MAX)||groups.operations.some(o=>!o.links.length||(!draft&&(!groups.machines.some(m=>m.id===o.machine)||o.links.some(l=>!groups.cargo.some(c=>c.id===l.cargo))))))throw Error('原單機具與物件關聯不完整，請核對資料');
     return groups;
   }
   const old=workEquipmentGroups(details,labels);
@@ -149,8 +149,8 @@ function workTransportInitial(type,labels,details=[]) {
   }
   return groups;
 }
-function workTransportEditor(type,labels,prefix,details,field,locked=false) {
-  const esc=escapeHtml, layout=workTransportLayout(type,labels), initial=workTransportInitial(type,labels,details||[]);
+function workTransportEditor(type,labels,prefix,details,field,locked=false,draft=false) {
+  const esc=escapeHtml, layout=workTransportLayout(type,labels), initial=workTransportInitial(type,labels,details||[],draft);
   const names={machines:type==='lifting'?'吊運機具':'搬運機具',cargo:type==='lifting'?'吊運物件':'搬運物件',operations:type==='lifting'?'吊運工況':'搬運工況'};
   const stems={machines:'M',cargo:'L',operations:'W'};
   const counters=Object.fromEntries(Object.keys(initial).map(k=>[k,Math.max(...initial[k].map(o=>Number(o.id.slice(1))))]));
@@ -158,7 +158,7 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false) {
   const detailName=(id,i)=>prefix+((Number(id.slice(1))-1)*labels.length+i);
   const fieldAt=(item,i)=>field(detailName(item.id,i),labels[i],item.values[labels[i]]||'',/（kg|（m）/.test(labels[i])?'number':'text');
   const idLabel=x=>x.id+'｜'+(x.name||'尚未命名');
-  const qty=(name,label,value)=>'<label>'+esc(label)+'<input required type="number" min="1" step="1" inputmode="numeric" data-transport-quantity name="'+name+'" value="'+esc(value||'1')+'"></label>';
+  const qty=(name,label,value)=>'<label>'+esc(label)+'<input required type="number" min="1" step="1" inputmode="numeric" data-transport-quantity name="'+name+'" value="'+esc(draft?(value??'1'):(value||'1'))+'"></label>';
   const select=(name,label,group,wanted,options,lock=false)=>'<label>'+esc(label)+'<select required name="'+name+'" data-transport-ref="'+group+'" '+(lock?'disabled':'')+'><option value="">請選擇</option>'+options.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===wanted?'selected':'')+'>'+esc(idLabel(x))+'</option>').join('')+'</select>'+(lock?'<input type="hidden" name="'+name+'" value="'+esc(wanted)+'">':'')+'</label>';
   const link=(item,i,entry,options)=>'<div class="work-transport-link" data-transport-link="'+i+'"><div class="permit-grid">'+select(extra(item.id,'Cargo'+i),'選擇已建立的物件','cargo',entry.cargo,options,locked)+qty(extra(item.id,'Qty'+i),'單次實際數量（件）',entry.qty)+'</div>'+(!locked?'<button type="button" class="permit-action" data-transport-unlink>移除此關聯</button>':'')+'</div>';
   const nameField=(item,label)=>field(extra(item.id,'Name'),label,item.name||'','text');
@@ -223,7 +223,7 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false) {
       if(strict&&(!name||!size||!integer(q)||!positive(w)||!['設備','物料','其他'].includes(kind)))throw Error(id+'：請核對物件名稱、數量、單件重量及尺寸');
       objects.set(id,{name,q,w});
       add('cargo',id,'name','物件名稱／設備編號',name);
-      add('cargo',id,'kind','物件種類',kind);add('cargo',id,'quantity','預計數量（件）',q);
+      add('cargo',id,'kind','物件種類',kind);add('cargo',id,'quantity','預計數量（件）',strict?q:val(extra(id,'PlannedQty')));
       add('cargo',id,labels[1],'單件重量（kg）',val(detailName(id,1)));add('cargo',id,'dimensions','尺寸與重心資料',size);
     }
     for(const c of cards('operations')){
@@ -235,7 +235,7 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false) {
         const j=row.dataset.transportLink,ref=val(extra(id,'Cargo'+j)),q=nval(extra(id,'Qty'+j)),object=objects.get(ref);
         if(strict&&(!object||!integer(q)||q>object.q||linked.has(ref)))throw Error(id+'：請確認單次物件、不重複選擇及數量不超過預計數量');
         if(object&&integer(q)){weight+=object.w*q;used.add(ref);}
-        linked.add(ref);add('operations',id,'cargoRef','單次作業物件',ref+'｜'+(object?.name||'')+'｜'+q+' 件',{ref,qty:String(q)});
+        linked.add(ref);add('operations',id,'cargoRef','單次作業物件',ref+'｜'+(object?.name||'')+'｜'+q+' 件',{ref,qty:strict?String(q):val(extra(id,'Qty'+j))});
       }
       if(type==='lifting'){
         const rated=nval(detailName(id,5)),combined=nval(detailName(id,6));
@@ -296,7 +296,7 @@ function workTransportEditor(type,labels,prefix,details,field,locked=false) {
       };
       sync();
     },
-    read(data){return dataRows(data,true);}
+    read(data,strict=true){return dataRows(data,strict);}
   };
 }
 
@@ -424,8 +424,11 @@ function permitTitle(row) {
   return row.title || (row.type === 'lifting' ? '吊掛作業計畫書' : PERMIT_TYPES[row.type].title);
 }
 
+const PERMIT_DRAFT_KIND='work-permit-draft-v1';
+const isPermitDraft=row=>row?.kind===PERMIT_DRAFT_KIND||row?.status==='draft';
+
 function permitUsable(row, today = getLocalDateString()) {
-  return row.status === 'approved' && row.date === today && row.end > getLocalTimeString();
+  return !isPermitDraft(row) && row.status === 'approved' && row.date === today && row.end > getLocalTimeString();
 }
 
 function applyMeetingPermits(meeting, rows) {
@@ -453,7 +456,9 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   const labels = {pending:'待審核', approved:'已核准', rejected:'已退回', closed:'已結案'};
   const esc = escapeHtml;
   let filter = 'all';
-  const writable = p => p && !p.deleting && !isArchived(p) && ent.user && window.isEnterprisePlanActive();
+  const writable = p => p && !p.deleting && !p.restoreInProgress && !isArchived(p) && ent.user && window.isEnterprisePlanActive();
+  const ownDraft=(row,u=ent.user)=>row?.kind===PERMIT_DRAFT_KIND&&row.status==='draft'&&row.author===u?.uid&&row.submittedBy===u?.email;
+  const samePermitAccount=(p,u)=>!!p&&!!u&&writable(getProj())&&getProj()?.id===p.id&&ent.user?.uid===u.uid&&ent.user?.email===u.email&&!window.switchingWorkspace&&!window.__tbmWipingLocalData;
   const action = (label, handler, primary = false) =>
     `<button type="button" class="permit-action ${primary ? 'primary' : ''}" onclick="${handler}">${label}</button>`;
 
@@ -492,11 +497,18 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   }
   function panel(p) {
     const rows = ent.permits || [];
-    const visible = rows.filter(row => Object.hasOwn(PERMIT_TYPES, row.type) && (filter === 'all' || filter === row.status));
+    const visible = rows.filter(row => !isPermitDraft(row) && ['pending','approved','rejected','closed'].includes(row.status) && Object.hasOwn(PERMIT_TYPES, row.type) && (filter === 'all' || filter === row.status));
+    const drafts=rows.filter(row=>isPermitDraft(row)&&Object.hasOwn(PERMIT_TYPES,row.type));
+    const own= drafts.filter(row=>ownDraft(row));
     const cards = Object.keys(WORK_PLANS).filter(type=>Object.hasOwn(PERMIT_TYPES,type)).map(type=>[type,PERMIT_TYPES[type]]).map(([type,spec]) =>
       `<button type="button" onclick="workPermits.open('${type}')"><i class="fa-solid ${spec.icon}"></i>${spec.title}<span>＋</span></button>`).join('');
     return `<div class="permit-panel">
       ${writable(p) ? `${approvedPlanPicker()}<h3>未有計畫時：手動新增作業許可</h3><div class="permit-types plan-types">${cards}</div>` : ''}
+      <section class="work-guide-banner"><h3>未送審草稿（我的草稿 ${own.length}）</h3>
+        <p>草稿隸屬此工程專案，成員具有專案讀取權限；只有原建立人可續填及送審。草稿不代表已查驗、不進入待審核或作業許可紀錄。</p>
+        ${own.map(row=>'<div class="permit-row"><div class="record-card-copy"><strong>'+esc(permitTitle(row))+'｜'+esc(row.task||'尚未填寫作業內容')+'</strong><small>'+esc(row.id)+' ｜ 草稿未送審</small></div>'+
+          (writable(p)?action('續填草稿',"workPermits.resume('"+eventArg(row.id)+"')",true):'<small>專案已封存／唯讀</small>')+'</div>').join('')||'<p>尚無我的許可草稿。</p>'}
+        ${ent.partialDetails?.includes('permits')?action('載入完整許可及草稿','loadAllProjectDetails()'):''}</section>
       <div class="permit-bar"><h3>許可紀錄</h3>
         <p class="text-xs">A4 PDF 可列印，文件末尾預留業主／監造紙本簽核欄。</p>
         <select aria-label="篩選許可狀態" onchange="workPermits.filter(this.value)">
@@ -838,67 +850,153 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
   }
 
   async function write(p, user, id, prior, change) {
-    const current = () => writable(getProj()) && p.id === getProj().id && ent.user?.uid === user.uid;
+    const current = () => samePermitAccount(p,user);
     if (!current()) throw Error('登入或專案已變更，請重新開啟');
     const saved = await withProject(getDb(), p, async (tx, ref, live) => {
       const doc = ref.collection('permits').doc(id);
-      const row = (await tx.get(doc)).data();
-      if (!current() || live.name !== p.name || (prior ? !row || row.version !== prior.version || row.status !== prior.status : !!row))
+      const snap=await tx.get(doc),row=snap.data();
+      if (!current() || live.name !== p.name || snap.metadata?.fromCache || snap.metadata?.hasPendingWrites ||
+          (prior ? !row || row.version !== prior.version || row.status !== prior.status || (isPermitDraft(prior)&&row.updatedAt!==prior.updatedAt) : !!row))
         throw Error('紀錄已變更，請重新整理');
       if (!isPmOrAdmin(live) && !live.memberEmails?.includes(user.email)) throw Error('專案成員權限已變更');
+      if (isPermitDraft(prior)&&(!ownDraft(row,user)||row.type!==change.type||row.planId!==(change.planId||'')))
+        throw Error('僅原建立者可續填或送審，計畫關聯不得自行變更。');
       if (prior?.status === 'pending' && !isPmOrAdmin(live)) throw Error('僅專案負責人或管理員可審核');
       if (prior?.status === 'approved' && !isPmOrAdmin(live) && row.author !== user.uid) throw Error('限申請人或主管辦理');
-      const next = {...row, ...change, version:(row?.version || 0)+1, updatedAt:Date.now()};
-      if (next.planId && (!prior || change.status==='approved')) {
+      // Draft-only state must never be carried into a submitted/approved permit.
+      const next = {...(isPermitDraft(prior)?{}:row), ...change, version:(row?.version || 0)+1, updatedAt:Math.max(Date.now(),Number(row?.updatedAt||0)+1)};
+      if (next.status!=='draft' && next.planId && (!prior || isPermitDraft(prior) || change.status==='approved')) {
         await requireCurrentPlan(tx,ref,next.planId,next.type);
       }
       if (new TextEncoder().encode(JSON.stringify(next)).length > 940*1024) throw Error('檔案過大，請縮小配置圖或簽名');
       tx.set(doc, next);
       return {...next,id};
     });
-    if (!current()) return;
+    if (!current()) throw Error('帳號或專案已變更，請重新整理以確認是否儲存成功。');
     ent.permits = [saved,...(ent.permits || []).filter(row=>row.id!==id)];
     ent.activeSubTab = 'permits';
     filter = 'all';
     renderEnterpriseWorkspace();
-    showToast('已儲存作業文件','success');
+    showToast(saved.status==='draft'?'草稿已儲存，尚未送審':'已儲存作業文件','success');
+    return saved;
   }
 
-  function open(type, plan = null) {
+  const permitDraftFields=['task','location','contractor','applicant','date','start','end','controls'];
+  function capturePermitDraftPeople(form){
+    return [...form.querySelectorAll('[data-person-field]')].map(group=>({field:group.querySelector('[data-person-value]').name,rows:readPersonRows(group)}));
+  }
+  function restorePermitDraftPeople(form,people){
+    const map=new Map((Array.isArray(people)?people:[]).map(item=>[item.field,item.rows]));
+    for(const group of form.querySelectorAll('[data-person-field]')){
+      const hidden=group.querySelector('[data-person-value]'),spec=workPersonSpecs[group.dataset.personRole],rows=map.get(hidden.name);
+      if(!spec||!Array.isArray(rows)||!rows.length||rows.length>(spec.multiple?10:1)||
+        rows.some(row=>!row||!personKeys(spec).every(k=>typeof row[k]==='string'&&row[k].length<=(k==='credential'?100:80))))continue;
+      group.querySelector('[data-person-rows]').innerHTML=rows.map(row=>personRow(spec,row)).join('');
+      group.dataset.personInitial=JSON.stringify(readPersonRows(group));
+      group.dataset.personOriginal=hidden.value;
+      group.querySelectorAll('[data-person-remove]').forEach(btn=>btn.disabled=rows.length<=1);
+      const add=group.querySelector('[data-person-add]');if(add)add.disabled=rows.length>=10;
+    }
+    form.dispatchEvent(new Event('work-equipment-added'));
+  }
+  function permitDetails(data,form,spec,equipment,strict){
+    if(!equipment)return spec.fields.map((label,i)=>({label,value:String(data.get('item'+i)||'').trim()}));
+    if(form.querySelector('[data-work-transport-type]'))return equipment.read(data,strict);
+    if(strict)return equipment.read(data,form);
+    // Historical flat equipment requirements remain structurally locked to the source plan;
+    // an incomplete draft retains every item, including unfilled values.
+    return [...form.querySelectorAll('[data-work-equipment-item]')].flatMap((item,index)=>{
+      const key=Number(item.dataset.equipmentKey);
+      return spec.fields.map((label,i)=>({label:index?'設備 '+(index+1)+'｜'+label:label,value:String(data.get('item'+(key*spec.fields.length+i))||'').trim()}));
+    });
+  }
+  let resuming=false;
+  async function resume(id){
+    const p=getProj(),user=ent.user;
+    if(resuming||!samePermitAccount(p,user))return;
+    resuming=true;
+    try{
+      const ref=getDb().collection('projects').doc(p.id),snap=await ref.collection('permits').doc(id).get({source:'server'}),row=snap.data();
+      if(!samePermitAccount(p,user)||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!ownDraft(row,user)||!Object.hasOwn(PERMIT_TYPES,row.type))
+        throw Error('草稿不存在、資料尚未同步或非原建立人。');
+      let plan=null,stale=false;
+      if(row.planId){
+        try{
+          const source=await ref.collection('plans').doc(row.planId).get({source:'server'}),data=source.data();
+          if(!source.exists||source.metadata?.fromCache||source.metadata?.hasPendingWrites||data?.status!=='approved'||data.type!==row.type)stale=true;
+          else plan={...data,id:row.planId};
+        }catch{stale=true;}
+      }
+      if(!samePermitAccount(p,user))throw Error('帳號或專案已切換。');
+      open(row.type,plan,{...row,id},stale);
+    }catch(e){showToast('無法續填草稿：'+e.message,'error');}
+    finally{resuming=false;}
+  }
+
+  function open(type, plan = null, draft = null, stalePlan=false) {
     const p = getProj(), user = ent.user;
-    if (!writable(p) || !Object.hasOwn(PERMIT_TYPES,type)) return;
-    const spec = PERMIT_TYPES[type];
-    const id = (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
-    const fields = spec.fields.map((label,i)=>field('item'+i,label,plan?.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
-    const equipment=hasWorkEquipment(type)?(plan?.details?.length&&!plan.details.some(x=>x.section)?workEquipmentEditor(type,spec.fields,'item',plan.details,field,true):workTransportEditor(type,spec.fields,'item',plan?.details,field,!!plan)):null;
+    if (!samePermitAccount(p,user) || !Object.hasOwn(PERMIT_TYPES,type) || (draft&&!ownDraft(draft,user))) return;
+    const spec = PERMIT_TYPES[type],planId=draft?.planId||plan?.id||'',base=draft||plan||{};
+    const id = draft?.id || (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
+    const fields = spec.fields.map((label,i)=>field('item'+i,label,base.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
+    const sourceDetails=base.details||[];
+    const equipment=hasWorkEquipment(type)?(planId&&sourceDetails.length&&!sourceDetails.some(x=>x.section)?workEquipmentEditor(type,spec.fields,'item',sourceDetails,field,true):workTransportEditor(type,spec.fields,'item',sourceDetails,field,!!planId,!!draft)):null;
+    const originalDiagram=planId?(plan?.diagram||draft?.diagram||''):(draft?.diagram||'');
+    let prior=draft;
     const form=dialog(spec.title, `
       <p>${esc(p.name)} ｜ ${esc(id)}</p>
-      ${plan ? `<strong>依據核准計畫 ${esc(plan.id)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
-      <div class="permit-grid">${field('task','作業內容',plan?.task)}${field('location','作業地點',plan?.location)}
-      ${field('contractor','承攬廠商',plan?.contractor || p.contractors?.[0] || '')}${field('applicant','申請人',user.name)}
-      ${field('date','作業日期',getLocalDateString(),'date')}
-      ${field('start','有效起始時間','','time')}${field('end','有效截止時間（同日）','','time')}</div>
+      ${draft?'<p class="work-guide-banner">未送審草稿。上次填寫內容已帶回；任何簽名不會沿用，需重新親簽。先前的檢點選項只供參考，請重新逐項核對。</p>':''}
+      ${planId ? `<strong>依據核准計畫 ${esc(planId)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
+      ${stalePlan?'<p class="work-guide-banner">原計畫尚未確認為現行核准版本，本草稿可繼續保存，但不可送審。請先確認最新核准計畫；必要時從新版計畫另開許可。</p>':''}
+      <div class="permit-grid">${field('task','作業內容',base.task)}${field('location','作業地點',base.location)}
+      ${field('contractor','承攬廠商',draft?base.contractor:(base.contractor||p.contractors?.[0]||''))}${field('applicant','申請人',draft?base.applicant:user.name)}
+      ${field('date','作業日期',draft?base.date:getLocalDateString(),'date')}
+      ${field('start','有效起始時間',draft?base.start:'','time')}${field('end','有效截止時間（同日）',draft?base.end:'','time')}</div>
       <h3>作業條件及人員</h3>${equipment?equipment.html:`<div class="permit-grid">${fields}</div>`}
-      ${type==='lifting' && !plan ? '<label>吊掛配置圖（拍照或上傳）<input required type="file" accept="image/*" name="diagram"></label>' : ''}
-      ${workGuidedLabel('現場防護措施與停工條件',`<textarea required name="controls" maxlength="650" rows="3" ${workHintAttributes('現場防護措施與停工條件')}>${esc(plan?.controls)}</textarea>`)}
+      ${type==='lifting' && !planId ? `<label>吊掛配置圖（拍照或上傳）<input ${originalDiagram?'':'required'} type="file" accept="image/*" name="diagram"></label>${imageSource(originalDiagram)?'<p>已保留草稿配置圖；可選擇新圖替換。</p><img alt="已保存草稿配置圖" style="max-height:180px;max-width:100%" src="'+imageSource(originalDiagram)+'">':''}` : ''}
+      ${workGuidedLabel('現場防護措施與停工條件',`<textarea required name="controls" maxlength="650" rows="3" ${workHintAttributes('現場防護措施與停工條件')}>${esc(base.controls)}</textarea>`)}
       <h3>作業前檢點</h3>
-      ${spec.checks.map(check=>`<label class="permit-check"><input required type="checkbox">${esc(check)}</label>`).join('')}
-      <div class="permit-grid">${signature('applicant','申請人簽名')}${type==='hotwork'?signature('watch','監火人簽名'):''}</div>`, '送交主管審核',
+      ${spec.checks.map((check,i)=>`<label class="permit-check"><input required type="checkbox" data-permit-check="${i}"><span>${esc(check)}${draft?.draftChecks?.includes(i)?'<small class="block">草稿曾勾選；本次須重新確認</small>':''}</span></label>`).join('')}
+      <div class="permit-grid">${signature('applicant','申請人簽名')}${type==='hotwork'?signature('watch','監火人簽名'):''}</div>
+      <p>可在資料未填完整或未簽名時先儲存。草稿會保留欄位、配置圖及先前檢點參考，簽名不儲存。</p>
+      <button type="button" class="permit-action" data-permit-save-draft>儲存草稿</button>`, '送交主管審核',
       async (data, ink) => {
+        if(stalePlan)throw Error('原核准計畫尚未確認，請重新整理或從最新版本另開許可。');
         const {diagram,...v} = Object.fromEntries(data);
         if (v.start >= v.end || v.date < getLocalDateString() || (v.date === getLocalDateString() && v.end <= getLocalTimeString()))
           throw Error('請確認同日有效時間，截止時間須晚於現在與開始時間');
-        const details = equipment?equipment.read(data,form):spec.fields.map((label,i)=>({label,value:v['item'+i].trim()}));
+        if([...form.querySelectorAll('[data-permit-check]')].some(el=>!el.checked))throw Error('請重新核對作業前檢點');
+        const details = permitDetails(data,form,spec,equipment,true);
         const row = {type,title:spec.title,status:'pending',project:p.name,author:user.uid,submittedBy:user.email,submittedAt:new Date().toISOString(),
           task:v.task.trim(),location:v.location.trim(),contractor:v.contractor.trim(),applicant:v.applicant.trim(),
           date:v.date,start:v.start,end:v.end,controls:v.controls.trim(),details,checks:spec.checks,
           applicantInk:ink('applicant'),watchInk:type==='hotwork'?ink('watch'):'',
-          ...(plan ? {planId:plan.id,planRisks:plan.risks.map(risk=>({hazard:risk[1],control:risk[3]}))} : {}),
-          diagram:plan?.diagram || (diagram ? await compressInspectionPhoto(diagram) : '')};
-        await write(p,user,id,null,row);
+          ...(planId ? {planId,planRisks:(typeof workPlanRiskRows==='function'?workPlanRiskRows(plan):plan.risks).map(risk=>({hazard:risk[1],control:risk[3]}))} : {}),
+          diagram:planId?(plan.diagram||''):(diagram?.size?await compressInspectionPhoto(diagram):originalDiagram)};
+        if(type==='lifting'&&!row.diagram)throw Error('請提供吊掛配置圖');
+        await write(p,user,id,prior,row);
       },!!equipment);
     equipment?.bind(form);
+    if(draft)restorePermitDraftPeople(form,draft.people);
     bindQualificationReuse(form,ent,getProj);
+    const save=form.querySelector('[data-permit-save-draft]');
+    save.onclick=async()=>{
+      if(form.inert||save.disabled||!samePermitAccount(p,user))return;
+      form.inert=true;save.disabled=true;const alert=form.querySelector('[role=alert]');alert.textContent='';
+      try{
+        syncWorkPeople(form,false);const data=new FormData(form);
+        const values=Object.fromEntries(permitDraftFields.map(key=>[key,String(data.get(key)||'').trim()]));
+        const diagram=data.get('diagram'),image=planId?originalDiagram:(diagram?.size?await compressInspectionPhoto(diagram):originalDiagram);
+        if(image&&!imageSource(image))throw Error('配置圖格式錯誤，請重新上傳。');
+        const row={kind:PERMIT_DRAFT_KIND,status:'draft',type,title:spec.title,project:p.name,author:user.uid,submittedBy:user.email,
+          draftCreatedAt:prior?.draftCreatedAt||new Date().toISOString(),planId,...values,details:permitDetails(data,form,spec,equipment,false),
+          people:capturePermitDraftPeople(form),draftChecks:[...form.querySelectorAll('[data-permit-check]:checked')].map(el=>Number(el.dataset.permitCheck)),diagram:image};
+        if(row.details.length>420||row.people.length>100)throw Error('草稿明細過多，請分單後再儲存。');
+        await write(p,user,id,prior,row);
+        form.closest('dialog').close();
+      }catch(e){alert.textContent='草稿未儲存：'+e.message;}
+      finally{form.inert=false;save.disabled=false;}
+    };
   }
 
   function documentHtml(row) {
@@ -921,6 +1019,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     const p = getProj(), user = ent.user;
     const row = ent.permits.find(item=>item.id===id);
     if (!row || !user || !window.isEnterprisePlanActive()) return;
+    if(isPermitDraft(row)){if(ownDraft(row,user)&&writable(p))return resume(id);return;}
     const spec = PERMIT_TYPES[row.type];
     const title = permitTitle(row);
     const sheet = documentHtml(row);
@@ -952,6 +1051,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
 
   async function buildPermitPdfBlob(row,current=()=>true) {
     if(!current())throw Error('帳號或專案已切換。');
+    if(isPermitDraft(row)||!['pending','approved','rejected','closed'].includes(row?.status))throw Error('草稿不是正式作業許可，不可匯出許可單。');
     const id=row.id;
     const stage = document.createElement('div');
     stage.style.cssText='position:fixed;left:-10000px;top:0;background:white;color:#13283c;width:794px;padding:36px;font-size:14px';
@@ -989,6 +1089,7 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     const row=ent.permits.find(item=>item.id===id),p=getProj(),u=ent.user;
     const current=()=>!!p&&!!u&&ent.user?.uid===u.uid&&ent.user?.email===u.email&&getProj()?.id===p.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace;
     if(!row||!current())return;
+    if(isPermitDraft(row))return showToast('草稿尚未送審，不能匯出正式許可單。','warning');
     try{
       const blob=await buildPermitPdfBlob(row,current);
       if(current())triggerBlobDownload(blob,id+'.pdf');
@@ -1006,5 +1107,5 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
   const coordination=createCoordinationMeetings({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,dialog:(title,content,submitLabel,save)=>dialog(title,content,submitLabel,save,true),action,signature});
   const submission=createEnterpriseSubmissionPack({ent,getProj,getDb,dialog:(title,content)=>dialog(title,content),plans,notices,buildPermitPdfBlob});
-  return {panel,open,fromPlan,view,pdf,start,plans,notices,coordination,submission,filter(value){filter=value;renderEnterpriseWorkspace();}};
+  return {panel,open,resume,fromPlan,view,pdf,start,plans,notices,coordination,submission,filter(value){filter=value;renderEnterpriseWorkspace();}};
 }

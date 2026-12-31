@@ -237,16 +237,16 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
     });refresh();
     const source=bindWorkSourcePicker(form,{ent,project,user,getProj,getDb,kind:'notice',writable,apply(row){
       const checks=row.type==='article213';
-      const unresolved=checks?row.risks.filter((r,i)=>row.riskChecks?.[i]!=='已查核').length:0;
-      const ratings=row.risks.map((r,i)=> (i+1)+'. '+r[2]+' → '+r[4]+(checks?'／'+(row.riskChecks?.[i]||'尚未確認'):'')).join('\n');
+      const unresolved=checks?workPlanRiskRows(row).filter((r,i)=>row.riskChecks?.[i]!=='已查核').length:0;
+      const ratings=workPlanRiskRows(row).map((r,i)=> (i+1)+'. '+r[2]+' → '+r[4]+(checks?'／'+(row.riskChecks?.[i]||'尚未確認'):'')).join('\n');
       const ref='來源文件：'+row.id+'（'+(checks?'自主風險評估':'含風險評估的作業計畫')+'）'+
         '\n編製／評估紀錄日期：'+String(row.submittedAt||'未載').slice(0,10)+
-        '\n原紀錄共 '+row.risks.length+' 項風險；'+(checks?'其中 '+unresolved+' 項措施未查核通過。':'當日措施查驗仍待確認。')+
+        '\n原紀錄共 '+workPlanRiskRows(row).length+' 項風險；'+(checks?'其中 '+unresolved+' 項措施未查核通過。':'當日措施查驗仍待確認。')+
         '\n'+ratings+'\n請核對適用承攬範圍、最新現場條件及實際評估結果。';
       const fields=sourceFormFields(form,{
         task:row.task,location:row.location,contractor:row.contractor,scope:row.procedure,
-        assessmentRef:ref,hazards:row.risks.map((r,i)=>(i+1)+'. '+r[0]+'：'+r[1]).join('\n'),
-        controls:row.risks.map((r,i)=>(i+1)+'. '+r[3]+'（責任人：'+r[5]+'）').join('\n'),
+        assessmentRef:ref,hazards:workPlanRiskRows(row).map((r,i)=>(i+1)+'. '+r[0]+'：'+r[1]).join('\n'),
+        controls:workPlanRiskRows(row).map((r,i)=>(i+1)+'. '+r[3]+'（責任人：'+r[5]+'）').join('\n'),
         followup:row.controls,emergency:row.emergency
       });
       return ()=>{discardSaved();resetWorkSourceSignatures(form);fields();refresh();};

@@ -257,7 +257,10 @@
             projectRequest++;
             clearProjectDetails();
             ent.projects = [];
+            if(ent.user?.uid) purgeFieldDrafts(ent.user.uid);
             ent.dailyLogDrafts = {};
+            ent.inspectionDrafts = {};
+            ent.fieldDraftErrors = {};
             ent.inspDraft = null;
           }
           ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
@@ -428,6 +431,7 @@
   };
 
   window.signOutEnterpriseAccount = async function () {
+    if(window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號尚未歸檔的施工日誌及稽查本機草稿。確定登出？'))return;
     suppressAutoFirebaseSync = true;
     if (window.firebase?.apps.length) { await window.firebase.auth().signOut(); showToast('已登出企業專案檔案室', 'info'); }
   };
@@ -485,15 +489,10 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
           }
           suppressAutoFirebaseSync = true;
           await user.delete();
+          try { await clearSubmissionDrafts(user.uid); } catch (_) { showToast('請手動清除本機送審草稿', 'warning'); }
           try {
             localStorage.removeItem('tbm_enterprise_active_project_v1');
-            const uidPrefix = `tbm_dl_draft_${user.uid}::`;
-            const extra = [];
-            for (let i = 0; i < localStorage.length; i++) {
-              const k = localStorage.key(i);
-              if (k && k.startsWith(uidPrefix)) extra.push(k);
-            }
-            extra.forEach((k) => localStorage.removeItem(k));
+            purgeFieldDrafts(user.uid);
             if (typeof getLocalWorkspaceOwnerEmail === 'function' && getLocalWorkspaceOwnerEmail() === roleEmail(email)) {
               if (typeof setLocalWorkspaceOwnerEmail === 'function') setLocalWorkspaceOwnerEmail('');
               else localStorage.removeItem('tbm_local_owner_email_v5');
@@ -551,6 +550,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     for (const [key] of detailSources) ent[key] = [];
     ent.dailyLogPhotos = [];
     ent.inspDraftPhoto = '';
+    ent.dailyDraftScope = ''; ent.inspectionDraftScope = ''; ent.inspDraft = null;
     ent.detailErrors = [];
     ent.partialDetails = [];
     ent.loadingDetails = false;
@@ -661,7 +661,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
 
   window.selectEnterpriseProject = async (id) => {
     if (!ent.projects.some(p => p.id === id) || id === ent.selectedProjectId) return;
-    if ((ent.dailyLogPhotos.length || ent.inspDraftPhoto) && !confirm('切換專案會移除未歸檔的照片，確定切換？')) {
+    if ((ent.fieldDraftErrors?.[ent.dailyDraftScope] || ent.fieldDraftErrors?.[ent.inspectionDraftScope]) && !confirm('目前草稿未能寫入本機，切換後仍僅暫存於本頁。請勿關閉網頁。確定切換？')) {
       renderEnterpriseWorkspace();
       return;
     }
@@ -1163,7 +1163,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       + rows.inspections.reduce((n,r) => n + Number(!!r.data.beforePhoto) + Number(!!r.data.afterPhoto), 0);
     return counts;
   }
-  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords}、共同作業協調 ${coords}、資格台帳 ${quals}、許可 ${c.permits || 0}、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
+  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; const draftPlans=rows?.plans?.filter(row=>Object.hasOwn(WORK_PLANS,row.data?.type)&&row.data.status==='draft').length||0; const draftPermits=rows?.permits?.filter(row=>isPermitDraft(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords-draftPlans}（另計畫草稿 ${draftPlans}）、共同作業協調 ${coords}、資格台帳 ${quals}、許可 ${(c.permits || 0)-draftPermits}（另許可草稿 ${draftPermits}）、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
   async function readPackRows(ref) {
     const rows = {};
     for (const key of packKeys) {
@@ -1257,6 +1257,15 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   async function restoreCopy(db, user, pack) {
     const ts = nowStr(), {project} = pack;
     const rows = {plans:[], permits:[], ...pack.rows};
+    // Historical backup rows used nested arrays, which Firestore cannot import.
+    // Preserve every original risk value; only change the representation in the new isolated copy.
+    rows.plans=rows.plans.map(row=>{
+      const risks=row.data?.risks;
+      if(!Object.hasOwn(WORK_PLANS,row.data?.type)||!Array.isArray(risks)||!risks.some(Array.isArray))return row;
+      const decoded=workPlanRiskRows(row.data);
+      if(decoded.length!==risks.length)throw Error('舊版風險評估列格式不完整，原備份未變更。');
+      return {...row,data:{...row.data,risks:encodeWorkPlanRiskRows(decoded)}};
+    });
     const name = '【還原副本】' + project.name;
     const ref = db.collection('projects').doc();
     const inviteCode = 'TBM-' + crypto.randomUUID().replaceAll('-','').toUpperCase();
@@ -1390,13 +1399,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         showToast('刪除未完成，若已分批清除請用原備份重試。' + e.message, 'error');
         return;
       } finally { deletingProject = false; }
-      const prefix = [uid, p.id, ''].join('::');
-      for (const key of Object.keys(ent.dailyLogDrafts || {}))
-        if (key.startsWith(prefix)) delete ent.dailyLogDrafts[key];
-      try {
-        for (const key of Object.keys(localStorage))
-          if (key.startsWith('tbm_dl_draft_' + prefix)) localStorage.removeItem(key);
-      } catch (_) { showToast('請手動清除本機草稿', 'warning'); }
+      try { await clearSubmissionDrafts(uid,p.id); } catch (_) { showToast('請手動清除本機送審草稿', 'warning'); }
+      purgeFieldDrafts(uid,p.id);
       if (ent.user?.uid !== uid) return;
       if (ent.selectedProjectId === p.id) {
         clearProjectDetails();
@@ -1544,7 +1548,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
           assessment = doc.data();
           if (!doc.exists || assessment?.type!=='article213' || assessment.status!=='approved' ||
               JSON.stringify(assessment.article213PresetIds)!==JSON.stringify(preset.ids) ||
-              !Array.isArray(assessment.risks) || !assessment.risks.length)
+              !workPlanRiskRows(assessment).length)
             throw Error('關聯評估版本已變更，請重新整理');
         }
         if(noticeId){
@@ -1615,14 +1619,14 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const meeting = newWorkDay(src, liveProject, issues, preset);
       if (assessment) {
         meeting.article213AssessmentRef=assessmentId;
-        const pending = assessment.risks.filter((row,i)=>/^[中高]/.test(row[4])||assessment.riskChecks?.[i]!=='已查核').length;
+        const pending = workPlanRiskRows(assessment).filter((row,i)=>/^[中高]/.test(row[4])||assessment.riskChecks?.[i]!=='已查核').length;
         meeting.article213AssessmentWarning=pending ? '評估有 '+pending+' 項中高殘餘風險或措施未查核通過；開工前須改善、複核並完成必要通報。' : '仍須於開工前確認現場條件、防護與必要通報。';
         meeting.location=assessment.location;
         meeting.contractor=assessment.contractor;
         meeting.workSummary=assessment.task;
         // Use approved project-specific pairs, not only generic examples; retain tracked findings.
         const tracked=meeting.hazards.map((h,i)=>[h,meeting.measures[i]]).filter(([h])=>h.startsWith('【稽查追蹤】'));
-        const risks=assessment.risks.map(row=>[row[1],row[3]]);
+        const risks=workPlanRiskRows(assessment).map(row=>[row[1],row[3]]);
         meeting.hazards=[...risks,...tracked].map(pair=>pair[0]);
         meeting.measures=[...risks,...tracked].map(pair=>pair[1]);
       }
@@ -1897,8 +1901,19 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const signed=linked?String(meetingAttendance(m).people)+' 人':'尚未開單';
     const records=ent.records.filter(x=>x.status==='pending').length,
       plans=ent.plans.filter(x=>x.status==='pending'&&x.kind!=='work-plan-pdf-chunk-v1').length,
-      permits=ent.permits.filter(x=>x.status==='pending').length,
+      permits=ent.permits.filter(x=>x.status==='pending'&&!isPermitDraft(x)).length,
       findings=ent.inspections.filter(x=>x.status!=='closed').length;
+    const ownDraft=row=>row.author===ent.user.uid&&row.submittedBy===ent.user.email;
+    const draftGroups=[
+      ['plans','計畫／評估',ent.plans.filter(row=>ownDraft(row)&&row.status==='draft'&&Object.hasOwn(WORK_PLANS,row.type)).length,'plans'],
+      ['permits','作業許可',ent.permits.filter(row=>ownDraft(row)&&row.status==='draft').length,'permits'],
+      ['plans','承攬商告知',ent.plans.filter(row=>ownDraft(row)&&isContractorNotice(row)&&['draft','waiting-recipient'].includes(row.status)).length,'notices'],
+      ['plans','共同作業協調',ent.plans.filter(row=>ownDraft(row)&&isCoordinationDoc(row)&&row.status==='draft').length,'coordination']
+    ];
+    const draftTotal=draftGroups.reduce((sum,g)=>sum+g[2],0);
+    const draftSummary=draftTotal||loading||['plans','permits'].some(k=>ent.partialDetails?.includes(k)||ent.detailErrors?.includes(k))
+      ? '<details class="workbench-first-guide"><summary>我的草稿／待簽認（'+esc(displayCount(['plans','permits'],draftTotal))+' 筆）</summary><p>未送審或未完成簽認的單據，不計入正式核備。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div></details>'
+      : '';
     const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
     const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
     const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
@@ -1934,7 +1949,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
       '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
       '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div>'+
-      '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div></section></div>'+
+      '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div>'+draftSummary+'</section></div>'+ 
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
     revealSelectedGroup();
   };
@@ -1999,9 +2014,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const presetBtns = INSPECTION_PRESETS.map((it, idx) => it.top ? `<button type="button" onclick="applyInspectionPreset(${idx})" class="px-2 py-1 rounded-lg text-[0.7rem] font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200">${escapeHtml(it.label)}</button>` : '').join('');
       const d0 = new Date(), z0 = (n) => String(n).padStart(2, '0');
       const defDue = `${d0.getFullYear()}-${z0(d0.getMonth() + 1)}-${z0(d0.getDate())}`;
-      const idraft = ent.inspDraft && ent.inspDraft.projectId === p.id
-        ? ent.inspDraft
-        : { projectId: p.id, desc: '', reg: '', contractor: p.contractors?.[0] || p.contractor || '', location: '', severity: 'normal', dueDate: defDue };
+      const idraft = loadInspectionDraft(p,defDue);
       const inspPhotoSrc = typeof imageSource === 'function' ? imageSource(ent.inspDraftPhoto) : (ent.inspDraftPhoto || '');
       const formCard = arch
         ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs">此專案已結案封存，無法再新增稽查缺失。</div>`
@@ -2026,8 +2039,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             <div class="flex flex-wrap items-center gap-2">
               <label class="text-[0.72rem] text-slate-600 flex items-center gap-1.5 enterprise-date-field">限期改善日：<input id="entInspDueDate" type="date" value="${escapeHtml(idraft.dueDate || defDue)}" onchange="saveInspectionDraftField('dueDate', this.value)" class="h-8 px-2 text-xs border border-slate-300 rounded-lg"></label>
               <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍攝／上傳缺失照</span><input id="entInspPhotoInput" type="file" accept="image/*" capture="environment" class="hidden" onchange="onInspectionPhotoSelected(this)"></label>
-              <button type="button" onclick="createInspectionRecord()" ${ent.busy ? 'disabled' : ''} class="ml-auto px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">建立缺失單並歸檔</button>
+              <button type="button" onclick="saveInspectionDraft()" class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300">儲存草稿</button><button type="button" onclick="createInspectionRecord()" ${ent.busy ? 'disabled' : ''} class="ml-auto px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">建立缺失單並歸檔</button>
             </div>
+            <p id="entInspectionDraftStatus" role="status" class="text-xs text-slate-600">${fieldDraftStatus('inspection',ent.inspectionDraftScope,idraft)}</p>
             <div id="entInspPhotoPreview">${inspPhotoSrc ? `<img src="${inspPhotoSrc}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain"><button type="button" onclick="clearInspectionDraftPhoto()" class="mt-1 text-[0.7rem] text-rose-600 underline block">移除照片</button>` : ''}</div>
           </div>`;
       const sevBadge = (s) => s === 'critical' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-rose-600 text-white">重大・停工</span>' : s === 'minor' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-slate-100 text-slate-700">輕微</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-amber-100 text-amber-800">一般・限改</span>';
@@ -2060,6 +2074,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const dateStr = ent.dailyLogDate || getTodayLocalIso();
       const summary = buildDailyLogSummary(dateStr);
       const draft = getDailyLogDraft(p.id, dateStr, summary.weather);
+      const scope = draftKey(p.id,dateStr);
+      if(ent.dailyDraftScope!==scope){ent.dailyDraftScope=scope;ent.dailyLogPhotos=(draft.photos||[]).map(ph=>({...ph}));}
       const attBadge = summary.contractors.length
         ? summary.contractors.map((c) => `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-teal-50 text-teal-800 border border-teal-200">${escapeHtml(c.name)} ${Number(c.visits) || 0} 人次</span>`).join('')
         : '<span class="text-[0.72rem] text-slate-400">當日尚無 TBM 簽到紀錄</span>';
@@ -2090,9 +2106,10 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 cursor-pointer"><i class="fa-solid fa-camera"></i><span>拍照／加入施工照（${(ent.dailyLogPhotos || []).length}/4）</span><input type="file" accept="image/*" multiple class="hidden" onchange="onDailyLogPhotosSelected(this)"></label>
             <div class="ml-auto flex flex-wrap gap-1.5">
               <button type="button" onclick="downloadDailyLogA4Pdf()" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white"><i class="fa-solid fa-file-pdf mr-1"></i>輸出 A4 日誌 PDF</button>
-              <button type="button" onclick="saveDailyLogRecord()" ${ent.busy || arch ? 'disabled' : ''} class="px-3.5 py-2 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-60">儲存歸檔</button>
+              <button type="button" onclick="saveDailyLogDraft()" ${arch?'disabled':''} class="px-3.5 py-2 rounded-lg text-xs font-bold border border-slate-300 disabled:opacity-60">儲存草稿</button><button type="button" onclick="saveDailyLogRecord()" ${ent.busy || arch ? 'disabled' : ''} class="px-3.5 py-2 rounded-lg text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-60">儲存歸檔</button>
             </div>
           </div>
+          <p id="entDailyDraftStatus" role="status" class="text-xs text-slate-600">${fieldDraftStatus('daily',scope,draft)}</p>
           ${phHtml ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">${phHtml}</div>` : ''}
         </div>
         <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
@@ -2199,23 +2216,35 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     renderEnterpriseWorkspace();
   };
 
-  window.saveInspectionDraftField = function (field, val) {
-    const p = getProj();
-    if (!p) return;
-    if (!ent.inspDraft || ent.inspDraft.projectId !== p.id) {
-      const d0 = new Date(), z0 = (n) => String(n).padStart(2, '0');
-      ent.inspDraft = {
-        projectId: p.id,
-        desc: byId('entInspDesc')?.value || '',
-        reg: byId('entInspReg')?.value || '',
-        contractor: byId('entInspContractor')?.value || p.contractors?.[0] || p.contractor || '',
-        location: byId('entInspLocation')?.value || '',
-        severity: byId('entInspSeverity')?.value || 'normal',
-        dueDate: byId('entInspDueDate')?.value || `${d0.getFullYear()}-${z0(d0.getMonth() + 1)}-${z0(d0.getDate())}`,
-      };
+  function loadInspectionDraft(p,defDue=getTodayLocalIso()) {
+    const scope=draftKey(p.id,'inspection');
+    ent.inspectionDrafts ||= {};
+    let d=ent.inspectionDrafts[scope];
+    if(!d){d=readFieldDraft('inspection',scope);if(d)ent.inspectionDrafts[scope]=d;}
+    const value=d||{projectId:p.id,desc:'',reg:'',contractor:p.contractors?.[0]||p.contractor||'',location:'',severity:'normal',dueDate:defDue,photo:''};
+    if(ent.inspectionDraftScope!==scope){ent.inspectionDraftScope=scope;ent.inspDraftPhoto=value.photo||'';}
+    ent.inspDraft=value;return value;
+  }
+  function captureInspectionDraft(p){
+    const d=loadInspectionDraft(p);
+    for(const [field,id] of Object.entries({desc:'entInspDesc',reg:'entInspReg',contractor:'entInspContractor',location:'entInspLocation',severity:'entInspSeverity',dueDate:'entInspDueDate'})){
+      const node=byId(id);if(node)d[field]=String(node.value??'');
     }
-    ent.inspDraft[field] = String(val ?? '');
+    d.photo=ent.inspDraftPhoto||'';
+    ent.inspectionDrafts[ent.inspectionDraftScope]=d;
+    return d;
+  }
+  function persistInspectionDraft(p,explicit=false){
+    if(!p||!ent.user||isArchived(p))return false;
+    const d=captureInspectionDraft(p);
+    return writeFieldDraft('inspection',ent.inspectionDraftScope,d,explicit);
+  }
+  window.saveInspectionDraftField = function(field,val){
+    const p=getProj();if(!p||!ent.user||isArchived(p))return;
+    const d=captureInspectionDraft(p);d[field]=String(val??'');
+    writeFieldDraft('inspection',ent.inspectionDraftScope,d,false);
   };
+  window.saveInspectionDraft=()=>persistInspectionDraft(getProj(),true);
 
   window.applyInspectionPreset = function (idx, keepDesc = false) {
     const item = INSPECTION_PRESETS[idx];
@@ -2259,15 +2288,16 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (!file) return;
     try {
       const epoch = photoEpoch;
-      const project = ent.selectedProjectId;
+      const project = ent.selectedProjectId,uid=ent.user?.uid;
       const photo = await compressInspectionPhoto(file);
-      if (epoch !== photoEpoch || project !== ent.selectedProjectId) return;
+      if (epoch !== photoEpoch || project !== ent.selectedProjectId || uid!==ent.user?.uid) return;
       ent.inspDraftPhoto = photo;
+      const saved=persistInspectionDraft(getProj());
       const pv = byId('entInspPhotoPreview');
       if (pv) {
         pv.innerHTML = `<img src="${ent.inspDraftPhoto}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain"><button type="button" onclick="clearInspectionDraftPhoto()" class="mt-1 text-[0.7rem] text-rose-600 underline block">移除照片</button>`;
       }
-      showToast('照片已壓縮就緒', 'success');
+      showToast(saved?'照片已壓縮並儲存本機草稿':'照片已壓縮，但本機草稿未保存，請勿關閉網頁。', saved?'success':'warning');
     } catch (e) {
       input.value = '';
       showToast('照片處理失敗：' + (e.message || e), 'error');
@@ -2280,6 +2310,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (pv) pv.innerHTML = '';
     const inp = byId('entInspPhotoInput');
     if (inp) inp.value = '';
+    persistInspectionDraft(getProj());
   };
 
   window.createInspectionRecord = async function () {
@@ -2294,7 +2325,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const location = (byId('entInspLocation')?.value || '').trim();
     const severity = byId('entInspSeverity')?.value || 'normal';
     const dueDate = byId('entInspDueDate')?.value || '';
-    ent.inspDraft = { projectId: p.id, desc, reg, contractor, location, severity, dueDate };
+    persistInspectionDraft(p);
+    const scope=ent.inspectionDraftScope,uid=ent.user.uid,submitted=JSON.stringify(ent.inspectionDrafts[scope]),stored=readFieldDraftRaw('inspection',scope),photo=ent.inspDraftPhoto||'';
     if (!desc) { showToast('請填寫缺失內容或點選上方常見法條。', 'warning'); return; }
     beginEntBusy();
     renderEnterpriseWorkspace();
@@ -2307,7 +2339,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         description: desc,
         regulation: reg,
         dueDate,
-        beforePhoto: ent.inspDraftPhoto || '',
+        beforePhoto: photo,
         afterPhoto: '',
         createdBy: ent.user.name,
         createdByEmail: ent.user.email,
@@ -2317,9 +2349,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         closedAt: '',
       };
       await withProject(db, p, (tx, ref) => tx.set(ref.collection('inspections').doc(), data));
-      if (p.id !== ent.selectedProjectId) return;
-      ent.inspDraftPhoto = '';
-      ent.inspDraft = null;
+      if(JSON.stringify(ent.inspectionDrafts?.[scope])===submitted){delete ent.inspectionDrafts[scope];removeFieldDraft('inspection',scope,stored);if(ent.inspectionDraftScope===scope){ent.inspDraftPhoto='';ent.inspDraft=null;ent.inspectionDraftScope='';}}
+      if (uid!==ent.user?.uid || p.id !== ent.selectedProjectId) return;
       await loadDetails(loadedAllDetails);
       showToast('已建立工安稽查缺失單並歸檔！', 'success');
     } catch (e) {
@@ -2442,7 +2473,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (replace) {
       ent.dailyLogDrafts[k] = { weather: row.weather, workItems: row.workItems, equipment: row.equipment,
         notes: row.notes, workState: row.workState, actualWorkers: String(row.summary?.actualWorkers ?? '') };
-      ent.dailyLogPhotos = (row.photos || []).map(ph => ({...ph}));
+      ent.dailyLogPhotos = (row.photos || []).map(ph => ({...ph}));ent.dailyDraftScope=k;
     }
     window.saveDailyLogDraftField('baseVersion', dayVersion(row));
     renderEnterpriseWorkspace();
@@ -2502,42 +2533,74 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   }
 
   const draftKey = (project, date) => [ent.user?.uid, project, date].join('::');
+  const fieldDraftKey=(kind,key)=>(kind==='daily'?'tbm_dl_draft_':'tbm_insp_draft_')+key;
+  function readFieldDraftRaw(kind,key){try{return localStorage.getItem(fieldDraftKey(kind,key));}catch{return null;}}
+  function readFieldDraft(kind,key){
+    try{const raw=readFieldDraftRaw(kind,key);const d=raw&&JSON.parse(raw);return d&&typeof d==='object'&&!Array.isArray(d)?d:null;}catch{ return null; }
+  }
+  function fieldDraftStatus(kind,key,d){
+    if(ent.fieldDraftErrors?.[key])return '本機草稿未能儲存，僅暫存本頁；勿關閉網頁，請清理空間後重試。';
+    return d?.savedAt?'已載入／儲存本機草稿，可繼續編輯（未歸檔、不跨裝置同步，登出將清除）。':'本機草稿：輸入自動保存；可按儲存草稿確認。未歸檔，不計入正式紀錄；登出將清除。';
+  }
+  function writeFieldDraft(kind,key,d,explicit=false){
+    ent.fieldDraftErrors ||= {};d.savedAt=Date.now();
+    let ok=false;
+    try{localStorage.setItem(fieldDraftKey(kind,key),JSON.stringify(d));delete ent.fieldDraftErrors[key];ok=true;}
+    catch{ent.fieldDraftErrors[key]=true;}
+    const node=byId(kind==='daily'?'entDailyDraftStatus':'entInspectionDraftStatus');
+    if(node)node.textContent=fieldDraftStatus(kind,key,d);
+    if(explicit)showToast(ok?'已儲存本機草稿，可稍後續填（未歸檔）。':'本機容量不足或儲存受限，草稿尚未保存，請勿關閉網頁。',ok?'success':'warning');
+    return ok;
+  }
+  function removeFieldDraft(kind,key,submitted){
+    try{const k=fieldDraftKey(kind,key),raw=localStorage.getItem(k);if(raw===submitted)localStorage.removeItem(k);}
+    catch{showToast('正式紀錄已歸檔，但本機草稿清除失敗，請手動清理。','warning');}
+    if(ent.fieldDraftErrors)delete ent.fieldDraftErrors[key];
+  }
+  window.hasFieldDrafts=()=>{
+    const uid=ent.user?.uid;if(!uid)return false;const prefix=uid+'::';
+    if([ent.dailyLogDrafts,ent.inspectionDrafts].some(map=>Object.keys(map||{}).some(k=>k.startsWith(prefix))))return true;
+    try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k.startsWith('tbm_dl_draft_'+prefix)||k.startsWith('tbm_insp_draft_'+prefix)))return true;}}catch{}return false;
+  };
+  function purgeFieldDrafts(uid,project=''){
+    const prefix=uid+'::'+(project?project+'::':'');
+    for(const map of [ent.dailyLogDrafts,ent.inspectionDrafts,ent.fieldDraftErrors])for(const k of Object.keys(map||{}))if(k.startsWith(prefix))delete map[k];
+    try{const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k.startsWith('tbm_dl_draft_'+prefix)||k.startsWith('tbm_insp_draft_'+prefix)))keys.push(k);}keys.forEach(k=>localStorage.removeItem(k));}
+    catch{showToast('本機草稿清除失敗，請手動清理。','warning');}
+  }
   function getDailyLogDraft(projId, dateStr, fallbackWeather) {
     const k = draftKey(projId, dateStr);
-    if (ent.dailyLogDrafts && ent.dailyLogDrafts[k]) return ent.dailyLogDrafts[k];
-    try {
-      const raw = localStorage.getItem(`tbm_dl_draft_${k}`);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          ent.dailyLogDrafts[k] = parsed;
-          return parsed;
-        }
-      }
-    } catch (_) {}
-    return { baseVersion: dayVersion(dayRow(dateStr)), weather: fallbackWeather || '', equipment: '', workItems: '', notes: '' };
+    ent.dailyLogDrafts ||= {};
+    if(ent.dailyLogDrafts[k])return ent.dailyLogDrafts[k];
+    const parsed=readFieldDraft('daily',k);
+    if(parsed){ent.dailyLogDrafts[k]=parsed;return parsed;}
+    return { baseVersion: dayVersion(dayRow(dateStr)), weather: fallbackWeather || '', equipment: '', workItems: '', notes: '',photos:[] };
   }
-  window.saveDailyLogDraftField = function (field, val) {
-    const p = getProj();
-    const dateStr = byId('entDailyDate')?.value || ent.dailyLogDate || getTodayLocalIso();
-    if (!p) return;
-    const k = draftKey(p.id, dateStr);
-    if (!ent.dailyLogDrafts) ent.dailyLogDrafts = {};
-    if (!ent.dailyLogDrafts[k]) ent.dailyLogDrafts[k] = getDailyLogDraft(p.id, dateStr, byId('entDailyWeather')?.value || '');
-    ent.dailyLogDrafts[k][field] = String(val ?? '');
-    try { localStorage.setItem(`tbm_dl_draft_${k}`, JSON.stringify(ent.dailyLogDrafts[k])); } catch (_) {}
-  };
-  window.setDailyLogDate = function (dateStr) {
-    const next = dateStr || getTodayLocalIso();
-    if (next !== (ent.dailyLogDate || getTodayLocalIso())) {
-      if (ent.dailyLogPhotos.length && !confirm('切換日期會移除尚未歸檔的照片，確定繼續？')) {
-        byId('entDailyDate').value = ent.dailyLogDate || getTodayLocalIso();
-        return;
-      }
-      ent.dailyLogPhotos = [];
+  function persistDailyDraft(p,date,explicit=false){
+    if(!p||!ent.user||p?.status==='archived')return false;
+    const k=draftKey(p.id,date),d=getDailyLogDraft(p.id,date,byId('entDailyWeather')?.value||'');
+    for(const [field,id] of Object.entries({workState:'entWorkState',actualWorkers:'entActualWorkers',weather:'entDailyWeather',equipment:'entDailyEquipment',workItems:'entDailyWorkItems',notes:'entDailyNotes'})){
+      const node=byId(id);if(node)d[field]=String(node.value??'');
     }
-    ent.dailyLogDate = next;
-    renderEnterpriseWorkspace();
+    d.photos=(ent.dailyLogPhotos||[]).map(ph=>({...ph}));ent.dailyLogDrafts[k]=d;
+    return writeFieldDraft('daily',k,d,explicit);
+  }
+  window.saveDailyLogDraftField = function (field,val) {
+    const p=getProj(),date=byId('entDailyDate')?.value||ent.dailyLogDate||getTodayLocalIso();
+    if(!p||!ent.user||p?.status==='archived')return;
+    const k=draftKey(p.id,date),d=getDailyLogDraft(p.id,date,byId('entDailyWeather')?.value||'');
+    d[field]=String(val??'');d.photos=(ent.dailyLogPhotos||[]).map(ph=>({...ph}));ent.dailyLogDrafts[k]=d;
+    writeFieldDraft('daily',k,d);
+  };
+  window.saveDailyLogDraft=()=>persistDailyDraft(getProj(),byId('entDailyDate')?.value||ent.dailyLogDate||getTodayLocalIso(),true);
+  window.setDailyLogDate = function (dateStr) {
+    const next=dateStr||getTodayLocalIso(),old=ent.dailyLogDate||getTodayLocalIso(),p=getProj();
+    if(next!==old){
+      const oldKey=draftKey(p?.id,old);
+      if(ent.fieldDraftErrors?.[oldKey]&&!confirm('目前草稿未能寫入本機，切換後仍僅暫存本頁，確定切換？')){if(byId('entDailyDate'))byId('entDailyDate').value=old;return;}
+      ent.dailyLogPhotos=(getDailyLogDraft(p?.id,next).photos||[]).map(ph=>({...ph}));ent.dailyDraftScope=draftKey(p?.id,next);
+    }
+    ent.dailyLogDate=next;renderEnterpriseWorkspace();
   };
 
   window.onDailyLogPhotosSelected = async function (input) {
@@ -2549,19 +2612,20 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     const draft = getDailyLogDraft(project.id, date);
     window.saveDailyLogDraftField('baseVersion', draft.baseVersion ?? 'new');
     const target = ent.dailyLogPhotos;
-    const owner = ent.selectedProjectId;
+    const owner = ent.selectedProjectId,uid=ent.user?.uid;
     const remain = 4 - target.length;
     if (remain <= 0) { showToast('最多上傳 4 張施工照片。', 'warning'); input.value = ''; return; }
     try {
       const prepared = [];
       for (const f of files.slice(0, remain)) {
         const dataUrl = await compressInspectionPhoto(f);
-        if (target !== ent.dailyLogPhotos || owner !== ent.selectedProjectId) return;
+        if (target !== ent.dailyLogPhotos || owner !== ent.selectedProjectId || uid!==ent.user?.uid) return;
         prepared.push({ dataUrl, caption: '' });
       }
       target.push(...prepared.slice(0, 4 - target.length));
+      const saved=persistDailyDraft(project,date);
       input.value = '';
-      showToast(`已加入照片（目前 ${ent.dailyLogPhotos.length}/4 張）`, 'success');
+      showToast(saved?`已加入照片並儲存本機草稿（目前 ${ent.dailyLogPhotos.length}/4 張）`:'照片已加入，但本機草稿未保存，請勿關閉網頁。',saved?'success':'warning');
       renderEnterpriseWorkspace();
     } catch (e) {
       input.value = '';
@@ -2571,11 +2635,12 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
 
   window.removeDailyLogPhoto = function (idx) {
     ent.dailyLogPhotos.splice(idx, 1);
+    persistDailyDraft(getProj(),ent.dailyLogDate||getTodayLocalIso());
     renderEnterpriseWorkspace();
   };
 
   window.updateDailyLogPhotoCaption = function (idx, val) {
-    if (ent.dailyLogPhotos[idx]) ent.dailyLogPhotos[idx].caption = String(val || '').slice(0, 60);
+    if (ent.dailyLogPhotos[idx]) {ent.dailyLogPhotos[idx].caption = String(val || '').slice(0, 60);persistDailyDraft(getProj(),ent.dailyLogDate||getTodayLocalIso());}
   };
 
   function attendanceText(summary) {
@@ -2606,7 +2671,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         !confirm('當日已有日誌，繼續將以目前表單及照片覆蓋該日紀錄。確定覆蓋？')) return;
     const key = draftKey(p.id, dateStr);
     const target = ent.dailyLogPhotos;
-    const submittingDraft = JSON.stringify(ent.dailyLogDrafts[key]);
+    const uid=ent.user.uid;persistDailyDraft(p,dateStr);
+    const submittingDraft = JSON.stringify(ent.dailyLogDrafts[key]),stored=readFieldDraftRaw('daily',key);
     const summary = buildDailyLogSummary(dateStr);
     if (!readAttendance(summary)) return;
     const workItems = (byId('entDailyWorkItems')?.value || '').trim();
@@ -2630,7 +2696,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         workItems,
         equipment,
         notes,
-        photos: (ent.dailyLogPhotos || []).slice(0, 4).map(ph => ({...ph})),
+        photos: (target || []).slice(0, 4).map(ph => ({...ph})),
         summary,
         createdBy: ent.user.name,
         createdByEmail: ent.user.email,
@@ -2651,17 +2717,17 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       });
       if (submittingDraft === JSON.stringify(ent.dailyLogDrafts[key])) {
         delete ent.dailyLogDrafts[key];
-        try { localStorage.removeItem('tbm_dl_draft_' + key); } catch (_) {}
+        removeFieldDraft('daily',key,stored);
+        if (target === ent.dailyLogPhotos && JSON.stringify(target) === submittedPhotos) ent.dailyLogPhotos = [];
       }
-      if (target === ent.dailyLogPhotos && JSON.stringify(target) === submittedPhotos) ent.dailyLogPhotos = [];
-      if (p.id !== ent.selectedProjectId) return;
+      if (uid!==ent.user?.uid || p.id !== ent.selectedProjectId) return;
       await loadDetails(loadedAllDetails);
       showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`, 'success');
     } catch (e) {
-      if (e.message === 'DAY_CHANGED' && p.id === ent.selectedProjectId) {
+      if (e.message === 'DAY_CHANGED' && uid===ent.user?.uid && p.id === ent.selectedProjectId) {
         if (!ent.dailyLogDrafts[key]) {
-          ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: String(summary.actualWorkers ?? '') };
-          try { localStorage.setItem('tbm_dl_draft_' + key, JSON.stringify(ent.dailyLogDrafts[key])); } catch (_) {}
+          ent.dailyLogDrafts[key] = { baseVersion: expected, workState, workItems, weather, equipment, notes, actualWorkers: String(summary.actualWorkers ?? ''),photos:target.map(ph=>({...ph})) };
+          writeFieldDraft('daily',key,ent.dailyLogDrafts[key]);
         }
         await loadDetails(true);
         showToast('其他人已修改日誌，未覆寫。請先比對雲端版，草稿仍保留。', 'warning');

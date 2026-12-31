@@ -1,3 +1,15 @@
+  // Local account/project deletion removes only matching assembly drafts.
+async function clearSubmissionDrafts(uid,projectId=''){
+    if(!uid)return;
+    const prefix='tbm_submission_draft_v1:'+encodeURIComponent(uid)+':',exact=projectId?prefix+encodeURIComponent(projectId):'';
+    const db=await openTbmIndexedDb();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('kv','readwrite'),store=tx.objectStore('kv'),req=store.openCursor();
+      req.onsuccess=()=>{const c=req.result;if(!c)return;if(typeof c.key==='string'&&(exact?c.key===exact:c.key.startsWith(prefix)))c.delete();c.continue();};
+      tx.oncomplete=()=>{db.close();resolve();};tx.onerror=tx.onabort=()=>{db.close();reject(tx.error||Error('清除本機草稿失敗'));};
+    });
+  }
+
 // An explicit, project-scoped download. No cloud writes, changes to approval or automatic transmission.
 function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,buildPermitPdfBlob}){
   const esc=escapeHtml;
@@ -10,7 +22,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
   const categoryTitle=key=>categories.find(c=>c[0]===key)?.[1]||'文件';
   const qualification=row=>row?.kind==='qualification-ledger-v1'&&row?.type==='qualification-ledger'&&row?.status==='qualification'&&['person','machine'].includes(row.category);
   const typeOf=(collection,row)=>{
-    if(collection==='permits')return Object.hasOwn(PERMIT_TYPES,row?.type)&&['pending','approved','rejected','closed'].includes(row.status)?'permit':'';
+    if(collection==='permits')return !isPermitDraft(row)&&Object.hasOwn(PERMIT_TYPES,row?.type)&&['pending','approved','rejected','closed'].includes(row.status)?'permit':'';
     if(qualification(row))return 'qualification';
     if(isContractorNotice(row)&&row.status==='signed')return 'notice';
     if(row?.type==='article213')return row.status==='approved'?'assessment':'';
@@ -60,11 +72,28 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       throw Error('附件只接受有效 PDF、JPG、PNG 或 WebP：'+file.name);
     return bytes;
   }
+  // A local, account/project-scoped assembly draft, never a project submission.
+  const draftPrefix='tbm_submission_draft_v1:';
+  const draftKey=(uid,projectId)=>draftPrefix+encodeURIComponent(uid)+':'+encodeURIComponent(projectId);
+  async function draftStore(key,mode,value){
+    const db=await openTbmIndexedDb();
+    return new Promise((resolve,reject)=>{
+      let tx,result;
+      try{
+        tx=db.transaction('kv',mode==='get'?'readonly':'readwrite');
+        const store=tx.objectStore('kv');
+        const req=mode==='get'?store.get(key):mode==='delete'?store.delete(key):store.put(value,key);
+        req.onsuccess=()=>{result=req.result;};
+        tx.oncomplete=()=>{db.close();resolve(result);};
+        tx.onabort=tx.onerror=()=>{db.close();reject(tx.error||Error('本機草稿儲存未完成'));};
+      }catch(e){db.close();reject(e);}
+    });
+  }
   function panel(project){
     if(!project||!ent.user||!window.isEnterprisePlanActive())return '';
-    return '<section class="permit-panel"><div class="work-guide-banner"><h3>整合送審文件包</h3><p>跨表單勾選計畫、評估、告知、許可及資格證明，加入業主要求附件，一次下載 A4 清單與 ZIP。僅整檔，不等同簽核或送件。</p>'+((ent.partialDetails||[]).some(k=>['plans','permits','qualifications'].includes(k))?'<p>目前僅載入近期文件。</p><button type="button" class="permit-action" onclick="loadAllProjectDetails()">載入完整紀錄</button>':'')+'<button type="button" class="permit-action primary" onclick="workPermits.submission.open()">建立整合送審文件包</button></div></section>';
+    return '<section class="permit-panel"><div class="work-guide-banner"><h3>整合送審文件包</h3><p>跨表單勾選計畫、評估、告知、許可及資格證明，加入業主要求附件，一次下載 A4 清單與 ZIP。僅整檔，不等同簽核或送件。</p>'+((ent.partialDetails||[]).some(k=>['plans','permits','qualifications'].includes(k))?'<p>目前僅載入近期文件。</p><button type="button" class="permit-action" onclick="loadAllProjectDetails()">載入完整紀錄</button>':'')+'<button type="button" class="permit-action primary" onclick="workPermits.submission.open()">建立整合送審文件包</button> <button type="button" class="permit-action" onclick="workPermits.submission.open(true)">續填本機草稿</button></div></section>';
   }
-  function open(){
+  function open(resume=false){
     const project=getProj(),user=ent.user;
     const current=()=>!!project&&!!user&&ent.user?.uid===user.uid&&ent.user?.email===user.email&&getProj()?.id===project.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace&&!window.__tbmWipingLocalData;
     if(!current())return;
@@ -88,21 +117,82 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
           (rows.map(({row,i})=>'<label class="permit-check"><input type="checkbox" name="packDocument" value="'+i+'"><span><strong>'+esc(label(row,type))+'</strong><small class="block">'+esc(noticeDisplayCode(row.id))+' ｜ '+esc(status(row,type))+'</small></span></label>').join('')||'<p>目前無此類可選文件；是否適用仍須人工確認。</p>')+'</details>';
       }).join('')}
       <label>業主要求／自訂核對事項（選填，每行一項）<textarea rows="3" maxlength="800" name="packChecklist" placeholder="例如：廠商保險證明\n業主指定工作許可格式"></textarea><small>列入 A4 待人工核對清單；不自動勾選完成。</small></label>
-      <label>本次補充附件（選填，PDF／照片）<input type="file" name="packFiles" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" multiple><small>最多 10 份、合計 10 MB。保持原始位元，不寫入雲端或來源文件。</small></label>
+      <label>本次補充附件（選填，PDF／照片）<input type="file" name="packFiles" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" multiple><small>最多 10 份、合計 10 MB。保持原始位元，不寫入雲端或來源文件。</small></label><div data-pack-restored-files></div>
       <label>補充附件說明（選填）<textarea rows="2" maxlength="500" name="packNote" placeholder="例如：附件 01 為業主指定格式、02 為現場照片"></textarea></label>
+      <p class="work-guide-banner">可儲存未完成的本機草稿；草稿不會送審、上傳或變更來源文件。相同帳號、專案與裝置可續填，若原單異動需重新確認選取。</p>
       <p role="status" data-pack-progress></p>
+      <div class="permit-bar"><button class="permit-action" type="button" data-pack-save-draft>儲存本機草稿</button><button class="permit-action" type="button" data-pack-load-draft>載入本機草稿</button><button class="permit-action" type="button" data-pack-clear-draft>刪除本機草稿</button></div>
       <button class="permit-action primary" type="button" data-pack-export>下載整合送審包 ZIP</button>`);
     const button=form.querySelector('[data-pack-export]'),progress=form.querySelector('[data-pack-progress]'),alert=form.querySelector('[role=alert]');
     const active=()=>current()&&form.isConnected&&form.closest('dialog')?.open;
+    const key=draftKey(user.uid,project.id),fields=['packTitle','packRecipient','packChecklist','packNote'];
+    const fileList=form.querySelector('[data-pack-restored-files]');
+    let restoredFiles=[],draftBusy=false;
+    const selection=values=>values.getAll('packDocument').map(i=>documents[Number(i)]);
+    const selectedFiles=values=>[...restoredFiles,...values.getAll('packFiles').filter(file=>file.name)];
+    function renderSavedFiles(){
+      fileList.replaceChildren();
+      for(const [i,file] of restoredFiles.entries()){
+        const row=document.createElement('div'),name=document.createElement('span'),remove=document.createElement('button');
+        row.className='permit-bar';name.textContent='草稿附件：'+file.name;remove.type='button';remove.className='permit-action';remove.textContent='移除';remove.onclick=()=>{restoredFiles.splice(i,1);renderSavedFiles();};row.append(name,remove);fileList.append(row);
+      }
+    }
+    async function withLocalDraft(fn){
+      if(!active()||draftBusy||button.disabled)return;
+      draftBusy=true;form.inert=true;alert.textContent='';
+      try{await fn();}catch(e){if(active()){alert.textContent='本機草稿未完成：'+e.message;progress.textContent='';}}
+      finally{form.inert=false;draftBusy=false;}
+    }
+    const loadDraft=()=>withLocalDraft(async()=>{
+      progress.textContent='正在讀取本機草稿…';
+      const draft=await draftStore(key,'get');
+      if(!active())return;
+      if(!draft){progress.textContent='此帳號及專案沒有本機草稿。';return;}
+      if(draft.uid!==user.uid||draft.projectId!==project.id||draft.version!==1)throw Error('草稿身分或格式不符');
+      const selected=Array.isArray(draft.selected)?draft.selected:[];
+      let changed=0;const matches=new Set();
+      for(const ref of selected){
+        const doc=documents.find(d=>d.id===ref.id&&d.collection===ref.collection);
+        if(doc&&ref.digest===await workPlanPdfHash(new TextEncoder().encode(doc.snapshot)))matches.add(doc);
+        else changed++;
+      }
+      if(!active())return;
+      const saved=Array.isArray(draft.files)?draft.files:[];
+      if(saved.length>10||saved.reduce((sum,f)=>sum+(f.bytes?.byteLength||0),0)>MAX_LOCAL||saved.some(f=>!(f.bytes instanceof ArrayBuffer)||typeof f.name!=='string'))throw Error('草稿附件格式不符');
+      restoredFiles=saved.map(f=>new File([f.bytes],f.name,{type:f.type||''}));
+      for(const field of fields)form.elements[field].value=String(draft.fields?.[field]||'');
+      form.elements.packFiles.value='';
+      for(const box of form.querySelectorAll('[name=packDocument]')){
+        box.checked=matches.has(documents[Number(box.value)]);
+        if(box.checked)box.closest('details').open=true;
+      }
+      renderSavedFiles();
+      progress.textContent='已載入本機草稿，可繼續編輯。'+(changed?' '+changed+' 份文件已變更或尚未完整載入，請核對後重新勾選。':'');
+    });
+    form.querySelector('[data-pack-save-draft]').onclick=()=>withLocalDraft(async()=>{
+      const values=new FormData(form),selected=selection(values),files=selectedFiles(values);
+      if(selected.length>MAX_DOCUMENTS||selected.some(x=>!x)||new Set(selected).size!==selected.length)throw Error('最多選取 12 份文件。');
+      if(files.length>10||files.reduce((sum,file)=>sum+file.size,0)>MAX_LOCAL)throw Error('補充附件最多 10 份，合計不得超過 10 MB。');
+      progress.textContent='正在儲存本機草稿…';
+      const refs=await Promise.all(selected.map(async d=>({collection:d.collection,id:d.id,digest:await workPlanPdfHash(new TextEncoder().encode(d.snapshot))})));
+      const prepared=[];for(const file of files){const bytes=await localFile(file);prepared.push({name:file.name,type:file.type,bytes:bytes.buffer});}
+      if(!active())return;
+      // Store only references and supplemental files, not snapshots/signatures or authentication keys.
+      await draftStore(key,'put',{uid:user.uid,projectId:project.id,version:1,fields:Object.fromEntries(fields.map(f=>[f,String(values.get(f)||'')])),selected:refs,files:prepared,savedAt:Date.now()});
+      if(active()){progress.textContent='本機草稿已儲存（未送審）';showToast('本機草稿已儲存','success');}
+    });
+    form.querySelector('[data-pack-load-draft]').onclick=()=>{if(confirm('載入將取代目前未儲存的表單及附件，確定？'))void loadDraft();};
+    form.querySelector('[data-pack-clear-draft]').onclick=()=>{if(confirm('確定刪除本機儲存的送審包草稿？目前表單與正式文件不受影響。'))void withLocalDraft(async()=>{await draftStore(key,'delete');if(active())progress.textContent='已刪除本機草稿；目前表單仍保留。';});};
+    if(resume)void loadDraft();
     button.onclick=async()=>{
-      if(button.disabled||!active())return;
+      if(button.disabled||draftBusy||!active())return;
       button.disabled=true;alert.textContent='';progress.textContent='正在核對所選文件…';
       const values=new FormData(form);
       form.inert=true;
       try{
-        const selected=values.getAll('packDocument').map(i=>documents[Number(i)]);
+        const selected=selection(values);
         if(!selected.length||selected.length>MAX_DOCUMENTS||selected.some(x=>!x)||new Set(selected).size!==selected.length)throw Error('請勾選 1 至 12 份相關專案文件。');
-        const files=values.getAll('packFiles').filter(file=>file.name);
+        const files=selectedFiles(values);
         if(files.length>10||files.reduce((sum,file)=>sum+file.size,0)>MAX_LOCAL)throw Error('補充附件最多 10 份，合計不得超過 10 MB。');
         await generate(project,selected,files,values,active,msg=>progress.textContent=msg);
         if(active()){progress.textContent='送審文件包已產生（尚未送件）。';showToast('送審文件包已下載','success');}
