@@ -318,6 +318,7 @@ async function build() {
     'plan-examples',
     'plan-emergency-diagram',
     'plan-crane-diagram',
+    'plan-task-guide',
     'plans',
     'qualifications',
     'site-compliance',

@@ -2054,3 +2054,44 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .work-paper-preview-header p,.work-paper-preview-status{font-size:.75rem;color:#46657a;}
 .work-paper-preview-status{padding:8px 12px;}
 .work-paper-preview-dialog > .work-live-pages{padding-bottom:16px;}
+
+/* Plan task guidance is an optional navigation layer over the existing paper-style
+   form; status never substitutes for an inspection, plan review or permit. */
+.plan-task-guide{display:grid;gap:9px;min-width:0;padding:12px;background:#f0f8f7;border:1px solid #b5d8d2;border-radius:11px;scroll-margin-top:86px;overflow-wrap:anywhere;}
+.plan-task-header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.plan-task-header>div{min-width:0;flex:1;}
+.plan-task-header strong{font-size:max(15px,.94rem);font-weight:800;color:#123c48;}
+.plan-task-header p{font-size:13px;font-weight:750;color:#08786b;margin-top:3px;}
+.plan-task-disclaimer{font-size:12px;color:#50677b;line-height:1.5;margin-bottom:8px;}
+.plan-task-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;}
+.plan-task-card{min-width:0;min-height:76px;border:1px solid #c7dbe0;border-radius:8px;padding:8px;background:white;display:grid;gap:3px;align-content:start;text-align:left;overflow-wrap:anywhere;color:#12344e;}
+.plan-task-card strong{font-size:max(13px,.8rem);line-height:1.35;}
+.plan-task-number{font-size:12px;color:#526b7e;font-weight:800;}
+.plan-task-card[aria-pressed=true]{border-color:#08786b;box-shadow:inset 0 0 0 1px #08786b;background:#f8fffc;}
+.plan-task-state{font-size:12px;font-weight:800;line-height:1.45;}
+.plan-task-card[data-state=complete] .plan-task-state{color:#087047;}
+.plan-task-card[data-state=incomplete] .plan-task-state{color:#b42318;}
+.plan-task-card[data-state=editing] .plan-task-state{color:#925600;}
+.plan-task-card [data-plan-task-recommend]{font-size:11px;color:#075e52;font-weight:800;}
+.plan-task-guide [hidden]{display:none!important;}
+.plan-task-detail{min-width:0;margin-top:9px;padding:10px;border:1px solid #c7dbe0;border-radius:9px;background:white;display:grid;gap:5px;font-size:max(13px,.8rem);line-height:1.5;}
+.plan-task-detail h4{font-size:max(15px,.9rem);font-weight:800;color:#123c48;}
+.plan-task-detail p{min-width:0;color:#39576b;}
+.plan-task-missing{border-radius:6px;padding:6px 8px;background:#edf7f6;color:#1b6758;}
+.plan-task-missing.has-missing{background:#fff1f0;color:#982d21;}
+.plan-task-note:not(:empty){border-left:3px solid #c98e27;padding:3px 8px;color:#8a520d;}
+.plan-task-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;}
+.plan-task-actions .permit-action{min-width:0;flex:1 1 130px;white-space:normal;overflow-wrap:anywhere;}
+.plan-task-return{font-size:12px;white-space:nowrap;}
+@media(max-width:760px){.plan-task-cards{grid-template-columns:repeat(2,minmax(0,1fr));}.plan-task-guide{padding:9px;}.plan-task-guide .permit-action,.plan-task-return{min-height:44px;}.plan-task-card{min-height:78px;}}
+@media(max-width:350px){.plan-task-card{padding:7px;}.plan-task-actions .permit-action{flex-basis:100%;}}
+.plan-task-progress-bar{width:min(100%,180px);height:6px;border-radius:99px;background:#d8eae6;overflow:hidden;margin-top:5px;}
+.plan-task-progress-bar span{display:block;height:100%;width:0;background:#08786b;border-radius:99px;}
+[data-plan-task-missing-list] summary{cursor:pointer;color:#315b70;font-size:12px;font-weight:750;}
+[data-plan-task-missing-targets]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:5px;margin-top:6px;max-height:230px;overflow:auto;overscroll-behavior:contain;}
+[data-plan-task-missing-targets] button{font-size:12px!important;font-weight:650;text-align:left;overflow-wrap:anywhere;padding:6px 8px;min-height:36px;}
+@media(max-width:760px){[data-plan-task-missing-targets] button{min-height:44px;}}
+.plan-task-shortcuts{display:flex;flex-wrap:wrap;gap:6px;}
+.plan-task-shortcuts .permit-action{font-size:12px;white-space:normal;overflow-wrap:anywhere;padding:6px 9px;min-height:34px;}
+.plan-task-guide .permit-action:disabled{opacity:.58;cursor:not-allowed;}
+@media(max-width:760px){.plan-task-shortcuts .permit-action{min-height:44px;}}

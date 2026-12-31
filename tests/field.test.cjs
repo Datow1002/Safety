@@ -4082,3 +4082,85 @@ test('full workbench layout with populated long records, maximum font and docume
  }
  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
 });
+
+test('plan task guide gives all eight types six contextual data-review missions without duplicating or changing values',async t=>{
+  const p=await permitFixture(t,{desktop:true});const modal=p.locator('dialog.work-plan-dialog[open]');
+  const before=()=>modal.evaluate(el=>JSON.stringify([...new FormData(el.querySelector('form'))].map(([k,v])=>[k,v instanceof File?{name:v.name,size:v.size}:v])));
+  const pnames=await p.evaluate(()=>Object.keys(WORK_PLANS).filter(k=>k!=='article213'));
+  for(const type of pnames){
+    await p.evaluate(type=>{openProfessionalShortcut('plans');workPermits.plans.edit(type);},type);
+    await modal.waitFor();
+    const guide=modal.locator('[data-plan-task-guide]');
+    assert.equal(await guide.locator('[data-plan-task-index]').count(),6);
+    assert.match(await guide.locator('[data-plan-task-progress]').innerText(),/本次核對 0／6/);
+    const old=await before();
+    await guide.locator('[data-plan-task-index="1"]').click();
+    assert.match(await guide.locator('[data-plan-task-title]').innerText(),/施工流程與動線/);
+    assert.match(await guide.locator('[data-plan-task-goal]').innerText(),{lifting:/吊物/,confined:/空間/,height:/作業面/,hotwork:/動火點/,'panel-loto':/能源來源/,moving:/搬運路線/,excavation:/開挖範圍/}[type]);
+    await guide.locator('[data-plan-task-jump]').click();
+    assert.equal(await before(),old,'jump must not change form');
+    assert.equal(await guide.locator('[data-plan-task-review]').isEnabled(),false);
+    await modal.locator('[data-plan-task-return]').click();
+    await guide.locator('[data-plan-task-toggle]').click();
+    assert.equal(await guide.locator('[data-plan-task-content]').isVisible(),false);
+    assert.equal(await modal.locator('[name=procedure]').isVisible(),true);
+    assert.equal(await before(),old);
+    await guide.locator('[data-plan-task-toggle]').click();
+    assert.equal(await guide.locator('[data-plan-task-content]').isVisible(),true);
+    await modal.getByRole('button',{name:'關閉',exact:true}).click();
+    await modal.waitFor({state:'hidden'});
+  }
+  await p.evaluate(()=>openProfessionalShortcut('plans'));
+  await p.getByText('第 21-3 條｜自主風險評估快填').click();
+  await p.locator('summary').filter({hasText:/^墜落$/}).click();
+  await p.locator('[name=quickRiskPreset][value=fragile-roof]').check();
+  await p.getByText('開始自主風險評估',{exact:true}).click();
+  const guide=modal.locator('[data-plan-task-guide]');
+  assert.equal(await guide.locator('[data-plan-task-index]').count(),6);
+  await guide.locator('[data-plan-task-index="3"]').click();
+  assert.match(await guide.locator('[data-plan-task-title]').innerText(),/措施查驗與改善/);
+  assert.equal(await guide.locator('[data-plan-task-review]').isEnabled(),false);
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();await modal.waitFor({state:'hidden'});
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+});
+
+test('task guide reflects missing data, explicit review, edits and planning mode without allowing formal approval',async t=>{
+  const p=await permitFixture(t);await p.evaluate(()=>{openProfessionalShortcut('plans');workPermits.plans.edit('lifting');});
+  const modal=p.locator('dialog.work-plan-dialog[open]'),guide=modal.locator('[data-plan-task-guide]');
+  const card=i=>guide.locator('[data-plan-task-index="'+i+'"]');
+  assert.equal(await card(0).getAttribute('data-state'),'incomplete');
+  assert.match(await guide.locator('[data-plan-task-missing]').innerText(),/作業名稱/);
+  await guide.locator('[data-plan-task-jump]').click();
+  assert.equal(await modal.locator('[name=task]').evaluate(e=>document.activeElement===e),true);
+  for(const [k,v] of Object.entries({task:'合成吊裝作業',location:'A棟B1',contractor:'測試承商',period:'預定2027/1/4',manager:'測試負責人',recipient:'測試業主'})){
+    const field=modal.locator('[name='+k+']:visible');if(await field.count())await field.fill(v);else await modal.locator('[data-person-field]:has([name='+k+']) [data-person-part=name]').first().fill(v);
+  }
+  await p.waitForFunction(()=>document.querySelector('[data-plan-task-index="0"]').dataset.state==='editing'&&!document.querySelector('[data-plan-task-review]').disabled);
+  const s=await modal.evaluate(el=>JSON.stringify([...new FormData(el.querySelector('form'))].map(([k,v])=>[k,v instanceof File?v.size:v])));
+  await modal.locator('[data-plan-task-return]').click();await guide.locator('[data-plan-task-review]').click();
+  assert.equal(await card(0).getAttribute('data-state'),'complete');
+  assert.match(await guide.locator('[data-plan-task-progress]').innerText(),/1／6/);
+  assert.equal(await modal.evaluate(el=>JSON.stringify([...new FormData(el.querySelector('form'))].map(([k,v])=>[k,v instanceof File?v.size:v]))),s);
+  await guide.locator('[data-plan-task-next]').click();
+  assert.equal(await card(1).getAttribute('aria-pressed'),'true');
+  await modal.locator('[name=location]').fill('B棟');
+  await p.waitForFunction(()=>document.querySelector('[data-plan-task-index="0"]').dataset.state==='editing');
+  await modal.locator('[data-crane-phase=planning]').click();
+  await modal.locator('[data-plan-task-return]').click();
+  await card(3).click();
+  assert.match(await guide.locator('[data-plan-task-note]').innerText(),/只能儲存草稿/);
+  assert.match(await guide.locator('[data-plan-task-missing]').innerText(),/噸級/);
+  assert.equal(await modal.locator('button[type=submit]').isEnabled(),false);
+  await modal.locator('[data-plan-crane-input=tonnage]').first().fill('50');
+  await modal.locator('[data-plan-crane-input=scope]').first().fill('測試區域');
+  await p.waitForFunction(()=>document.querySelector('[data-plan-task-index="3"]').dataset.state==='editing'&&!document.querySelector('[data-plan-task-review]').disabled);
+  await modal.locator('[data-plan-task-return]').click();await guide.locator('[data-plan-task-review]').click();
+  assert.equal(await card(3).getAttribute('data-state'),'complete');
+  assert.equal(await modal.locator('button[type=submit]').isEnabled(),false);
+  for(const width of [320,390,960,1500]){
+    await p.setViewportSize({width,height:844});
+    assert.ok(await guide.evaluate(el=>el.scrollWidth<=el.clientWidth+2),width+' task card overflow');
+  }
+  assert.equal(await p.evaluate(()=>qaPlanRows.size),0);
+  await modal.getByRole('button',{name:'關閉',exact:true}).click();await modal.waitFor({state:'hidden'});
+});
