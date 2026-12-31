@@ -14,7 +14,7 @@
     sdkReady: false, sdkLoading: false, authChecking: true, signingIn: false, busy: false,
     user: null, projects: [],
     selectedProjectId: '', activeSubTab: 'archive', workbenchView: 'home', workbenchProjectForm:false, archiveFilter: 'all',
-    records: [], plans: [], qualifications: [], formLibrary: [], permits: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
+    records: [], plans: [], qualifications: [], formLibrary: [], ownerSubmissions: [], permits: [], handoverLogs: [], inspections: [], inspectionFilter: 'all', inspDraftPhoto: '', inspDraft: null, dailyLogs: [], dailyLogDate: '', dailyLogPhotos: [], dailyLogDrafts: {}, pendingJoinCode: '',
   });
   // --- Plan & Entitlements Skeleton (Scheme A) ---
   // Flip PLAN_LIMITS_ENFORCED to true after seeding your own UID in Firestore `entitlements/{uid}`.
@@ -261,6 +261,8 @@
             ent.dailyLogDrafts = {};
             ent.inspectionDrafts = {};
             ent.fieldDraftErrors = {};
+            ent.fieldCloudDraftState = {};
+            ent.fieldCloudDraftBusy = {};
             ent.inspDraft = null;
           }
           ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
@@ -431,7 +433,7 @@
   };
 
   window.signOutEnterpriseAccount = async function () {
-    if(window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號尚未歸檔的施工日誌及稽查本機草稿。確定登出？'))return;
+    if(window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號未歸檔的本機施工日誌及稽查草稿；已明確儲存雲端的個人草稿可於重新登入後取回。未同步的本機變更會遺失。確定登出？'))return;
     suppressAutoFirebaseSync = true;
     if (window.firebase?.apps.length) { await window.firebase.auth().signOut(); showToast('已登出企業專案檔案室', 'info'); }
   };
@@ -470,7 +472,7 @@
     const email = user.email || '';
     askEnterpriseConfirm(
       '永久刪除登入帳號',
-      `確定要永久刪除帳號「${email}」嗎？\n\n此操作會立即移除您的 Firebase 登入帳號並清除本機暫存登入憑證，且無法復原。\n（註：個人 Google 雲端硬碟檔案不會被刪除；已核備的企業專案歷史紀錄仍歸屬所屬專案團隊保存。）`,
+      `確定要永久刪除帳號「${email}」嗎？\n\n此操作會立即移除您的 Firebase 登入帳號並清除本機暫存登入憑證，且無法復原。\n（註：個人 Google 雲端硬碟檔案不會被刪除；已核備的企業專案歷史紀錄仍歸屬所屬專案團隊保存；您自己的施工日誌及稽查雲端草稿會先嘗試清除，如無法確認清除則停止刪帳。）`,
       async () => {
         if (deletingAccount || handoverBusy) return;
         deletingAccount = true;
@@ -487,6 +489,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
               () => window.setEnterpriseSubTab('handover'));
             return;
           }
+          await clearOwnCloudFieldDrafts(user.uid);
+          if(auth.currentUser?.uid!==user.uid || ent.user?.uid!==user.uid)throw Error('登入身分已變更，已取消刪除');
           suppressAutoFirebaseSync = true;
           await user.delete();
           try { await clearSubmissionDrafts(user.uid); } catch (_) { showToast('請手動清除本機送審草稿', 'warning'); }
@@ -541,10 +545,11 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   let loadedAllDetails = false;
   const detailSources = [
     ['records', 'submittedAt', 50], ['handoverLogs', 'at', 30],
-    ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60], ['permits', 'updatedAt', 30], ['plans','updatedAt',15], ['qualifications','revisedAt',100,'plans'], ['formLibrary','formAt',50,'plans'],
+    ['inspections', 'createdAtMs', 80], ['dailyLogs', 'date', 60], ['permits', 'updatedAt', 30], ['plans','updatedAt',15], ['qualifications','revisedAt',100,'plans'], ['formLibrary','formAt',50,'plans'], ['ownerSubmissions','trackingAt',50,'plans'],
   ];
   function clearProjectDetails() {
     window.closeArchiveViewer?.();
+    if(typeof document!=='undefined')document.querySelector('[data-field-cloud-index]')?.close();
     detailRequest++;
     photoEpoch++;
     for (const [key] of detailSources) ent[key] = [];
@@ -581,7 +586,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             rows.push(...page.docs.slice(0, size).map(d => ({ ...d.data(), id: d.id })));
             cursor = page.docs.length > size ? page.docs[size - 1] : null;
           } while (all && cursor);
-          return { key, rows:key==='qualifications'?rows.filter(isQualificationDoc):key==='formLibrary'?rows.filter(row=>isFieldTemplate(row)||isFieldRecord(row)):rows, partial: !!cursor };
+          return { key, rows:key==='qualifications'?rows.filter(isQualificationDoc):key==='formLibrary'?rows.filter(row=>isFieldTemplate(row)||isFieldRecord(row)):key==='ownerSubmissions'?rows.filter(isOwnerSubmission):rows, partial: !!cursor };
         } catch (e) {
           console.warn(key + ' load failed', e);
           return { key, rows: [], failed: true };
@@ -674,6 +679,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     renderEnterpriseWorkspace();
   };
   window.setEnterpriseSubTab = (t) => {
+    fieldCloudEpoch++;
     ent.workbenchProjectForm=t==='projectForm';
     ent.activeSubTab = ent.workbenchProjectForm?'archive':t;
     if(ent.user&&window.isEnterprisePlanActive()){ent.workbenchView='module';if(window.activeTab!==5)switchTab(5);}
@@ -1163,7 +1169,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       + rows.inspections.reduce((n,r) => n + Number(!!r.data.beforePhoto) + Number(!!r.data.afterPhoto), 0);
     return counts;
   }
-  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; const forms=rows?.plans?.filter(row=>typeof isFieldRecord==='function'&&(isFieldRecord(row.data)||isFieldTemplate(row.data))).length||0; const draftPlans=rows?.plans?.filter(row=>Object.hasOwn(WORK_PLANS,row.data?.type)&&row.data.status==='draft').length||0; const draftPermits=rows?.permits?.filter(row=>isPermitDraft(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords-draftPlans-forms}（另計畫草稿 ${draftPlans}）、共同作業協調 ${coords}、範本庫／表單 ${forms}、資格台帳 ${quals}、許可 ${(c.permits || 0)-draftPermits}（另許可草稿 ${draftPermits}）、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
+  const countLabel = (c,rows) => { const quals=rows?.plans?.filter(row=>isQualificationDoc(row.data)).length||0; const coords=rows?.plans?.filter(row=>isCoordinationDoc(row.data)).length||0; const forms=rows?.plans?.filter(row=>typeof isFieldRecord==='function'&&(isFieldRecord(row.data)||isFieldTemplate(row.data))).length||0; const trackers=rows?.plans?.filter(row=>isOwnerSubmission(row.data)).length||0; const draftPlans=rows?.plans?.filter(row=>Object.hasOwn(WORK_PLANS,row.data?.type)&&row.data.status==='draft').length||0; const draftPermits=rows?.permits?.filter(row=>isPermitDraft(row.data)).length||0; return `計畫／行前告知 ${(c.plans || 0)-quals-coords-draftPlans-forms-trackers}（另計畫草稿 ${draftPlans}）、共同作業協調 ${coords}、範本庫／表單 ${forms}、送審追蹤歷程 ${trackers}、資格台帳 ${quals}、許可 ${(c.permits || 0)-draftPermits}（另許可草稿 ${draftPermits}）、會議 ${c.records}、移交 ${c.handoverLogs}、稽查 ${c.inspections}、日誌 ${c.dailyLogs}、照片 ${c.photos}${c.pdfFiles?'、PDF 附件 '+c.pdfFiles:''}`; };
   async function readPackRows(ref) {
     const rows = {};
     for (const key of packKeys) {
@@ -1476,7 +1482,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     }
     const file = byId('entDeleteBackup')?.files?.[0];
     if (!file) return showToast('請選取封存後的完整備份 JSON', 'warning');
-    const msg = `永久刪除「${p.name}」的會議、移交、稽查、日誌、作業計畫、行前危害告知、作業許可、照片及邀請碼？請先另存所需文件。分批刪除後無法復原，中斷時須重試。`;
+    const msg = `永久刪除「${p.name}」的會議、移交、稽查、日誌、作業計畫、行前危害告知、作業許可、照片及邀請碼？請先另存所需文件。分批刪除後無法復原，中斷時須重試。個人私有雲端草稿不屬於專案正式備份，刪除專案後將停止讀取；各原建立者可透過「我的雲端草稿清理」刪除，專案管理員不能查看或代刪。`;
     askEnterpriseConfirm('最後確認：永久刪除專案', msg, async () => {
       if (deletingProject || ent.user?.uid !== uid || ent.selectedProjectId !== p.id) return;
       deletingProject = true;
@@ -1496,7 +1502,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         try { localStorage.removeItem(ACTIVE_KEY); } catch (_) {}
       }
       await window.refreshEnterpriseProjects();
-      showToast(`已永久刪除專案「${p.name}」`, 'info');
+      showToast(`已永久刪除專案正式紀錄「${p.name}」。個人雲端草稿已停止讀取，由原建立者清理。`, 'info');
     });
   };
 
@@ -1915,6 +1921,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   window.openProfessionalShortcut = function (target) {
     if (!ent.user || !window.isEnterprisePlanActive()) return;
     if(target==='prepare')return window.professionalWorkflowGuide?.focus();
+    if(target==='privateCloudDrafts')return window.manageOwnCloudFieldDrafts();
     if(target==='submissionDraft'){
       const p=getProj();if(!p||isArchived(p)||p.deleting)return;
       window.setEnterpriseSubTab('plans');switchTab(5);
@@ -1941,7 +1948,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       if(!p||isArchived(p)||p.deleting)return showToast('此專案不可建立新單','warning');
       return window.startWorkDay('project','',[],'',true);
     }
-    if(!['archive','plans','permits','notices','coordination','qualifications','formLibrary','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
+    if(!['archive','plans','permits','notices','coordination','qualifications','formLibrary','ownerSubmissions','inspections','dailylog','team','handover','settings','create','join'].includes(target))return;
     window.setEnterpriseSubTab(['create','join'].includes(target)?'projectForm':target);
     switchTab(5);
     requestAnimationFrame(()=>{
@@ -1970,7 +1977,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     window.openProfessionalShortcut('dailylog');
   };
   const WORKBENCH_GROUPS = [
-    ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知']]],
+    ['home','工作台',[]],['plans','計畫與許可',[['plans','作業計畫書'],['permits','作業許可'],['notices','承攬商行前危害告知'],['ownerSubmissions','業主送審追蹤']]],
     ['field','現場作業',[['dailylog','施工日誌'],['inspections','稽查缺失'],['coordination','共同作業協調'],['formLibrary','工安表單範本庫']]],
     ['records','文件檔案室',[['archive','檔案室']]],['settings','團隊與設定',[['team','工程小組'],['qualifications','資格台帳'],['handover','負責人移交'],['settings','專案設定']]]
   ];
@@ -2008,7 +2015,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if(window.activeTab!==5){mount.replaceChildren();return;}
     const esc=escapeHtml,p=getProj();
     const button=(label,target,primary=false,disabled=false)=>'<button type="button" class="workbench-action'+(primary?' primary':'')+'" data-workbench-target="'+esc(target)+'" onclick="openProfessionalShortcut(\''+target+'\')" '+(disabled?'disabled':'')+'>'+esc(label)+'</button>';
-    const account='<details class="workbench-account"><summary>帳號與同步</summary><p>'+esc(ent.user.name||'')+'（'+esc(ent.user.email||'')+'）　企業版</p><div class="workbench-account-actions"><button type="button" class="workbench-action" onclick="refreshEnterpriseProjects()" '+(ent.busy?'disabled':'')+'>重新整理</button><button type="button" class="workbench-action" onclick="signOutEnterpriseAccount()">登出</button><button type="button" class="workbench-action workbench-danger" onclick="deleteEnterpriseAccount()">刪除帳號</button></div></details>';
+    const account='<details class="workbench-account"><summary>帳號與同步</summary><p>'+esc(ent.user.name||'')+'（'+esc(ent.user.email||'')+'）　企業版</p><div class="workbench-account-actions"><button type="button" class="workbench-action" onclick="refreshEnterpriseProjects()" '+(ent.busy?'disabled':'')+'>重新整理</button><button type="button" class="workbench-action" onclick="manageOwnCloudFieldDrafts()">我的雲端草稿</button><button type="button" class="workbench-action" onclick="signOutEnterpriseAccount()">登出</button><button type="button" class="workbench-action workbench-danger" onclick="deleteEnterpriseAccount()">刪除帳號</button></div></details>';
     if(!p){
       mount.innerHTML='<section class="saas-card workbench-start"><h2>專業工作台</h2><p class="text-sm text-slate-600">'+(ent.busy?'正在載入企業專案…':'第一次使用？先建立工程專案或加入既有小組。')+'</p>'+(ent.workbenchView==='module'?'<button type="button" class="workbench-action" onclick="openProfessionalWorkbenchHome()">‹ 返回工作台</button>':'<div class="workbench-quick">'+button('建立第一個工程專案','create',true,ent.busy)+button('輸入邀請碼加入工程','join',false,ent.busy)+'</div>')+account+'</section>';
       return;
@@ -2050,7 +2057,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       }
     }catch{}
     const localDraftLinks=[...dates].sort().reverse().map(date=>'<button type="button" class="workbench-action" data-draft-date="'+esc(date)+'" onclick="resumeWorkbenchDailyDraft(this.dataset.draftDate)" '+(restricted?'disabled':'')+'>施工日誌｜'+esc(date)+'</button>').join('')+(hasInspection?button('稽查缺失（本機草稿）','inspections',false,restricted):'');
-    const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>草稿尚未送審，待簽認不等於正式完成。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div>'+(localDraftLinks?'<p>日誌／稽查本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'<p>整合送審文件包（僅本裝置、同帳號與專案；未送審）</p><div class="workbench-quick">'+button('續填整合送審包','submissionDraft',false,restricted)+'</div></details>';
+    const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>草稿尚未送審，待簽認不等於正式完成。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div>'+(localDraftLinks?'<p>日誌／稽查本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'<p>施工日誌／稽查個人雲端草稿（獨立於上方專案文件統計）</p><div class="workbench-quick">'+button('查看個人雲端草稿','privateCloudDrafts')+'</div><p>整合送審文件包（僅本裝置、同帳號與專案；未送審）</p><div class="workbench-quick">'+button('續填整合送審包','submissionDraft',false,restricted)+'</div></details>';
     const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
     const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
     const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans','pending'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
@@ -2078,7 +2085,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       '<details id="workbenchAllActions" class="workbench-first-guide workbench-more" '+(workbenchAllActions?'open':'')+' ontoggle="if(this.isConnected)setWorkbenchAllActions(this.open)"><summary>其他常用功能</summary><p class="workbench-more-hint">計畫書、作業許可、施工日誌、稽查及其他原有入口。展開後下次仍會保留。</p><div class="workbench-quick">'+
       button('建立作業計畫書','plans',false,restricted)+button('申請作業許可','permits',false,restricted)+
       button('填寫施工日誌','dailylog',false,restricted)+button('新增工安缺失','inspections',false,restricted)+
-      button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('查詢歷史紀錄','archive')+'</div></details></section>';
+      button('承攬商行前危害告知','notices',false,restricted)+button('共同作業協調','coordination',false,restricted)+button('人員及機具資格台帳','qualifications')+button('工安表單範本庫','formLibrary')+button('業主送審追蹤','ownerSubmissions')+button('查詢歷史紀錄','archive')+'</div></details></section>';
     mount.innerHTML=head+
       '<div class="workbench-title"><div><h2>今天要做什麼？</h2><p class="text-xs text-slate-600">選擇要做的事，未完成的文件可以繼續填。</p></div><span>'+esc(today)+'</span></div>'+
       (loading||ent.detailErrors?.length||ent.partialDetails?.length?'<p class="workbench-caution">部分資料尚未完整確認，統計可能不完整。'+button('查看完整專案資料','archive')+'</p>':'')+
@@ -2091,6 +2098,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       '<div class="workbench-task"><div><strong>計畫書待審核</strong><small>'+esc(displayCount('plans',plans))+' 筆</small></div>'+button('查看','plans')+'</div>'+
       '<div class="workbench-task"><div><strong>作業許可待審核</strong><small>'+esc(displayCount('permits',permits))+' 筆</small></div>'+button('查看','permits')+'</div>'+
       '<div class="workbench-task"><div><strong>工安表單待審核</strong><small>'+esc(displayCount('formLibrary',forms))+' 筆</small></div>'+button('查看','formLibrary')+'</div>'+
+      '<div class="workbench-task"><div><strong>送審補件／期限提醒</strong><small>'+esc(displayCount('ownerSubmissions',ownerSubmissionReminders(ent.ownerSubmissions).length))+' 筆</small></div>'+button('查看','ownerSubmissions')+'</div>'+
       '<div class="workbench-task"><div><strong>待改善缺失</strong><small>'+esc(displayCount('inspections',findings))+' 件</small></div>'+button('查看','inspections')+'</div>'+
       '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div></section>'+
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
@@ -2098,6 +2106,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
 
   function renderEnterpriseWorkspace() {
+    window.workOwnerSubmissions?.syncScope();
     window.renderProfessionalWorkbench?.();
     window.renderYesterdayShortcut();
     const mount = byId('enterpriseProjectsMount');
@@ -2113,7 +2122,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const desc = window.isFreePlanActive()
         ? '免費版提供本機離線簽到（超過 30 天仍可查閱及逐筆匯出）、基本 QR 掃碼點名（上限 20 人）與含浮水印 A4 PDF 匯出。升級企業版即可解鎖多人協作、PM 審核鎖定、負責人移交與雲端永久封存。'
         : '您目前為專業版 Pro，已享有去浮水印、無限歷史紀錄與個人 Google 雲端硬碟歸檔。升級企業版即可解鎖多人協作專案室、PM 審核鎖定與負責人移交。';
-      mount.innerHTML = `<div class="saas-card overflow-hidden border border-slate-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-slate-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.72rem] text-slate-300 flex items-center gap-1.5 flex-wrap">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）<span data-plan-badge class="ml-1"></span></p></div><div class="flex gap-1.5"><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div><div class="p-6 text-center bg-slate-50/80 space-y-2"><div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-100 text-amber-700"><i class="fa-solid fa-lock"></i></div><h3 class="text-sm font-bold text-slate-900">此功能為企業版專屬</h3><p class="text-xs text-slate-600 max-w-md mx-auto">${desc}</p></div></div>`;
+      mount.innerHTML = `<div class="saas-card overflow-hidden border border-slate-200"><div class="px-5 py-3 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2"><div><h2 class="text-sm font-bold flex items-center gap-2"><i class="fa-solid fa-building-shield text-slate-400"></i><span>企業專案工程小組＆檔案室</span></h2><p class="text-[0.72rem] text-slate-300 flex items-center gap-1.5 flex-wrap">${escapeHtml(ent.user.name)}（${escapeHtml(ent.user.email)}）<span data-plan-badge class="ml-1"></span></p></div><div class="flex flex-wrap gap-1.5"><button type="button" onclick="manageOwnCloudFieldDrafts()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">我的雲端草稿</button><button type="button" onclick="signOutEnterpriseAccount()" class="bg-white/10 px-2.5 py-1.5 rounded-lg text-xs">登出</button><button type="button" onclick="deleteEnterpriseAccount()" class="bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-400/30 px-2.5 py-1.5 rounded-lg text-xs">刪除帳號</button></div></div><div class="p-6 text-center bg-slate-50/80 space-y-2"><div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-100 text-amber-700"><i class="fa-solid fa-lock"></i></div><h3 class="text-sm font-bold text-slate-900">此功能為企業版專屬</h3><p class="text-xs text-slate-600 max-w-md mx-auto">${desc}</p></div></div>`;
       window.renderAccountPlanBadges();
       return;
     }
@@ -2128,6 +2137,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       window.workPermits ??= createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArchived,
         compressInspectionPhoto, renderEnterpriseWorkspace, addCanvasPaginatedToPdf});
       body = ent.activeSubTab === 'plans' ? (window.workPermits.submission.panel(p)+window.workPermits.plans.panel(p)) : ent.activeSubTab === 'notices' ? window.workPermits.notices.panel(p) : ent.activeSubTab === 'coordination' ? window.workPermits.coordination.panel(p) : window.workPermits.panel(p);
+    } else if(ent.activeSubTab==='ownerSubmissions') {
+      window.workOwnerSubmissions??=createOwnerSubmissions({ent,getProj,getDb,withProject,isPmOrAdmin,isArchived,renderEnterpriseWorkspace});
+      body=window.workOwnerSubmissions.panel(p);
     } else if(ent.activeSubTab==='formLibrary') {
       window.workFieldForms??=createFieldFormLibrary({ent,getProj,getDb,withProject,isPmOrAdmin,isArchived,compressInspectionPhoto,renderEnterpriseWorkspace});
       body=window.workFieldForms.panel(p);
@@ -2163,7 +2175,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const idraft = loadInspectionDraft(p,defDue);
       const inspPhotoSrc = typeof imageSource === 'function' ? imageSource(ent.inspDraftPhoto) : (ent.inspDraftPhoto || '');
       const formCard = arch
-        ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs">此專案已結案封存，無法再新增稽查缺失。</div>`
+        ? `<div class="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3 text-xs">此專案已結案封存，無法再新增稽查缺失。<div class="mt-2">${cloudDraftControls('inspection',ent.inspectionDraftScope,idraft,true)}</div></div>`
         : `<div class="bg-white rounded-xl border border-rose-200 p-4 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <h3 class="text-xs font-extrabold text-rose-900 flex items-center gap-1.5"><i class="fa-solid fa-camera text-rose-600"></i><span>新增工安稽查缺失單</span></h3>
@@ -2188,6 +2200,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
               <button type="button" onclick="saveInspectionDraft()" class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300">儲存草稿</button><button type="button" onclick="createInspectionRecord()" ${ent.busy ? 'disabled' : ''} class="ml-auto px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-60">建立缺失單並歸檔</button>
             </div>
             <p id="entInspectionDraftStatus" role="status" class="text-xs text-slate-600">${fieldDraftStatus('inspection',ent.inspectionDraftScope,idraft)}</p>
+            ${cloudDraftControls('inspection',ent.inspectionDraftScope,idraft)}
             <div id="entInspPhotoPreview">${inspPhotoSrc ? `<img src="${inspPhotoSrc}" alt="缺失照片" class="max-h-40 rounded-lg border border-slate-200 object-contain"><button type="button" onclick="clearInspectionDraftPhoto()" class="mt-1 text-[0.7rem] text-rose-600 underline block">移除照片</button>` : ''}</div>
           </div>`;
       const sevBadge = (s) => s === 'critical' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-rose-600 text-white">重大・停工</span>' : s === 'minor' ? '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-slate-100 text-slate-700">輕微</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.68rem] font-bold bg-amber-100 text-amber-800">一般・限改</span>';
@@ -2256,6 +2269,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
             </div>
           </div>
           <p id="entDailyDraftStatus" role="status" class="text-xs text-slate-600">${fieldDraftStatus('daily',scope,draft)}</p>
+          ${cloudDraftControls('daily',scope,draft,arch)}
           ${phHtml ? `<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">${phHtml}</div>` : ''}
         </div>
         <div class="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
@@ -2286,9 +2300,9 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         ? `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-pen-to-square text-teal-600"></i><span>編輯專案基本資料</span></div><div class="space-y-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">工程專案名稱</label><input id="entEditProjName" value="${escapeHtml(p.name || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2"><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">專案代碼</label><input id="entEditProjCode" value="${escapeHtml(p.code || '')}" class="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">業主單位</label><input id="entEditProjClient" value="${escapeHtml(p.client || '')}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div></div><div><label class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">主要承攬商（多筆請以頓號或逗號分隔）</label><input id="entEditProjContractors" value="${escapeHtml(contractorsStr)}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"></div><div><label for="entEditArticle213NoticeNo" class="block text-[0.7rem] font-bold text-slate-500 mb-0.5">第 21-3 條通報編號（選填）</label><input id="entEditArticle213NoticeNo" maxlength="100" value="${escapeHtml(normalizeArticle213NoticeNo(p.article213NoticeNo))}" class="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"><p class="mt-1 text-xs text-slate-600">僅供專案參考，不直接沿用至新單。開工前請核對本次作業之實際通報紀錄。</p></div><button type="button" onclick="saveEnterpriseProjectSettings()" class="w-full bg-slate-900 hover:bg-slate-800 text-white font-bold py-2.5 rounded-lg text-xs">儲存專案資料</button></div></div>`
         : `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-1.5 text-xs text-slate-600"><div class="font-extrabold text-slate-900">專案基本資料（唯讀）</div><div>名稱：${escapeHtml(p.name || '-')}</div><div>代碼：${escapeHtml(p.code || '-')}</div><div>業主：${escapeHtml(p.client || '-')}</div><div>承攬商：${escapeHtml(contractorsStr || '-')}</div><div class="text-[0.72rem] text-slate-400 pt-1">僅現任專案負責人或管理員可修改專案設定。</div></div>`;
       const archiveCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><div class="flex items-center justify-between gap-2"><div class="text-xs font-extrabold flex items-center gap-1.5"><i class="fa-solid fa-box-archive text-amber-600"></i><span>專案狀態與結案封存</span></div>${arch ? '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-amber-100 text-amber-800">已結案封存</span>' : '<span class="px-2 py-0.5 rounded-full text-[0.7rem] font-bold bg-emerald-100 text-emerald-800">進行中</span>'}</div><p class="text-[0.74rem] text-slate-500 leading-relaxed">完工結案建議使用「結案封存」，系統會鎖定不再收件，但完整保留所有 A4 紀錄、稽核軌跡與交接清冊供日後查核。</p><div class="flex flex-wrap gap-2">${isPm ? `<button type="button" onclick="toggleEnterpriseProjectArchive()" class="flex-1 ${arch ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-amber-600 hover:bg-amber-500 text-white'} font-bold py-2 px-3 rounded-lg text-xs">${arch ? '重新啟用專案' : '設為結案封存'}</button>` : ''}<button type="button" onclick="exportEnterpriseHandoverPack()" class="px-3 py-2 rounded-lg text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800">匯出完整備份</button> ${isPmOrAdmin(p) ? '<button type="button" onclick="exportEnterpriseHandoverPack(true)" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-teal-700 text-white">本機＋Drive 備份</button>' : ''}</div></div>`;
-      const backupCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><h3 class="text-sm font-extrabold">資料保全與備份檢查</h3><p class="text-xs text-slate-600">建議定期另存完整 JSON，並抽查可還原性。法定保存年限須依文件種類及適用規定確認；封存不等於另有備份，永久刪除前請核對期限。</p><p id="entBackupReceipt" class="text-xs text-slate-600" role="status">${escapeHtml(backupReceiptText(ent.user.uid,p.id))}</p><p class="text-xs text-slate-500">紀錄僅本機；產檔不保證已下載，Drive 紀錄為當次上傳確認。</p>${isPmOrAdmin(p)?'<label class="block text-xs font-bold">開啟專案時自動備份<select id="entAutoBackupInterval" onchange="setEnterpriseAutoBackup(this)" class="block w-full mt-2 border rounded-lg p-2">'+[[0,'關閉（預設）'],[1,'每 1 天'],[7,'每 7 天']].map(([value,label])=>'<option value="'+value+'" '+((readBackupReceipt(ent.user.uid,p.id).intervalDays||0)===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p id="entAutoBackupStatus" role="status" class="text-xs text-slate-600">'+escapeHtml(autoBackupStatus(ent.user.uid,p.id))+'</p><p class="text-xs text-slate-500">僅此瀏覽器開啟專案且同帳號 Drive 連線時執行，非伺服器排程。關閉瀏覽器不備份，不自動刪除舊檔。</p>':''}<label class="block text-xs font-bold">選擇 JSON 檔檢查（不執行還原）<input id="entBackupCheckFile" type="file" accept=".json,application/json" class="block w-full mt-2" onchange="checkEnterpriseBackupFile(this)"></label><p id="entBackupCheckResult" role="status" class="text-xs text-slate-600">檢查格式、檢查碼、紀錄筆數與 PDF 附件；不會寫入雲端或變更專案。</p></div>`;
+      const backupCard = `<div class="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5"><h3 class="text-sm font-extrabold">資料保全與備份檢查</h3><button type="button" onclick="manageOwnCloudFieldDrafts()" class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300">我的雲端草稿清理</button><p class="text-xs text-slate-600">建議定期另存完整 JSON，並抽查可還原性。法定保存年限須依文件種類及適用規定確認；封存不等於另有備份，永久刪除前請核對期限。</p><p id="entBackupReceipt" class="text-xs text-slate-600" role="status">${escapeHtml(backupReceiptText(ent.user.uid,p.id))}</p><p class="text-xs text-slate-500">紀錄僅本機；產檔不保證已下載，Drive 紀錄為當次上傳確認。</p>${isPmOrAdmin(p)?'<label class="block text-xs font-bold">開啟專案時自動備份<select id="entAutoBackupInterval" onchange="setEnterpriseAutoBackup(this)" class="block w-full mt-2 border rounded-lg p-2">'+[[0,'關閉（預設）'],[1,'每 1 天'],[7,'每 7 天']].map(([value,label])=>'<option value="'+value+'" '+((readBackupReceipt(ent.user.uid,p.id).intervalDays||0)===value?'selected':'')+'>'+label+'</option>').join('')+'</select></label><p id="entAutoBackupStatus" role="status" class="text-xs text-slate-600">'+escapeHtml(autoBackupStatus(ent.user.uid,p.id))+'</p><p class="text-xs text-slate-500">僅此瀏覽器開啟專案且同帳號 Drive 連線時執行，非伺服器排程。關閉瀏覽器不備份，不自動刪除舊檔。</p>':''}<label class="block text-xs font-bold">選擇 JSON 檔檢查（不執行還原）<input id="entBackupCheckFile" type="file" accept=".json,application/json" class="block w-full mt-2" onchange="checkEnterpriseBackupFile(this)"></label><p id="entBackupCheckResult" role="status" class="text-xs text-slate-600">檢查格式、檢查碼、紀錄筆數與 PDF 附件；不會寫入雲端或變更專案。</p></div>`;
       const deleteCard = isAdm && !arch ? `<p class="text-xs text-slate-600">永久刪除前請先結案封存，並另存所需文件。</p>` : isAdm
-        ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、作業計畫、行前危害告知、資格台帳、佐證附件、作業許可、照片與邀請碼，刪除後無法復原。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
+        ? `<div class="bg-rose-50/70 rounded-xl border border-rose-200 p-4 space-y-2.5"><div class="text-xs font-extrabold text-rose-800 flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i><span>危險區域：永久刪除專案</span></div><p class="text-[0.74rem] text-rose-700 leading-relaxed">將一併清除此專案的會議、移交、稽查、日誌、作業計畫、行前危害告知、資格台帳、送審追蹤歷程、佐證附件、作業許可、照片與邀請碼，刪除後無法復原。個人私有雲端草稿不含於專案備份；專案刪除後不可讀取，僅原建立者可清理。請先選取封存後的完整備份，並輸入完整專案名稱「<strong>${escapeHtml(p.name)}</strong>」確認：</p><input type="file" aria-label="核對完整備份" accept=".json,application/json" class="w-full text-xs" id="entDeleteBackup"><div class="flex flex-col sm:flex-row gap-2"><input id="entDeleteConfirmName" placeholder="輸入專案名稱以確認刪除" class="flex-1 h-9 px-3 text-xs border border-rose-300 bg-white rounded-lg"><button type="button" onclick="deleteEnterpriseProject()" class="px-4 py-2 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shrink-0">永久刪除專案</button></div></div>`
         : `<div class="bg-slate-100/80 rounded-xl border border-slate-200 p-3.5 text-[0.74rem] text-slate-500"><i class="fa-solid fa-lock mr-1.5"></i>永久刪除權限僅限專案管理員；如需結束本案，請使用上方「結案封存」功能保留歷史紀錄。</div>`;
       body = `<div class="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50/50"><div>${editCard}</div><div class="space-y-3">${archiveCard}${backupCard}${deleteCard}</div></div>`;
     }
@@ -2496,10 +2510,11 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         closedAt: '',
       };
       await withProject(db, p, (tx, ref) => tx.set(ref.collection('inspections').doc(), data));
+      const cloudCleanup=await finishCloudFieldDraft('inspection',scope,uid,p.id,JSON.parse(submitted));
       if(JSON.stringify(ent.inspectionDrafts?.[scope])===submitted){delete ent.inspectionDrafts[scope];removeFieldDraft('inspection',scope,stored);if(ent.inspectionDraftScope===scope){ent.inspDraftPhoto='';ent.inspDraft=null;ent.inspectionDraftScope='';}}
       if (uid!==ent.user?.uid || p.id !== ent.selectedProjectId) return;
       await loadDetails(loadedAllDetails);
-      showToast('已建立工安稽查缺失單並歸檔！', 'success');
+      showToast('已建立工安稽查缺失單並歸檔！'+cloudCleanup, cloudCleanup?'warning':'success');
     } catch (e) {
       showToast('建立失敗（請確認 Firestore 已發布 inspections 規則）：' + (e.message || e), 'error');
     } finally {
@@ -2679,6 +2694,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     };
   }
 
+  let fieldCloudEpoch=0;
   const draftKey = (project, date) => [ent.user?.uid, project, date].join('::');
   const fieldDraftKey=(kind,key)=>(kind==='daily'?'tbm_dl_draft_':'tbm_insp_draft_')+key;
   function readFieldDraftRaw(kind,key){try{return localStorage.getItem(fieldDraftKey(kind,key));}catch{return null;}}
@@ -2687,7 +2703,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   }
   function fieldDraftStatus(kind,key,d){
     if(ent.fieldDraftErrors?.[key])return '本機草稿未能儲存，僅暫存本頁；勿關閉網頁，請清理空間後重試。';
-    return d?.savedAt?'已載入／儲存本機草稿，可繼續編輯（未歸檔、不跨裝置同步，登出將清除）。':'本機草稿：輸入自動保存；可按儲存草稿確認。未歸檔，不計入正式紀錄；登出將清除。';
+    return d?.savedAt?'已載入／儲存本機草稿，可繼續編輯（未歸檔；未同步變更登出將清除）。':'本機草稿：輸入自動保存；可按儲存草稿確認。未歸檔；需要跨裝置請明確儲存雲端草稿。';
   }
   function writeFieldDraft(kind,key,d,explicit=false){
     ent.fieldDraftErrors ||= {};d.savedAt=Date.now();
@@ -2696,7 +2712,8 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     catch{ent.fieldDraftErrors[key]=true;}
     const node=byId(kind==='daily'?'entDailyDraftStatus':'entInspectionDraftStatus');
     if(node)node.textContent=fieldDraftStatus(kind,key,d);
-    if(explicit)showToast(ok?'已儲存本機草稿（僅此裝置，登出將清除；未歸檔）。':'本機容量不足或儲存受限，草稿尚未保存，請勿關閉網頁。',ok?'success':'warning');
+    updateCloudDraftStatus(kind,key,d);
+    if(explicit)showToast(ok?'已儲存本機草稿（未歸檔；未同步變更登出將清除）。':'本機容量不足或儲存受限，草稿尚未保存，請勿關閉網頁。',ok?'success':'warning');
     return ok;
   }
   function removeFieldDraft(kind,key,submitted){
@@ -2711,10 +2728,247 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   };
   function purgeFieldDrafts(uid,project=''){
     const prefix=uid+'::'+(project?project+'::':'');
-    for(const map of [ent.dailyLogDrafts,ent.inspectionDrafts,ent.fieldDraftErrors])for(const k of Object.keys(map||{}))if(k.startsWith(prefix))delete map[k];
+    for(const map of [ent.dailyLogDrafts,ent.inspectionDrafts,ent.fieldDraftErrors,ent.fieldCloudDraftState,ent.fieldCloudDraftBusy])for(const k of Object.keys(map||{}))if(k.startsWith(prefix))delete map[k];
     try{const keys=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&(k.startsWith('tbm_dl_draft_'+prefix)||k.startsWith('tbm_insp_draft_'+prefix)))keys.push(k);}keys.forEach(k=>localStorage.removeItem(k));}
     catch{showToast('本機草稿清除失敗，請手動清理。','warning');}
   }
+  // Explicit, owner-private cross-device drafts. These are not official records or project backup rows.
+  const cloudDraftState=()=>ent.fieldCloudDraftState ||= {};
+  const cloudDraftBusy=()=>ent.fieldCloudDraftBusy ||= {};
+  function fieldCloudPayload(kind,d) {
+    const text=(key,limit)=>{const v=String(d?.[key]??'');if(v.length>limit)throw Error('「'+key+'」草稿內容過長，請精簡後重試。');return v;};
+    const photo=v=>{
+      const value=String(v||'');
+      if(value && (value.length>210*1024 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)))throw Error('照片格式或容量超出雲端草稿限制；本機照片仍保留。');
+      return value;
+    };
+    if(kind==='inspection')return {desc:text('desc',6000),reg:text('reg',500),contractor:text('contractor',300),location:text('location',500),
+      severity:text('severity',20),dueDate:text('dueDate',10),photo:photo(d?.photo)};
+    const photos=Array.isArray(d?.photos)?d.photos:[];
+    if(photos.length>4)throw Error('施工照片最多四張，本機草稿仍保留。');
+    const result={baseVersion:text('baseVersion',300)||'new',workState:text('workState',50)||'正常施工',actualWorkers:text('actualWorkers',20),
+      weather:text('weather',300),equipment:text('equipment',3000),workItems:text('workItems',6000),notes:text('notes',6000),
+      photos:photos.map(p=>{const caption=String(p?.caption||'');if(caption.length>500)throw Error('照片圖說過長；本機草稿仍保留。');const dataUrl=photo(p?.dataUrl);if(!dataUrl)throw Error('照片資料不完整；本機草稿仍保留。');return {dataUrl,caption};})};
+    if(new TextEncoder().encode(JSON.stringify(result)).length>920*1024)throw Error('施工草稿超出雲端容量；請精簡文字或照片後重試。本機草稿仍保留。');
+    return result;
+  }
+  function draftCloudRecord(kind,d) {return JSON.stringify(fieldCloudPayload(kind,d));}
+  function cloudDraftId(kind,date){return kind==='daily'?'daily-'+date:'inspection';}
+  function cloudDraftRefs(db,uid,projectId,id){
+    const parent=db.collection('fieldDraftOwners').doc(uid),key=projectId+'::'+id;
+    return {doc:parent.collection('projects').doc(projectId).collection('drafts').doc(id),index:parent.collection('index').doc(key),key};
+  }
+  function cloudDraftMeta(row){
+    return {projectId:row.projectId,draftId:row.draftId,kind:row.kind,date:row.date,version:row.version,token:row.token,updatedAt:row.updatedAt};
+  }
+  function cloudDraftSnapshot(snap) {
+    if(snap?.metadata?.fromCache||snap?.metadata?.hasPendingWrites)throw Error('尚未取得伺服器已確認資料，請稍後重試。');
+    return snap?.data()||null;
+  }
+  function sameCloudRevision(a,b){return a===null&&b===null || !!a&&!!b&&a.version===b.version&&a.token===b.token;}
+  function cloudDraftLocal(kind,p,date,capture=false){
+    if(kind==='inspection')return capture?captureInspectionDraft(p):ent.inspectionDrafts?.[draftKey(p.id,'inspection')]||ent.inspDraft||loadInspectionDraft(p);
+    if(capture)persistDailyDraft(p,date);
+    return getDailyLogDraft(p.id,date);
+  }
+  function cloudDraftContext(kind){
+    const db=getDb(),p=getProj(),user=ent.user,date=kind==='daily'?(byId('entDailyDate')?.value||ent.dailyLogDate||getTodayLocalIso()):'';
+    if(!db||!p||!user||!window.isEnterprisePlanActive()||isArchived(p)||p.deleting||p.restoreInProgress||ent.busy||
+       (kind==='daily'?!/^\d{4}-\d{2}-\d{2}$/.test(date)||ent.activeSubTab!=='dailylog':ent.activeSubTab!=='inspections'))return null;
+    const epoch=fieldCloudEpoch,projectEpoch=photoEpoch,key=draftKey(p.id,kind==='daily'?date:'inspection'),id=cloudDraftId(kind,date);
+    const visible=()=>ent.user?.uid===user.uid&&ent.user?.email===user.email&&getProj()?.id===p.id&&window.activeTab===5&&
+      (kind==='daily'?(byId('entDailyDate')?.value||ent.dailyLogDate)===date&&ent.activeSubTab==='dailylog':ent.activeSubTab==='inspections');
+    const current=()=>visible()&&!isArchived(getProj())&&!getProj()?.deleting&&fieldCloudEpoch===epoch&&photoEpoch===projectEpoch&&
+      window.isEnterprisePlanActive()&&!window.switchingWorkspace;
+    return {db,p,user,date,key,id,kind,current,visible,refs:cloudDraftRefs(db,user.uid,p.id,id)};
+  }
+  function cloudDraftStatus(kind,key,d){
+    if(cloudDraftBusy()[key])return '正在同步／讀取雲端草稿…尚未確認。';
+    const state=cloudDraftState()[key];
+    if(!state)return '雲端尚未查詢；可明確儲存或載入自己的草稿（未歸檔）。';
+    if(state.error)return state.error;
+    if(!state.version)return '目前無已確認的雲端草稿；本機草稿仍保留。';
+    let same=false;try{same=state.content===draftCloudRecord(kind,d);}catch{}
+    return '雲端已確認第 '+state.version+' 版（'+new Date(state.updatedAt).toLocaleString('zh-TW')+'）'+(same?'；目前本機與此版一致。':'；本機可能有變更，尚未同步。')+' 草稿不等於已歸檔，已有正式紀錄請勿重複送出。';
+  }
+  function updateCloudDraftStatus(kind,key,d){
+    const node=byId(kind==='daily'?'entDailyCloudDraftStatus':'entInspectionCloudDraftStatus');
+    if(node)node.textContent=cloudDraftStatus(kind,key,d);
+  }
+  function cloudDraftControls(kind,key,d,arch=false){
+    const id=kind==='daily'?'entDailyCloudDraftStatus':'entInspectionCloudDraftStatus',disabled=cloudDraftBusy()[key]?'disabled':'';
+    return '<section class="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2"><p class="text-xs font-bold">個人雲端草稿（非正式紀錄）</p>'+
+      (arch?'<p class="text-xs text-slate-600">專案封存後停止讀寫草稿內容。仍可清理自己的草稿。</p>':
+      '<div class="flex flex-wrap gap-1.5"><button type="button" data-cloud-draft-save class="px-3 py-2 rounded-lg text-xs font-bold border border-teal-600 text-teal-800 bg-white" '+disabled+' onclick="saveCloudFieldDraft(\''+kind+'\')">儲存雲端草稿</button>'+
+      '<button type="button" data-cloud-draft-load class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white" '+disabled+' onclick="loadCloudFieldDraft(\''+kind+'\')">載入雲端草稿</button>'+
+      '<button type="button" data-cloud-draft-clear class="px-3 py-2 rounded-lg text-xs font-bold border border-slate-300 bg-white" '+disabled+' onclick="clearCloudFieldDraft(\''+kind+'\')">清除雲端草稿</button></div>'+
+      '<p id="'+id+'" role="status" aria-live="polite" class="text-xs text-slate-600">'+escapeHtml(cloudDraftStatus(kind,key,d))+'</p>')+
+      '<button type="button" class="text-xs underline font-bold text-slate-700" onclick="manageOwnCloudFieldDrafts()">查看／清理我的雲端草稿</button><p class="text-xs text-slate-500">只供本人跨裝置續填；不含在專案正式備份。載入或覆寫均須確認，不會改動正式紀錄；已有正式紀錄請勿重複送出。</p></section>';
+  }
+  function setCloudFieldState(c,row,content) {
+    cloudDraftState()[c.key]=row?{version:row.version,token:row.token,updatedAt:row.updatedAt,content}:{version:0};
+  }
+  function assertCloudDraftRow(c,row){
+    if(!row||row.projectId!==c.p.id||row.draftId!==c.id||row.kind!==c.kind||row.date!==c.date||
+       !Number.isSafeInteger(row.version)||row.version<1||!/^([a-f0-9]{32})$/.test(row.token)||!Number.isFinite(row.updatedAt))
+      throw Error('雲端草稿識別或版本不符，未載入。');
+    return fieldCloudPayload(c.kind,row.payload);
+  }
+  async function runCloudFieldAction(kind,action){
+    const c=cloudDraftContext(kind);if(!c)return showToast('請確認企業版、專案及登入狀態。','warning');
+    if(cloudDraftBusy()[c.key])return;
+    const busyMap=cloudDraftBusy();busyMap[c.key]=true;
+    const statusNode=byId(kind==='daily'?'entDailyCloudDraftStatus':'entInspectionCloudDraftStatus');
+    if(statusNode)statusNode.textContent='正在同步／讀取雲端草稿…尚未確認。';
+    const buttons=[...document.querySelectorAll('[data-cloud-draft-save],[data-cloud-draft-load],[data-cloud-draft-clear]')];buttons.forEach(b=>b.disabled=true);
+    try{await action(c);}
+    catch(e){if(c.current()){cloudDraftState()[c.key]={...cloudDraftState()[c.key],error:'雲端草稿未完成：'+e.message+'；本機草稿保留。'};showToast('雲端草稿未完成：'+e.message,'warning');}}
+    finally{
+      delete busyMap[c.key];buttons.forEach(b=>{if(b.isConnected)b.disabled=false;});
+      if(c.visible()&&!cloudDraftBusy()[c.key]){document.querySelectorAll('[data-cloud-draft-save],[data-cloud-draft-load],[data-cloud-draft-clear]').forEach(b=>b.disabled=false);updateCloudDraftStatus(kind,c.key,cloudDraftLocal(kind,c.p,c.date));}
+    }
+  }
+  window.saveCloudFieldDraft=kind=>runCloudFieldAction(kind,async c=>{
+    const local=cloudDraftLocal(kind,c.p,c.date,true),payload=fieldCloudPayload(kind,local),content=JSON.stringify(payload);
+    if(kind==='inspection')writeFieldDraft(kind,c.key,local);
+    const currentContent=()=>c.current()&&draftCloudRecord(kind,cloudDraftLocal(kind,c.p,c.date))===content;
+    const existing=cloudDraftSnapshot(await c.refs.doc.get({source:'server'}));
+    if(!currentContent())throw Error('表單或專案已變更，請重新操作。');
+    if(existing){
+      const previous=JSON.stringify(assertCloudDraftRow(c,existing));
+      if(previous===content){setCloudFieldState(c,existing,content);showToast('雲端草稿已是目前內容。','success');return;}
+      if(!confirm('雲端已有第 '+existing.version+' 版草稿（'+new Date(existing.updatedAt).toLocaleString('zh-TW')+'）。覆寫將取代該雲端草稿及照片，正式紀錄不受影響。確定以本機內容覆寫？'))return;
+    }
+    if(!currentContent())throw Error('表單或專案已變更，請重新操作。');
+    const token=crypto.randomUUID().replaceAll('-','').toLowerCase();
+    const next=await c.db.runTransaction(async tx=>{
+      const old=cloudDraftSnapshot(await tx.get(c.refs.doc));
+      if(!currentContent()||!sameCloudRevision(existing,old))throw Error('雲端草稿已被另一裝置修改，請重新比對。');
+      const row={projectId:c.p.id,draftId:c.id,kind,date:c.date,version:(old?.version||0)+1,token,updatedAt:Math.max(Date.now(),(old?.updatedAt||0)+1),payload};
+      tx.set(c.refs.doc,row);tx.set(c.refs.index,cloudDraftMeta(row));return row;
+    });
+    if(c.current()){setCloudFieldState(c,next,content);showToast('雲端草稿已同步，尚未歸檔。','success');}
+  });
+  window.loadCloudFieldDraft=kind=>runCloudFieldAction(kind,async c=>{
+    const before=draftCloudRecord(kind,cloudDraftLocal(kind,c.p,c.date,true));
+    const row=cloudDraftSnapshot(await c.refs.doc.get({source:'server'}));
+    if(!c.current()||draftCloudRecord(kind,cloudDraftLocal(kind,c.p,c.date))!==before)throw Error('本機表單已變更，請重新操作。');
+    if(!row){setCloudFieldState(c,null);showToast('找不到此日期／專案的雲端草稿。','info');return;}
+    const payload=assertCloudDraftRow(c,row),content=JSON.stringify(payload);
+    if(content!==before){
+      if(!confirm('載入雲端第 '+row.version+' 版草稿（'+new Date(row.updatedAt).toLocaleString('zh-TW')+'）將取代目前本機表單及照片；未同步的內容可能遺失。確定載入？'))return;
+      if(!c.current()||draftCloudRecord(kind,cloudDraftLocal(kind,c.p,c.date))!==before)throw Error('本機表單已變更，請重新操作。');
+      // Do not load a stale version after a concurrent edit or deletion.
+      const verified=cloudDraftSnapshot(await c.refs.doc.get({source:'server'}));
+      if(!c.current()||draftCloudRecord(kind,cloudDraftLocal(kind,c.p,c.date))!==before||!sameCloudRevision(row,verified))throw Error('本機或雲端版本已變更，請重新操作。');
+      if(kind==='daily'){
+        const d={...payload,photos:payload.photos.map(x=>({...x}))};
+        ent.dailyLogDrafts[c.key]=d;ent.dailyLogPhotos=d.photos.map(x=>({...x}));ent.dailyDraftScope=c.key;
+        writeFieldDraft(kind,c.key,d);
+      }else{
+        const d={...payload,projectId:c.p.id};ent.inspectionDrafts[c.key]=d;ent.inspDraft=d;ent.inspDraftPhoto=d.photo;ent.inspectionDraftScope=c.key;
+        writeFieldDraft(kind,c.key,d);
+      }
+      renderEnterpriseWorkspace();
+    }
+    if(c.current()){setCloudFieldState(c,row,content);showToast('已載入雲端草稿，尚未歸檔；請核對後再送出。','success');}
+  });
+  window.clearCloudFieldDraft=kind=>runCloudFieldAction(kind,async c=>{
+    const row=cloudDraftSnapshot(await c.refs.doc.get({source:'server'}));
+    if(!c.current())return;
+    if(!row){setCloudFieldState(c,null);return showToast('此雲端草稿已不存在。','info');}
+    assertCloudDraftRow(c,row);
+    if(!confirm('確定清除雲端第 '+row.version+' 版個人草稿？本機表單及已歸檔紀錄不會刪除。'))return;
+    await c.db.runTransaction(async tx=>{
+      const old=cloudDraftSnapshot(await tx.get(c.refs.doc));
+      if(!c.current()||!sameCloudRevision(row,old))throw Error('雲端草稿已變更，未清除。');
+      tx.delete(c.refs.doc);tx.delete(c.refs.index);
+    });
+    if(c.current()){setCloudFieldState(c,null);showToast('已清除雲端草稿；本機與正式紀錄保留。','success');}
+  });
+  // After a confirmed official write, delete only the exact previously synchronized version.
+  // This can never turn an official submission failure into a draft deletion.
+  async function finishCloudFieldDraft(kind,key,uid,projectId,draft){
+    const state=cloudDraftState()[key];
+    if(!state?.version||ent.user?.uid!==uid||getProj()?.id!==projectId)return '';
+    let content;try{content=draftCloudRecord(kind,draft);}catch{return ' 雲端草稿未清除，請勿重複送出。';}
+    if(state.content!==content){
+      return ' 另有雲端草稿未同步，請勿重複送出並視需要清理。';
+    }
+    const date=kind==='daily'?key.split('::').at(-1):'',db=getDb(),refs=cloudDraftRefs(db,uid,projectId,cloudDraftId(kind,date));
+    try{
+      const cleared=await db.runTransaction(async tx=>{
+        const latest=cloudDraftSnapshot(await tx.get(refs.doc));
+        if(ent.user?.uid!==uid||getProj()?.id!==projectId||!sameCloudRevision(state,latest))return false;
+        if(JSON.stringify(fieldCloudPayload(kind,latest.payload))!==content)return false;
+        tx.delete(refs.doc);tx.delete(refs.index);return true;
+      });
+      if(cleared&&ent.user?.uid===uid){cloudDraftState()[key]={version:0};return '';}
+      return ' 另一裝置的草稿仍保留，請勿重複送出。';
+    }catch{return ' 雲端草稿清除未確認，請勿重複送出。';}
+  }
+  // Metadata is private to the owner and may be listed even when a project is revoked.
+  // Only deletion, never body read, is permitted for revoked/archived drafts.
+  async function ownCloudIndex(db,uid){
+    const snap=await db.collection('fieldDraftOwners').doc(uid).collection('index').get({source:'server'});
+    if(snap.metadata?.fromCache||snap.metadata?.hasPendingWrites)throw Error('雲端草稿索引尚未確認。');
+    return snap.docs.map(doc=>({key:doc.id,...doc.data()}));
+  }
+  function validCloudIndex(row){
+    return row&&typeof row.projectId==='string'&&row.projectId&&!row.projectId.includes('/')&&
+      ((row.kind==='inspection'&&row.draftId==='inspection'&&row.date==='')||(row.kind==='daily'&&/^\d{4}-\d{2}-\d{2}$/.test(row.date)&&row.draftId==='daily-'+row.date))&&row.key===row.projectId+'::'+row.draftId;
+  }
+  async function deleteCloudIndexEntry(db,uid,row){
+    if(!validCloudIndex(row))throw Error('雲端草稿索引格式不符。');
+    if(ent.user?.uid!==uid)throw Error('登入帳號已切換。');
+    const refs=cloudDraftRefs(db,uid,row.projectId,row.draftId);
+    await db.runTransaction(async tx=>{
+      const latest=cloudDraftSnapshot(await tx.get(refs.index));
+      if(ent.user?.uid!==uid||!sameCloudRevision(row,latest))throw Error('另一裝置已修改草稿，請重新查詢再清除。');
+      tx.delete(refs.doc);tx.delete(refs.index);
+    });
+  }
+  async function clearOwnCloudFieldDrafts(uid){
+    const db=getDb();if(!db||ent.user?.uid!==uid)throw Error('無法確認雲端草稿清理帳號。');
+    for(let attempt=0;attempt<3;attempt++){
+      const rows=await ownCloudIndex(db,uid);if(!rows.length)return;
+      for(const row of rows)await deleteCloudIndexEntry(db,uid,row);
+    }
+    if((await ownCloudIndex(db,uid)).length)throw Error('其他裝置仍在新增雲端草稿，請先關閉後重試。');
+  }
+  window.manageOwnCloudFieldDrafts=async function(){
+    const db=getDb(),uid=ent.user?.uid;if(!db||!uid||document.querySelector('[data-field-cloud-index]'))return;
+    try{
+      const rows=await ownCloudIndex(db,uid);
+      if(ent.user?.uid!==uid||document.querySelector('[data-field-cloud-index]'))return;
+      if(!rows.length)return showToast('找不到自己的雲端草稿。','info');
+      const modal=document.createElement('dialog');modal.className='permit-dialog work-plan-dialog';modal.setAttribute('aria-label','我的雲端草稿');modal.setAttribute('data-field-cloud-index','');
+      modal.innerHTML='<div class="permit-panel"><div class="permit-bar"><h3>我的雲端草稿</h3><button class="permit-action" data-close-modal>關閉</button></div><p class="text-xs">僅顯示您的草稿索引，無法讀取已封存或已移除權限的內容；可清除已不需要的草稿，不影響正式紀錄。</p><div data-cloud-index-list></div></div>';
+      const list=modal.querySelector('[data-cloud-index-list]');
+      for(const row of rows.filter(validCloudIndex)){
+        const project=ent.projects.find(p=>p.id===row.projectId),item=document.createElement('div');item.className='permit-row';
+        const text=document.createElement('div');text.className='plan-meta';text.textContent=(project?.name||'已移除權限專案 '+row.projectId)+' ｜ '+(row.kind==='daily'?row.date+' 施工日誌':'稽查缺失')+' ｜ 第 '+row.version+' 版';item.append(text);
+        if(project&&!isArchived(project)&&!project.deleting&&!project.restoreInProgress&&window.isEnterprisePlanActive()){
+          const load=document.createElement('button');load.className='permit-action';load.textContent=getProj()?.id===row.projectId?'前往載入':'切換專案並載入';load.onclick=async()=>{
+            if(ent.user?.uid!==uid)return modal.close();
+            modal.close();try{
+              if(getProj()?.id!==row.projectId)await window.selectEnterpriseProject(row.projectId);
+              if(ent.user?.uid!==uid||getProj()?.id!==row.projectId||!window.isEnterprisePlanActive())return;
+              window.setEnterpriseSubTab(row.kind==='daily'?'dailylog':'inspections');
+              if(row.kind==='daily'){window.setDailyLogDate(row.date);if((byId('entDailyDate')?.value||ent.dailyLogDate)!==row.date)return;}
+              await window.loadCloudFieldDraft(row.kind);
+            }catch(e){if(ent.user?.uid===uid)showToast('未能載入草稿：'+e.message,'warning');}
+          };item.append(load);
+        }
+        const remove=document.createElement('button');remove.className='permit-action';remove.textContent='清除雲端草稿';remove.onclick=async()=>{
+          if(ent.user?.uid!==uid)return modal.close();if(!confirm('確定永久清除這份個人雲端草稿？不影響本機或正式紀錄。'))return;
+          remove.disabled=true;try{await deleteCloudIndexEntry(db,uid,row);item.remove();delete cloudDraftState()[draftKey(row.projectId,row.kind==='daily'?row.date:'inspection')];if(getProj()?.id===row.projectId)renderEnterpriseWorkspace();showToast('已清理個人雲端草稿。','success');}
+          catch(e){remove.disabled=false;showToast('清除未確認：'+e.message,'warning');}
+        };item.append(remove);list.append(item);
+      }
+      modal.querySelector('[data-close-modal]').onclick=()=>modal.close();modal.onclose=()=>modal.remove();document.body.append(modal);modal.showModal();
+    }catch(e){if(ent.user?.uid===uid)showToast('無法讀取個人雲端草稿索引：'+e.message,'warning');}
+  };
   function getDailyLogDraft(projId, dateStr, fallbackWeather) {
     const k = draftKey(projId, dateStr);
     ent.dailyLogDrafts ||= {};
@@ -2743,6 +2997,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
   window.setDailyLogDate = function (dateStr) {
     const next=dateStr||getTodayLocalIso(),old=ent.dailyLogDate||getTodayLocalIso(),p=getProj();
     if(next!==old){
+      fieldCloudEpoch++;
       const oldKey=draftKey(p?.id,old);
       if(ent.fieldDraftErrors?.[oldKey]&&!confirm('目前草稿未能寫入本機，切換後仍僅暫存本頁，確定切換？')){if(byId('entDailyDate'))byId('entDailyDate').value=old;return;}
       ent.dailyLogPhotos=(getDailyLogDraft(p?.id,next).photos||[]).map(ph=>({...ph}));ent.dailyDraftScope=draftKey(p?.id,next);
@@ -2862,6 +3117,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         if (dayVersion(current.data()) !== expected) throw new Error('DAY_CHANGED');
         tx.set(doc, payload, { merge: true });
       });
+      const cloudCleanup=await finishCloudFieldDraft('daily',key,uid,p.id,JSON.parse(submittingDraft));
       if (submittingDraft === JSON.stringify(ent.dailyLogDrafts[key])) {
         delete ent.dailyLogDrafts[key];
         removeFieldDraft('daily',key,stored);
@@ -2869,7 +3125,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       }
       if (uid!==ent.user?.uid || p.id !== ent.selectedProjectId) return;
       await loadDetails(loadedAllDetails);
-      showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`, 'success');
+      showToast(`已儲存歸檔 ${dateStr} 每日施工日誌！`+cloudCleanup, cloudCleanup?'warning':'success');
     } catch (e) {
       if (e.message === 'DAY_CHANGED' && uid===ent.user?.uid && p.id === ent.selectedProjectId) {
         if (!ent.dailyLogDrafts[key]) {

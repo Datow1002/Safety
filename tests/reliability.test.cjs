@@ -576,7 +576,14 @@ function roleFixture(){
   let callback,deleted=0;
   const user={uid:'u',email:old,delete:async()=>{deleted++}};
   const auth={currentUser:user};
-  const db={collection:()=>db,doc:()=>db,
+  const privateRows=new Map();
+  const cloudRef=key=>({key,collection:name=>cloudQuery(key+'/'+name),get:async()=>({data:()=>structuredClone(privateRows.get(key))})});
+  const cloudQuery=key=>({doc:id=>cloudRef(key+'/'+id),get:async opts=>{
+    assert.equal(opts.source,'server');
+    if(db.cloudFailed)throw Error('cloud cleanup offline');
+    return {metadata:{fromCache:!!db.cloudCached},docs:[...privateRows].filter(([k])=>k.startsWith(key+'/')&&k.split('/').length===key.split('/').length+1).map(([k,data])=>({id:k.split('/').at(-1),data:()=>structuredClone(data)}))};
+  }});
+  const db={privateRows,collection:name=>name==='fieldDraftOwners'?cloudQuery(name):db,doc:()=>db,
     where:(key,op,value)=>({get:async opts=>{
       assert.equal(opts.source,'server');
       if(db.failed)throw Error('offline');
@@ -585,8 +592,8 @@ function roleFixture(){
     }}),
     runTransaction:async fn=>{
       const writes=[];
-      await fn({get:async()=>({data:()=>structuredClone(live)}),update:(_,v)=>writes.push(()=>Object.assign(live,v)),
-        set:(_,v)=>writes.push(()=>logs.push(v))});
+      await fn({get:async r=>r?.key?r.get():({data:()=>structuredClone(live)}),update:(_,v)=>writes.push(()=>Object.assign(live,v)),
+        set:(_,v)=>writes.push(()=>logs.push(v)),delete:r=>writes.push(()=>privateRows.delete(r.key))});
       if(db.denied)throw Error('denied');
       for(const write of writes)write();
     }};
@@ -682,6 +689,24 @@ test('delete account checks the server after confirmation and fails closed on st
     await f.accept();
     assert.equal(f.deleted(),scenario==='none'?1:0,scenario);
     assert.equal(f.c.enterpriseState.busy,false);
+  }
+});
+test('account deletion cleans only own cloud draft metadata and bodies, aborts Auth deletion on cleanup failure',async()=>{
+  for(const scenario of ['ok','offline','cache','denied']){
+    const f=roleFixture();f.db.projects=[];
+    const meta={projectId:'former-project',draftId:'inspection',kind:'inspection',date:'',version:1,token:'a'.repeat(32),updatedAt:1};
+    const body='fieldDraftOwners/u/projects/former-project/drafts/inspection',index='fieldDraftOwners/u/index/former-project::inspection';
+    const foreignBody='fieldDraftOwners/other/projects/former-project/drafts/inspection',foreignIndex='fieldDraftOwners/other/index/former-project::inspection';
+    for(const [key,row] of [[body,{...meta,payload:{desc:'private'}}],[index,meta],[foreignBody,{...meta,payload:{desc:'other'}}],[foreignIndex,meta]])f.db.privateRows.set(key,row);
+    if(scenario==='offline')f.db.cloudFailed=true;
+    if(scenario==='cache')f.db.cloudCached=true;
+    if(scenario==='denied')f.db.denied=true;
+    f.c.deleteEnterpriseAccount();await f.accept();
+    assert.equal(f.deleted(),scenario==='ok'?1:0,scenario);
+    assert.equal(f.db.privateRows.has(body),scenario!=='ok',scenario);
+    assert.equal(f.db.privateRows.has(index),scenario!=='ok',scenario);
+    assert.equal(f.db.privateRows.has(foreignBody),true,scenario);
+    assert.equal(f.db.privateRows.has(foreignIndex),true,scenario);
   }
 });
 test('handover page explains admin transfer and shows a separate exit for a former PM',()=>{

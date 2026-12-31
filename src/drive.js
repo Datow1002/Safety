@@ -290,7 +290,7 @@ function trySilentGoogleReconnect() {
 }
 
 function signOutGoogleAccount(silent = false) {
-  if(!silent&&window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號尚未歸檔的施工日誌及稽查本機草稿。確定登出？'))return;
+  if(!silent&&window.hasFieldDrafts?.()&&!confirm('登出將清除本帳號未歸檔的本機施工日誌及稽查草稿；已明確儲存雲端的個人草稿可於重新登入後取回。未同步的本機變更會遺失。確定登出？'))return;
   forgetForeignNoticeQrTickets();
   clearTimeout(cloudAutoSyncDebounce);
   clearTimeout(rosterAutoSyncDebounce);

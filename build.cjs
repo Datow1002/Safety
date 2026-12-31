@@ -323,6 +323,7 @@ async function build() {
     'coordination',
     'notice-qr',
     'submission-pack',
+    'owner-submissions',
     'permits',
     'workflow-guide',
     'projects',

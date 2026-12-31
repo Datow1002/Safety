@@ -40,7 +40,7 @@ service cloud.firestore {
       && p.get('restoreInProgress',false) is bool;
   }
   function projectEdit(p,n) {
-    return enterprise() && manage(p) && unlocked(p) && validRoles(n)
+    return enterprise() && manage(p) && unlocked(p) && p.get('status','active') != 'purged' && validRoles(n)
       && ((changedOnly(['name','code','client','contractors','article213NoticeNo','updatedAt']) && !p.get('restoreInProgress',false))
       || (changedOnly(['status','archivedAt','archivedBy','updatedAt']) && (n.status == 'archived' || (!p.get('restoreInProgress',false) && n.status == 'active')))
       || (changedOnly(['pmEmail','pmName','adminEmails','memberEmails','members','updatedAt']) && !p.get('restoreInProgress',false)
@@ -57,6 +57,84 @@ service cloud.firestore {
     allow update: if enterprise() && manage(get(projectPath(resource.data.projectId)).data) && unlocked(get(projectPath(resource.data.projectId)).data)
       && changedOnly(['projectName']) && request.resource.data.projectName is string;
     allow delete: if enterprise() && admin(get(projectPath(resource.data.projectId)).data) && get(projectPath(resource.data.projectId)).data.status == 'archived';
+  }
+  // Owner-only cross-device field drafts: a metadata-only index permits cleanup
+  // after membership is revoked, without revealing any draft body or photos.
+  function fieldDraftOwner(uid) { return verified() && request.auth.uid == uid; }
+  function fieldDraftAccess(uid,projectId) {
+    let p=get(projectPath(projectId)).data;
+    return fieldDraftOwner(uid) && enterprise() && member(p) && active(p);
+  }
+  function fieldCloudPath(uid,projectId,draftId) {
+    return /databases/$(database)/documents/fieldDraftOwners/$(uid)/projects/$(projectId)/drafts/$(draftId);
+  }
+  function fieldIndexPath(uid,projectId,draftId) {
+    return /databases/$(database)/documents/fieldDraftOwners/$(uid)/index/$(projectId+'::'+draftId);
+  }
+  function fieldCloudMeta(d,projectId,draftId) {
+    return d.projectId==projectId && d.draftId==draftId && projectId is string && projectId.matches('[^/]{1,180}')
+      && ((d.kind=='inspection' && d.date=='' && draftId=='inspection') ||
+          (d.kind=='daily' && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && draftId=='daily-'+d.date))
+      && d.version is int && d.version>=1 && d.token is string && d.token.matches('[a-f0-9]{32}')
+      && d.updatedAt is int && d.updatedAt>0;
+  }
+  function fieldMetaMatch(a,b) {
+    return a.projectId==b.projectId && a.draftId==b.draftId && a.kind==b.kind && a.date==b.date
+      && a.version==b.version && a.token==b.token && a.updatedAt==b.updatedAt;
+  }
+  function fieldDraftNext(old,d) {
+    return d.version==old.version+1 && d.token!=old.token && d.updatedAt>old.updatedAt
+      && d.projectId==old.projectId && d.draftId==old.draftId && d.kind==old.kind && d.date==old.date;
+  }
+  function fieldDraftImage(s) {
+    return s is string && s.size()<=215040 && s.matches('data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}');
+  }
+  function fieldDraftPhoto(p) {
+    return p is map && p.keys().hasOnly(['dataUrl','caption']) && fieldDraftImage(p.dataUrl)
+      && p.caption is string && p.caption.size()<=500;
+  }
+  function fieldInspectionPayload(d) {
+    return d is map && d.keys().hasOnly(['desc','reg','contractor','location','severity','dueDate','photo'])
+      && d.desc is string && d.desc.size()<=6000 && d.reg is string && d.reg.size()<=500
+      && d.contractor is string && d.contractor.size()<=300 && d.location is string && d.location.size()<=500
+      && d.severity in ['normal','critical','minor'] && d.dueDate is string && d.dueDate.matches('(|[0-9]{4}-[0-9]{2}-[0-9]{2})')
+      && (d.photo=='' || fieldDraftImage(d.photo));
+  }
+  function fieldDailyPayload(d) {
+    let photos=d.photos;
+    return d is map && d.keys().hasOnly(['baseVersion','workState','actualWorkers','weather','equipment','workItems','notes','photos'])
+      && d.baseVersion is string && d.baseVersion.size()<=300
+      && d.workState in ['正常施工','部分施工','業主停工','天候停工','待料','未排工']
+      && d.actualWorkers is string && d.actualWorkers.size()<=20
+      && d.weather is string && d.weather.size()<=300 && d.equipment is string && d.equipment.size()<=3000
+      && d.workItems is string && d.workItems.size()<=6000 && d.notes is string && d.notes.size()<=6000
+      && photos is list && photos.size()<=4 && (photos.size()<1 || fieldDraftPhoto(photos[0]))
+      && (photos.size()<2 || fieldDraftPhoto(photos[1])) && (photos.size()<3 || fieldDraftPhoto(photos[2])) && (photos.size()<4 || fieldDraftPhoto(photos[3]));
+  }
+  function fieldCloudShape(d,projectId,draftId) {
+    return d.keys().hasOnly(['projectId','draftId','kind','date','version','token','updatedAt','payload'])
+      && fieldCloudMeta(d,projectId,draftId) &&
+      (d.kind=='daily'?fieldDailyPayload(d.payload):fieldInspectionPayload(d.payload));
+  }
+  match /fieldDraftOwners/{uid}/projects/{projectId}/drafts/{draftId} {
+    allow get: if fieldDraftAccess(uid,projectId);
+    allow list: if false;
+    allow create: if fieldDraftAccess(uid,projectId) && fieldCloudShape(request.resource.data,projectId,draftId)
+      && request.resource.data.version==1 && fieldMetaMatch(request.resource.data,getAfter(fieldIndexPath(uid,projectId,draftId)).data);
+    allow update: if fieldDraftAccess(uid,projectId) && fieldCloudShape(request.resource.data,projectId,draftId)
+      && fieldDraftNext(resource.data,request.resource.data) && fieldMetaMatch(request.resource.data,getAfter(fieldIndexPath(uid,projectId,draftId)).data);
+    allow delete: if fieldDraftOwner(uid) && !existsAfter(fieldIndexPath(uid,projectId,draftId));
+  }
+  match /fieldDraftOwners/{uid}/index/{key} {
+    allow read: if fieldDraftOwner(uid);
+    function validFieldIndex(d) {
+      return d.keys().hasOnly(['projectId','draftId','kind','date','version','token','updatedAt'])
+        && fieldCloudMeta(d,d.projectId,d.draftId) && key==d.projectId+'::'+d.draftId
+        && fieldDraftAccess(uid,d.projectId) && fieldMetaMatch(d,getAfter(fieldCloudPath(uid,d.projectId,d.draftId)).data);
+    }
+    allow create: if validFieldIndex(request.resource.data) && request.resource.data.version==1;
+    allow update: if validFieldIndex(request.resource.data) && fieldDraftNext(resource.data,request.resource.data);
+    allow delete: if fieldDraftOwner(uid) && !existsAfter(fieldCloudPath(uid,resource.data.projectId,resource.data.draftId));
   }
   match /projects/{projectId} {
     allow read: if member(resource.data);
@@ -328,7 +406,45 @@ service cloud.firestore {
         && d.keys().hasOnly(['kind','fileId','index','parts','data','planId','status','submittedBy'])
         && ((parent.attachments.size()>0 && fieldManifestMatches(parent.attachments[0],d))||(parent.attachments.size()>1 && fieldManifestMatches(parent.attachments[1],d)));
     }
-    function planDoc(d) { return d.get('kind','') != 'work-plan-pdf-chunk-v1' && !noticeDoc(d) && !qualificationDoc(d) && !coordinationDoc(d) && !fieldLibraryDoc(d); }
+    // Owner response register is a separate manual audit trail, not an approval document.
+    function ownerSubmissionDoc(d) { return d.get('kind','')=='owner-submission-v1'; }
+    function osId(id) { return id is string && id.matches('OS-[a-f0-9]{32}'); }
+    function osText(v,max,required) { return v is string && v.size()<=max && (!required || v.size()>0); }
+    function osDate(v) { return v is string && v.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'); }
+    function osActor(d) { return d.actorUid==request.auth.uid && d.actorEmail==email(); }
+    function osMayAppend(d) { return manage(p()) || (d.ownerUid==request.auth.uid && d.ownerEmail==email()); }
+    function osShape(d,id) {
+      return osId(id) && d.keys().hasAll(['id','kind','type','status','state','rootId','previousId','successorId','version','trackingAt','ownerUid','ownerEmail','actorUid','actorEmail','title','recipient','sourceRef','eventDate','dueDate','reason','evidenceRef','note'])
+        && d.keys().hasOnly(['id','kind','type','status','state','rootId','previousId','successorId','version','trackingAt','ownerUid','ownerEmail','actorUid','actorEmail','title','recipient','sourceRef','eventDate','dueDate','reason','evidenceRef','note'])
+        && d.id==id && d.kind=='owner-submission-v1' && d.type=='owner-submission' && d.status=='submission-tracking'
+        && d.state in ['sent','returned','accepted'] && osId(d.rootId) && (d.previousId=='' || osId(d.previousId)) && d.successorId==''
+        && d.version is int && d.version>=1 && d.trackingAt is int && d.trackingAt>0 && d.trackingAt<=request.time.toMillis()+300000
+        && osText(d.ownerUid,128,true) && osText(d.ownerEmail,320,true) && osActor(d)
+        && osText(d.title,180,true) && osText(d.recipient,180,true) && osText(d.sourceRef,1000,true)
+        && osDate(d.eventDate) && (d.dueDate=='' || (osDate(d.dueDate) && d.dueDate>=d.eventDate))
+        && osText(d.reason,1000,false) && osText(d.evidenceRef,1000,true) && osText(d.note,1000,false)
+        && (d.state=='returned' ? d.reason.size()>0 && d.dueDate!='' : d.reason=='')
+        && (d.state!='accepted' || (d.dueDate=='' && manage(p())));
+    }
+    function osTransition(old,d) {
+      return old.kind=='owner-submission-v1' && old.type=='owner-submission' && old.status=='submission-tracking' && old.successorId==''
+        && d.previousId==old.id && d.rootId==old.rootId && d.version==old.version+1 && d.trackingAt>old.trackingAt
+        && d.ownerUid==old.ownerUid && d.ownerEmail==old.ownerEmail && d.title==old.title && d.eventDate>=old.eventDate
+        && ((old.state=='sent' && d.state in ['returned','accepted'] && d.sourceRef==old.sourceRef && d.recipient==old.recipient)
+          || (old.state=='returned' && d.state=='sent' && d.sourceRef!=old.sourceRef));
+    }
+    function osNew(d,id) {
+      return osShape(d,id) && ((d.version==1 && d.rootId==id && d.previousId=='' && d.state=='sent' && d.ownerUid==request.auth.uid && d.ownerEmail==email())
+        || (d.version>1 && osId(d.previousId) && exists(planPath(d.previousId))
+          && osMayAppend(get(planPath(d.previousId)).data) && osTransition(get(planPath(d.previousId)).data,d)
+          && getAfter(planPath(d.previousId)).data.successorId==id));
+    }
+    function osLink(old,d,id) {
+      return osMayAppend(old) && old.id==id && old.successorId=='' && changedOnly(['successorId']) && osId(d.successorId)
+        && !exists(planPath(d.successorId)) && osTransition(old,getAfter(planPath(d.successorId)).data)
+        && getAfter(planPath(d.successorId)).data.id==d.successorId;
+    }
+    function planDoc(d) { return !(d.get('kind','') in ['work-plan-pdf-chunk-v1','owner-submission-v1']) && !noticeDoc(d) && !qualificationDoc(d) && !coordinationDoc(d) && !fieldLibraryDoc(d); }
     function workPlanDraft(d,id) {
       return planDoc(d) && d.id == id && d.type in ['lifting','moving','confined','height','hotwork','panel-loto','excavation','article213']
         && d.status == 'draft' && d.author == request.auth.uid && d.submittedBy == email()
@@ -355,6 +471,8 @@ service cloud.firestore {
     }
     match /plans/{planId} {
       allow read: if readProject();
+      allow create: if request.resource.data.get('kind','')=='owner-submission-v1' && writeProject() && osNew(request.resource.data,planId);
+      allow update: if resource.data.get('kind','')=='owner-submission-v1' && writeProject() && osLink(resource.data,request.resource.data,planId);
       allow create: if coordinationDoc(request.resource.data) && coordinationAccess() && validCoordination(request.resource.data,planId);
       // Separate reserved types so a large permitted ledger does not evaluate unrelated workflows.
       allow create: if importCopy();

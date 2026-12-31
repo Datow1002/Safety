@@ -3119,3 +3119,107 @@ test('opt-in opening-project backup only uploads with same private Drive account
  await p.locator('button[onclick="exportEnterpriseHandoverPack(true)"]').click();await p.waitForFunction(()=>qaAutoUploads.length===3);
  assert.equal(await p.evaluate(()=>qaAutoDownloads),1,'manual backup remains available');
 });
+
+test('explicit private cloud field drafts recover across devices without overwriting, archive only after official success',async t=>{
+  const {host:p}=await fixture(t);
+  await p.evaluate(()=>{
+    const a={id:'cloud-a',name:'甲測試專案',contractors:['甲工程'],pmEmail:'lead@example.test'},b={...a,id:'cloud-b',name:'乙測試專案'};
+    window.qaCloudFieldRows=new Map([['projects/cloud-a',a],['projects/cloud-b',b]]);
+    window.qaCloudFieldWrites=[];window.qaCloudRejectOfficial=false;window.qaCloudRace=false;window.qaCloudHold=false;
+    const ref=key=>({key,id:key.split('/').at(-1),collection:name=>query(key+'/'+name),
+      get:async()=>{if(qaCloudHold&&key.includes('/drafts/')){qaCloudHold=false;await new Promise(resolve=>window.qaCloudRelease=resolve);}return {exists:qaCloudFieldRows.has(key),data:()=>structuredClone(qaCloudFieldRows.get(key)),metadata:{fromCache:false,hasPendingWrites:false}};}});
+    const query=key=>{const q={doc:(id='official-inspection')=>ref(key+'/'+id),
+      where:()=>q,orderBy:()=>q,limit:()=>q,startAfter:()=>q,get:async()=>({docs:[...qaCloudFieldRows].filter(([k])=>k.startsWith(key+'/')&&k.split('/').length===key.split('/').length+1).map(([k,data])=>({id:k.split('/').at(-1),data:()=>structuredClone(data)})),metadata:{fromCache:false,hasPendingWrites:false}})};return q;};
+    window.qaCloudFieldDb={collection:name=>query(name),runTransaction:async fn=>{
+      const staged=[];const result=await fn({get:async r=>{
+        if(qaCloudRace&&r.key.includes('/drafts/')){qaCloudRace=false;const row=qaCloudFieldRows.get(r.key);if(row){const changed={...row,version:row.version+1,token:'f'.repeat(32),updatedAt:row.updatedAt+1};qaCloudFieldRows.set(r.key,changed);const ik='fieldDraftOwners/cloud-user/index/'+row.projectId+'::'+row.draftId;qaCloudFieldRows.set(ik,{...qaCloudFieldRows.get(ik),version:changed.version,token:changed.token,updatedAt:changed.updatedAt});}}
+        return r.get();},set:(r,data)=>staged.push(['set',r.key,structuredClone(data)]),delete:r=>staged.push(['delete',r.key])});
+      if(qaCloudRejectOfficial&&staged.some(s=>s[1].startsWith('projects/')))throw Error('mock official write failure');
+      for(const [op,key,data] of staged){qaCloudFieldWrites.push([op,key]);if(op==='set')qaCloudFieldRows.set(key,data);else qaCloudFieldRows.delete(key);}return result;
+    }};
+    window.firebase={apps:[{}],firestore:()=>qaCloudFieldDb};
+    Object.assign(enterpriseState,{plan:'enterprise',user:{uid:'cloud-user',email:a.pmEmail,name:'測試員'},projects:[a,b],selectedProjectId:a.id,busy:false,detailErrors:[],partialDetails:[],loadingDetails:false,dailyLogDate:'2026-12-30'});
+    switchTab(5);setEnterpriseSubTab('dailylog');
+  });
+  const dailyBody='fieldDraftOwners/cloud-user/projects/cloud-a/drafts/daily-2026-12-30';
+  const dailyIndex='fieldDraftOwners/cloud-user/index/cloud-a::daily-2026-12-30';
+  const image=path.join(__dirname,'../icons/icon-192.png');
+  await p.locator('#entDailyWorkItems').fill('第一裝置施工日誌');
+  await p.locator('input[onchange="onDailyLogPhotosSelected(this)"]').setInputFiles(image);
+  await p.locator('input[oninput^="updateDailyLogPhotoCaption"]').fill('施工照片說明');
+  await p.getByRole('button',{name:'儲存草稿',exact:true}).click();
+  assert.equal(await p.evaluate(()=>qaCloudFieldWrites.length),0);
+  await p.locator('[data-cloud-draft-save]').click();
+  await p.waitForFunction(key=>qaCloudFieldRows.has(key),dailyBody);
+  assert.match(await p.locator('#entDailyCloudDraftStatus').innerText(),/第 1 版/);
+  const cloud=await p.evaluate(k=>qaCloudFieldRows.get(k),dailyBody);
+  assert.equal(cloud.payload.workItems,'第一裝置施工日誌');assert.equal(cloud.payload.photos[0].caption,'施工照片說明');
+  assert.ok(await p.evaluate(k=>qaCloudFieldRows.has(k),dailyIndex));
+  assert.equal(await p.evaluate(()=>qaCloudFieldRows.has('projects/cloud-a/dailyLogs/2026-12-30')),false);
+  // Simulate another device with no local draft, not a new official record.
+  await p.evaluate(()=>{
+    localStorage.removeItem('tbm_dl_draft_cloud-user::cloud-a::2026-12-30');
+    enterpriseState.dailyLogDrafts={};enterpriseState.dailyLogPhotos=[];enterpriseState.dailyDraftScope='';enterpriseState.fieldCloudDraftState={};setEnterpriseSubTab('dailylog');
+  });
+  await p.locator('#entDailyWorkItems').fill('未同步的第二裝置內容');
+  p.once('dialog',d=>d.dismiss());await p.locator('[data-cloud-draft-load]').click();
+  await p.waitForFunction(()=>!document.querySelector('[data-cloud-draft-load]').disabled);
+  assert.equal(await p.locator('#entDailyWorkItems').inputValue(),'未同步的第二裝置內容');
+  await p.evaluate(()=>{openProfessionalWorkbenchHome();});
+  await p.getByRole('button',{name:/^(繼續未完成文件|查看我的草稿)$/}).click();
+  await p.getByRole('button',{name:'查看個人雲端草稿',exact:true}).click();
+  const indexModal=p.getByRole('dialog',{name:'我的雲端草稿'});await indexModal.waitFor();
+  p.once('dialog',d=>d.accept());await indexModal.getByRole('button',{name:'前往載入',exact:true}).click();
+  await p.waitForFunction(()=>document.querySelector('#entDailyWorkItems').value==='第一裝置施工日誌');
+  assert.equal(await p.locator('input[oninput^="updateDailyLogPhotoCaption"]').inputValue(),'施工照片說明');
+  assert.match(await p.locator('#entDailyCloudDraftStatus').innerText(),/第 1 版/);
+  // Concurrent cloud edit must not be overwritten after a confirmation.
+  await p.locator('#entDailyWorkItems').fill('第二裝置修正內容');
+  await p.evaluate(()=>qaCloudRace=true);p.once('dialog',d=>d.accept());await p.locator('[data-cloud-draft-save]').click();
+  await p.waitForFunction(()=>document.querySelector('#entDailyCloudDraftStatus').textContent.includes('另一裝置'));
+  assert.equal(await p.evaluate(k=>qaCloudFieldRows.get(k).payload.workItems,dailyBody),'第一裝置施工日誌');
+  assert.equal(await p.locator('#entDailyWorkItems').inputValue(),'第二裝置修正內容');
+  p.once('dialog',d=>d.accept());await p.locator('[data-cloud-draft-save]').click();
+  await p.waitForFunction(()=>document.querySelector('#entDailyCloudDraftStatus').textContent.includes('第 3 版'));
+  await p.evaluate(()=>qaCloudRejectOfficial=true);
+  await p.getByRole('button',{name:'儲存歸檔',exact:true}).click();await p.waitForFunction(()=>!enterpriseState.busy);
+  assert.ok(await p.evaluate(k=>qaCloudFieldRows.has(k),dailyBody));
+  assert.equal(await p.locator('#entDailyWorkItems').inputValue(),'第二裝置修正內容');
+  await p.evaluate(()=>qaCloudRejectOfficial=false);
+  await p.getByRole('button',{name:'儲存歸檔',exact:true}).click();
+  await p.waitForFunction(k=>!enterpriseState.busy&&!qaCloudFieldRows.has(k),dailyBody);
+  assert.equal(await p.evaluate(k=>qaCloudFieldRows.has(k),dailyIndex),false);
+  assert.equal(await p.evaluate(()=>qaCloudFieldRows.get('projects/cloud-a/dailyLogs/2026-12-30').workItems),'第二裝置修正內容');
+  // Date switch during a delayed read must neither write the old form nor leave the new view blocked.
+  await p.locator('#entDailyDate').fill('2026-12-31');await p.locator('#entDailyWorkItems').fill('切換日期時未同步');
+  await p.evaluate(()=>{qaCloudHold=true;window.qaCloudRelease=null;});
+  await p.locator('[data-cloud-draft-save]').click();await p.waitForFunction(()=>typeof window.qaCloudRelease==='function');
+  await p.locator('#entDailyDate').fill('2026-12-30');await p.locator('#entDailyDate').fill('2026-12-31');
+  await p.evaluate(()=>qaCloudRelease());
+  await p.waitForFunction(()=>!document.querySelector('[data-cloud-draft-save]').disabled);
+  assert.equal(await p.evaluate(()=>qaCloudFieldRows.has('fieldDraftOwners/cloud-user/projects/cloud-a/drafts/daily-2026-12-31')),false);
+  assert.equal(await p.locator('#entDailyWorkItems').inputValue(),'切換日期時未同步');
+  // Inspection cloud recovery also retains photos and exact-snapshot cleanup.
+  await p.evaluate(()=>setEnterpriseSubTab('inspections'));
+  await p.locator('#entInspDesc').fill('稽查雲端草稿');
+  await p.locator('#entInspPhotoInput').setInputFiles(image);
+  await p.locator('#entInspPhotoPreview img').waitFor();
+  await p.locator('[data-cloud-draft-save]').click();
+  await p.waitForFunction(()=>document.querySelector('#entInspectionCloudDraftStatus').textContent.includes('第 1 版'));
+  const inspBody='fieldDraftOwners/cloud-user/projects/cloud-a/drafts/inspection';
+  assert.match(await p.evaluate(k=>qaCloudFieldRows.get(k).payload.photo,inspBody),/^data:image\/jpeg;base64,/);
+  await p.evaluate(()=>{localStorage.removeItem('tbm_insp_draft_cloud-user::cloud-a::inspection');enterpriseState.inspectionDrafts={};enterpriseState.inspectionDraftScope='';enterpriseState.inspDraft=null;enterpriseState.inspDraftPhoto='';enterpriseState.fieldCloudDraftState={};setEnterpriseSubTab('inspections');});
+  p.once('dialog',d=>d.accept());await p.locator('[data-cloud-draft-load]').click();
+  await p.waitForFunction(()=>document.querySelector('#entInspDesc').value==='稽查雲端草稿');
+  await p.locator('#entInspPhotoPreview img').waitFor();
+  await p.evaluate(()=>{qaCloudRace=true;});
+  await p.getByRole('button',{name:'建立缺失單並歸檔',exact:true}).click();await p.waitForFunction(()=>!enterpriseState.busy);
+  assert.ok(await p.evaluate(k=>qaCloudFieldRows.has(k),inspBody),'concurrent cloud revision must survive official submit');
+  assert.match(await p.evaluate(()=>qaCloudFieldRows.get('projects/cloud-a/inspections/official-inspection').beforePhoto),/^data:image\/jpeg;base64,/);
+  await p.getByRole('button',{name:'查看／清理我的雲端草稿'}).click();
+  const modal=p.getByRole('dialog',{name:'我的雲端草稿'});
+  await modal.waitFor();assert.match(await modal.innerText(),/稽查缺失/);
+  p.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'清除雲端草稿',exact:true}).click();
+  await p.waitForFunction(k=>!qaCloudFieldRows.has(k),inspBody);
+  await modal.getByRole('button',{name:'關閉'}).click();
+});
