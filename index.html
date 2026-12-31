@@ -15831,13 +15831,16 @@ modal.onclose=()=>modal.remove();
 modal.showModal();
 }
 function bindWorkPlanExample(form,type,presets=[]){
+bindReadOnlyWorkExample(form,()=>createWorkPlanExampleDialog(type,presets));
+}
+function bindReadOnlyWorkExample(form,openExample){
 const header=form.querySelector('.permit-bar'),close=header?.querySelector('button');
 if(!header || !close)return;
 const tools=document.createElement('div');tools.className='work-plan-toolbar';
 const button=document.createElement('button');
 button.type='button';button.className='permit-action work-example-button';button.textContent='填寫範本';
 button.setAttribute('aria-haspopup','dialog');
-button.onclick=()=>createWorkPlanExampleDialog(type,presets);
+button.onclick=openExample;
 header.appendChild(tools);tools.append(button,close);
 }
 const WORK_PLANS = {
@@ -16567,6 +16570,34 @@ emergency:'填停工條件、警報、撤離動線及現場聯絡人。'
 };
 const methodOptions=['書面／電子文件','協商會議紀錄'];
 const roleOptions=['承攬人代表人','承攬人授權代理人（含工作場所負責人）'];
+function openNoticeExample(){
+const sample={
+issuerCompany:'示範機電工程有限公司（虛構）',issuerName:'王○○（示例）',issuerRole:'工地主任／依實際授權填寫',
+contractor:'示範空調工程有限公司（虛構）',recipientName:'陳○○（示例）',recipientRole:'承攬人授權代理人（含工作場所負責人）；確認實際代表或授權身分',
+task:'A 棟 3 樓空調箱汰換與管線接續（示例）',location:'示範廠區 A 棟 3 樓機房及指定搬運通道；填實際區域',
+method:'書面／電子文件（或實際召開協商會議並作紀錄）',contractDate:'2027/01/05（示例）',
+noticeDate:'2027/01/05（示例；填真正告知日期）',noticeTime:'09:00（示例）',startDate:'2027/01/06（示例）',startTime:'08:00（示例）',
+scope:'承攬範圍為空調箱拆除、搬運定位及管線接續；配合廠區管制與其他工班協調，實際工項及範圍以核定契約／圖說為準。',
+environment:'室內機房，部分設備仍運轉；出入口與搬運通道另有工班及人員通行。依現勘確認電源、樓板承載、動線與臨近設備，不明條件不得逕行施作。',
+assessmentRef:'示例：RA-DEMO-001（2027/01/04），評估辨識感電、搬運夾傷及共同作業交錯風險；措施未查驗或仍有不可接受風險時，不得據此開工。須填實際完成的評估結果、文件編號及剩餘風險。',
+hazards:'1. 拆接設備時可能接觸未確認隔離的電源，造成感電。\n2. 設備搬移過程可能發生夾傷、撞擊或失穩。\n3. 通道有其他工班穿越，存在碰撞及交錯作業風險。',
+controls:'1. 依實際核定能源隔離程序，由指定合格人員確認隔離與查驗；未確認不得作業。\n2. 依核定搬運計畫確認設備、路徑、承載與人員分工，設警戒並查驗防護。\n3. 與相關工班協調時段及動線，保持出口通暢，指定現場負責人查核。',
+followup:'交付方於施工前核對防護與人員分工；承攬商負責人將相關資訊轉達適用人員及再承攬商，施工中巡視與記錄。工項、工法或環境變更時重新評估及告知，留存新版。',
+emergency:'隔離、警戒或防護未落實，或現場條件異常時停止作業，依廠區應變程序通報、撤離至實際指定集合點。填現場窗口及可用電話；例如王○○／09XX-XXX-XXX（虛構）。'
+};
+const grid=(heading,items)=>'<section><h3>'+esc(heading)+'</h3><dl class="work-example-grid">'+items.map(k=>'<div class="work-example-row"><dt>'+esc(labels[k])+'</dt><dd>'+esc(sample[k])+'</dd></div>').join('')+'</dl></section>';
+const modal=document.createElement('dialog');modal.className='work-example-dialog';modal.setAttribute('aria-label',CONTRACTOR_NOTICE_TITLE+'填寫範本');
+modal.innerHTML='<div class="work-example-content"><header class="work-example-header"><h2>'+CONTRACTOR_NOTICE_TITLE+'｜填寫範本</h2><button type="button" class="permit-action" data-example-close autofocus>返回填寫</button></header>'+
+'<p class="work-example-warning"><strong>示範專用・不是正式危害告知單。</strong> 全部名稱、日期、編號、風險與措施均為欄位寫法示例，不代表你的工地已評估、告知或查驗。必須依現場實況填寫；範本不會帶入任何資料。</p>'+
+grid('一、告知雙方與工程',['issuerCompany','issuerName','issuerRole','contractor','recipientName','recipientRole','task','location'])+
+grid('二、告知方式與時間',['method','contractDate','noticeDate','noticeTime','startDate','startTime'])+
+grid('三、風險評估與告知內容',longKeys)+
+'<section><h3>四、雙方確認與簽認</h3><dl class="work-example-grid"><div class="work-example-row"><dt>告知人</dt><dd>確認原評估結果已實際傳達、內容及時點正確後，由本人簽名。</dd></div><div class="work-example-row"><dt>受告知人</dt><dd>由實際承攬人代表人或授權代理人確認告知內容並親簽。不得以範本代簽。</dd></div><div class="work-example-row"><dt>A4 文件</dt><dd>可先下載待紙本親簽版，或完成雙方電子親簽後歸檔並匯出正式紀錄。</dd></div></dl></section>'+
+'<button type="button" class="permit-action primary" data-example-close>返回填寫</button></div>';
+document.body.appendChild(modal);
+for(const close of modal.querySelectorAll('[data-example-close]'))close.onclick=()=>modal.close();
+modal.onclose=()=>modal.remove();modal.showModal();
+}
 const current=(project,user)=>!!project&&!!user&&ent.user?.uid===user.uid&&ent.user?.email===user.email&&getProj()?.id===project.id&&window.isEnterprisePlanActive()&&!window.switchingWorkspace;
 const timing=row=> row.noticeDate+'T'+row.noticeTime>=row.startDate+'T'+row.startTime
 ? '注意：告知時間不早於預定開工，不能視為已完成事前告知。'
@@ -16629,6 +16660,7 @@ const pads=[...form.querySelectorAll('canvas')];
 if(pads.some(c=>c.dataset.ink==='true')){pads.forEach(clearPad);showToast('資料已變更，請由雙方重新簽認。','warning');}
 refresh();
 });refresh();
+bindReadOnlyWorkExample(form,openNoticeExample);
 const paper=form.querySelector('[data-notice-paper]');
 paper.onclick=async()=>{if(!form.reportValidity()||paper.disabled)return;paper.disabled=true;try{
 const row=read(new FormData(form));row.status='draft';

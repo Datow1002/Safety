@@ -223,12 +223,15 @@ function createWorkPlanExampleDialog(type,presets=[]){
   modal.showModal();
 }
 function bindWorkPlanExample(form,type,presets=[]){
+  bindReadOnlyWorkExample(form,()=>createWorkPlanExampleDialog(type,presets));
+}
+function bindReadOnlyWorkExample(form,openExample){
   const header=form.querySelector('.permit-bar'),close=header?.querySelector('button');
   if(!header || !close)return;
   const tools=document.createElement('div');tools.className='work-plan-toolbar';
   const button=document.createElement('button');
   button.type='button';button.className='permit-action work-example-button';button.textContent='填寫範本';
   button.setAttribute('aria-haspopup','dialog');
-  button.onclick=()=>createWorkPlanExampleDialog(type,presets);
+  button.onclick=openExample;
   header.appendChild(tools);tools.append(button,close);
 }
