@@ -319,7 +319,7 @@ service cloud.firestore {
       return d.get('kind','') in ['field-form-template-v1','field-form-record-v1'] ||
         d.get('type','') in ['field-form-template','field-form-record'] || d.get('id','').matches('(FT|FF)-[a-f0-9]{32}');
     }
-    function fieldBuiltin(id) { return id in ['builtin-scaffold','builtin-ladder','builtin-electric','builtin-tools','builtin-ppe','builtin-housekeeping','builtin-fire','builtin-weather','builtin-handoff','builtin-entry','builtin-training','builtin-near-miss']; }
+    function fieldBuiltin(id) { return id in ['builtin-scaffold','builtin-ladder','builtin-electric','builtin-tools','builtin-ppe','builtin-housekeeping','builtin-fire','builtin-weather','builtin-handoff','builtin-entry','builtin-training','builtin-near-miss','builtin-stop-work','builtin-restart-work','builtin-incident','builtin-incident-followup','builtin-lending','builtin-site-person-entry','builtin-site-machine-entry','builtin-site-inspection-schedule','builtin-site-inspection-result']; }
     function fieldSchema(d) {
       let n=d.labels.size();
       return d.labels is list && d.kinds is list && d.required is list && n>=1 && n<=12
@@ -362,11 +362,20 @@ service cloud.firestore {
       return a is list && n<=2 && (n<1||fieldAttachment(a[0])) && (n<2||fieldAttachment(a[1]))
         && (n>0 && a[0] is map ? a[0].size : 0)+(n>1 && a[1] is map ? a[1].size : 0)<=5242880;
     }
+    function lendingComplete(d) {
+      return d.title=='場所／設備出租出借事前危害告知（第26條第3項）' && d.category=='場所及設備交付'
+        && d.labels==['出租／出借方式及標的類型','出租／出借單位及實際告知人姓名／職務','承租／借用單位及受告知人姓名／職務','場所／設備名稱、識別編號及實際位置','實際事前告知日期時間','交付日期時間','交付時點性質（預定／實際）','可能危害因素及受影響範圍','依法應採安全衛生措施與注意事項','使用限制、交付點檢及異常處置','告知方式及書面／電子文件識別','雙方收悉／紙本簽認佐證或保存位置']
+        && d.kinds==['short','long','long','long','short','short','short','long','long','long','long','long']
+        && d.required.size()==12 && d.required.hasOnly([true]) && !d.values.hasAny([''])
+        && d.values[4].matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]')
+        && d.values[5].matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]')
+        && d.date+'T23:59'>=d.values[4] && d.values[4]<d.values[5] && d.values[6] in ['預定','實際'];
+    }
     function fieldComplete(d) {
       let n=d.values.size();
       let r=d.required;
       let v=d.values;
-      return r.hasOnly([true]) ? !v.hasAny(['']) :
+      return d.templateId=='builtin-lending' ? lendingComplete(d) : r.hasOnly([true]) ? !v.hasAny(['']) :
         (n<1||!r[0]||v[0]!='')&&(n<2||!r[1]||v[1]!='')&&(n<3||!r[2]||v[2]!='')&&(n<4||!r[3]||v[3]!='')&&
         (n<5||!r[4]||v[4]!='')&&(n<6||!r[5]||v[5]!='')&&(n<7||!r[6]||v[6]!='')&&(n<8||!r[7]||v[7]!='')&&
         (n<9||!r[8]||v[8]!='')&&(n<10||!r[9]||v[9]!='')&&(n<11||!r[10]||v[10]!='')&&(n<12||!r[11]||v[11]!='');
@@ -469,8 +478,30 @@ service cloud.firestore {
               : d.diagram is string && d.diagram.size()>0)
             && (old.draftPrevious == null || getAfter(planPath(old.draftPrevious.id)).data.successor == id)));
     }
+    // Delete only an unsigned, unsubmitted record belonging to its exact original author.
+    // Signed or pending-review documents remain immutable; signed issuer-only notices
+    // can instead be voided with the original content and signature preserved.
+    function ownedUnsignedDraft(d,id) {
+      return d.get('status','')=='draft' && d.get('author','')==request.auth.uid && d.get('submittedBy','')==email() && d.get('id','')==id
+        && ((planDoc(d) && d.type in ['lifting','moving','confined','height','hotwork','panel-loto','excavation','article213'] && d.get('plannerInk','')=='' && d.get('reviewInk','')=='')
+          || (d.get('kind','')=='field-form-record-v1' && d.get('type','')=='field-form-record' && d.get('confirmed',false)==false && d.get('ink','')=='' && d.get('reviewInk','')=='')
+          || (d.get('kind','')=='contractor-coordination-v1' && d.get('type','')=='coordination-meeting' && d.get('confirmed',false)==false && d.get('organizerInk','')=='')
+          || (d.get('kind','')=='contractor-prework-notice-v1' && d.get('type','')=='contractor-notice' && d.get('confirmed',false)==false && d.get('issuerInk','')=='' && d.get('recipientInk','')==''));
+    }
+    function ownedDraftChunk(d) {
+      return d.get('kind','')=='work-plan-pdf-chunk-v1' && d.get('submittedBy','')==email() && d.get('planId','') is string
+        && exists(planPath(d.planId)) && ownedUnsignedDraft(get(planPath(d.planId)).data,d.planId)
+        && !existsAfter(planPath(d.planId));
+    }
+    function voidWaitingNotice(old,d) {
+      return old.get('kind','')=='contractor-prework-notice-v1' && old.get('type','')=='contractor-notice'
+        && old.status=='waiting-recipient' && old.author==request.auth.uid && old.submittedBy==email()
+        && old.confirmed==false && old.recipientInk=='' && noticeInk(old.issuerInk)
+        && d.status=='voided' && d.updatedAt is number && d.updatedAt>old.updatedAt && changedOnly(['status','updatedAt']);
+    }
     match /plans/{planId} {
       allow read: if readProject();
+      allow update: if request.resource.data.get('status','')=='voided' && voidWaitingNotice(resource.data,request.resource.data) && writeProject();
       allow create: if request.resource.data.get('kind','')=='owner-submission-v1' && writeProject() && osNew(request.resource.data,planId);
       allow update: if resource.data.get('kind','')=='owner-submission-v1' && writeProject() && osLink(resource.data,request.resource.data,planId);
       allow create: if coordinationDoc(request.resource.data) && coordinationAccess() && validCoordination(request.resource.data,planId);
@@ -510,7 +541,7 @@ service cloud.firestore {
         (manage(p()) && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && changedOnly(['status','review','reviewInk','updatedAt','id']))
         || (manage(p()) && resource.data.status == 'approved' && request.resource.data.status == 'superseded' && changedOnly(['status','updatedAt','id']))
         || (resource.data.status in ['approved','rejected'] && resource.data.get('successor','') == '' && changedOnly(['successor','id']) && request.resource.data.successor is string && (!exists(planPath(request.resource.data.successor)) || (planDraftOwner(get(planPath(request.resource.data.successor)).data) && get(planPath(request.resource.data.successor)).data.draftPrevious.id == planId)) && getAfter(planPath(request.resource.data.successor)).data.status == 'pending' && getAfter(planPath(request.resource.data.successor)).data.submittedBy == email() && planDoc(getAfter(planPath(request.resource.data.successor)).data)));
-      allow delete: if removeArchived();
+      allow delete: if removeArchived() || (writeProject() && (ownedUnsignedDraft(resource.data,planId) || ownedDraftChunk(resource.data)));
     }
     function permitDraft(d) { return d.get('kind','') == 'work-permit-draft-v1' || d.get('status','') == 'draft'; }
     function permitType(t) { return t in ['hotwork','lifting','height','confined','panel-loto','moving','excavation']; }
@@ -563,7 +594,7 @@ service cloud.firestore {
       allow update: if writeProject() && !permitDraft(resource.data) && !permitDraft(request.resource.data) && request.resource.data.version == resource.data.version+1 && (
         (manage(p()) && resource.data.status == 'pending' && request.resource.data.status in ['approved','rejected'] && (request.resource.data.status == 'rejected' || approvedPlan(request.resource.data)) && changedOnly(['status','review','reviewInk','version','updatedAt']))
         || (resource.data.status == 'approved' && (manage(p()) || resource.data.author == request.auth.uid) && request.resource.data.status in ['approved','closed'] && changedOnly(['during','after','closeInk','status','version','updatedAt'])));
-      allow delete: if removeArchived();
+      allow delete: if removeArchived() || (writeProject() && resource.data.get('kind','')=='work-permit-draft-v1' && resource.data.status=='draft' && resource.data.author==request.auth.uid && resource.data.submittedBy==email() && resource.data.get('applicantInk','')=='' && resource.data.get('watchInk','')=='');
     }
   }
  }

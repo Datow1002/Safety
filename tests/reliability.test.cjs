@@ -742,3 +742,13 @@ test('a late signature prevents conditional cleanup until retry',async()=>{
   await r.close();assert.equal(condition,'"v1"');assert.equal(r.meeting.relayKey,'secret');
   r.ctx.fetch=fetch;await r.close();assert.equal(r.meeting.relayKey,'');
 });
+
+
+test('project retention preflight identifies only relevant nondraft forms and requires external archive acknowledgement',async()=>{
+ const {c}=await archiveFixture();
+ const rows=[{data:{type:'article213',status:'approved',updatedAt:Date.parse('2026-12-31T10:00:00Z')}},{data:{type:'article213',status:'draft',updatedAt:1}},{data:{kind:'field-form-record-v1',templateId:'builtin-site-inspection-result',status:'pending',date:'2020-01-01'}},{data:{kind:'field-form-record-v1',templateId:'builtin-site-inspection-result',status:'approved'}},{data:{type:'lifting',status:'approved',updatedAt:Date.now()}}];
+ const check=c.siteRetentionReview({rows:{plans:rows}},new Date('2027-01-01T00:00:00Z'));
+ assert.equal(check.identified,3);assert.equal(check.outstanding,1);assert.equal(check.unknown,1);
+ assert.match(c.siteRetentionReviewText({rows:{plans:rows}}),/不是法定期限判定/);
+ assert.match(fs.readFileSync(path.join(__dirname,'../src/projects.js'),'utf8'),/entRetentionConfirmed'\)\?\.checked/);
+});

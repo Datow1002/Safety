@@ -75,6 +75,16 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
   // A local, account/project-scoped assembly draft, never a project submission.
   const draftPrefix='tbm_submission_draft_v1:';
   const draftKey=(uid,projectId)=>draftPrefix+encodeURIComponent(uid)+':'+encodeURIComponent(projectId);
+  async function deleteSavedSubmissionDraft(key,expected,active){
+    const db=await openTbmIndexedDb();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('kv','readwrite'),store=tx.objectStore('kv');let removed=false,reason='';
+      const req=store.get(key);
+      req.onsuccess=()=>{const actual=req.result;if(!active()||!actual||actual.uid!==expected.uid||actual.projectId!==expected.projectId||actual.savedAt!==expected.savedAt||actual.token!==expected.token||actual.version!==expected.version){reason='草稿已變更、已刪除或帳號已切換';return;}store.delete(key);removed=true;};
+      req.onerror=()=>{reason='無法核對本機草稿';};
+      tx.oncomplete=()=>{db.close();if(removed)resolve();else reject(Error(reason||'草稿未刪除'));};tx.onerror=tx.onabort=()=>{db.close();reject(tx.error||Error('本機草稿清除未完成'));};
+    });
+  }
   async function draftStore(key,mode,value){
     const db=await openTbmIndexedDb();
     return new Promise((resolve,reject)=>{
@@ -121,7 +131,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       <label>補充附件說明（選填）<textarea rows="2" maxlength="500" name="packNote" placeholder="例如：附件 01 為業主指定格式、02 為現場照片"></textarea></label>
       <p class="work-guide-banner">可儲存未完成的本機草稿；草稿不會送審、上傳或變更來源文件。相同帳號、專案與裝置可續填，若原單異動需重新確認選取。</p>
       <p role="status" data-pack-progress></p>
-      <div class="permit-bar"><button class="permit-action" type="button" data-pack-save-draft>儲存本機草稿</button><button class="permit-action" type="button" data-pack-load-draft>載入本機草稿</button><button class="permit-action" type="button" data-pack-clear-draft>刪除本機草稿</button></div>
+      <div class="permit-bar draft-delete-card"><button class="permit-action" type="button" data-pack-save-draft>儲存本機草稿</button><button class="permit-action" type="button" data-pack-load-draft>載入本機草稿</button><button class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機草稿" type="button" data-pack-clear-draft>×</button></div>
       <button class="permit-action primary" type="button" data-pack-export>下載整合送審包 ZIP</button>`);
     const button=form.querySelector('[data-pack-export]'),progress=form.querySelector('[data-pack-progress]'),alert=form.querySelector('[role=alert]');
     const active=()=>current()&&form.isConnected&&form.closest('dialog')?.open;
@@ -178,11 +188,17 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       const prepared=[];for(const file of files){const bytes=await localFile(file);prepared.push({name:file.name,type:file.type,bytes:bytes.buffer});}
       if(!active())return;
       // Store only references and supplemental files, not snapshots/signatures or authentication keys.
-      await draftStore(key,'put',{uid:user.uid,projectId:project.id,version:1,fields:Object.fromEntries(fields.map(f=>[f,String(values.get(f)||'')])),selected:refs,files:prepared,savedAt:Date.now()});
+      await draftStore(key,'put',{uid:user.uid,projectId:project.id,version:1,fields:Object.fromEntries(fields.map(f=>[f,String(values.get(f)||'')])),selected:refs,files:prepared,savedAt:Date.now(),token:crypto.randomUUID()});
       if(active()){progress.textContent='本機草稿已儲存（僅本裝置、同帳號與專案；未送審）';showToast('本機草稿已儲存，尚未送審或同步','success');}
     });
     form.querySelector('[data-pack-load-draft]').onclick=()=>{if(confirm('載入將取代目前未儲存的表單及附件，確定？'))void loadDraft();};
-    form.querySelector('[data-pack-clear-draft]').onclick=()=>{if(confirm('確定刪除本機儲存的送審包草稿？目前表單與正式文件不受影響。'))void withLocalDraft(async()=>{await draftStore(key,'delete');if(active())progress.textContent='已刪除本機草稿；目前表單仍保留。';});};
+    form.querySelector('[data-pack-clear-draft]').onclick=()=>withLocalDraft(async()=>{
+      const expected=await draftStore(key,'get');if(!active())return;
+      if(!expected){progress.textContent='此帳號及專案沒有本機草稿。';return;}
+      if(expected.uid!==user.uid||expected.projectId!==project.id||expected.version!==1)throw Error('本機草稿範圍不符');
+      if(!confirmDraftDeletion('刪除送審包本機草稿','僅清除已儲存的本機整理草稿及附件。','確認永久刪除，其他正式文件與目前表單不受影響。'))return;
+      await deleteSavedSubmissionDraft(key,expected,active);if(active())progress.textContent='已刪除本機草稿；目前表單仍保留。';
+    });
     if(resume)void loadDraft();
     button.onclick=async()=>{
       if(button.disabled||draftBusy||!active())return;
