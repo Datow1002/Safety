@@ -176,7 +176,7 @@
   let fbReadyPromise = null;
   try { ent.selectedProjectId = localStorage.getItem(ACTIVE_KEY) || ''; } catch (_) {}
 
-  const isGuest = () => { const s = new URLSearchParams(location.search); return s.has('g') || s.has('guest'); };
+  const isGuest = () => { const s = new URLSearchParams(location.search); return s.has('g') || s.has('guest') || (typeof noticeQrMode==='function'&&noticeQrMode()); };
   const getDb = () => (window.firebase && window.firebase.apps.length ? window.firebase.firestore() : null);
   const getProj = () => ent.projects.find((p) => p.id === ent.selectedProjectId) || ent.projects[0] || null;
   const roleEmail = value => String(value || '').trim().toLowerCase();
@@ -610,12 +610,16 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
     if (ent.partialDetails?.includes('records')) return count ? `至少 ${count} 筆` : '待確認';
     return count ? `${count} 筆` : '尚無紀錄';
   }
-  async function withProject(db, p, write, allowArchived = false) {
+  async function withProject(db, p, write, allowArchived = false, prepareReads = null) {
     const ref = db.collection('projects').doc(p.id);
     return db.runTransaction(async tx => {
-      const live = (await tx.get(ref)).data();
+      const projectRead=tx.get(ref);
+      // Independent document reads can share one network wait. Project state is
+      // still verified on the same transaction before any write is issued.
+      const [projectSnap,prepared]=prepareReads?await Promise.all([projectRead,prepareReads(tx,ref)]):[await projectRead,undefined];
+      const live=projectSnap.data();
       if (!live || live.deleting || live.status === 'purged' || (!allowArchived && (isArchived(live) || live.restoreInProgress))) throw new Error('專案已封存或正在清除');
-      return write(tx, ref, live);
+      return write(tx, ref, live, prepared);
     });
   }
   function requireDetails(...keys) {
@@ -1570,7 +1574,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       const prompt = [preset ? `${p.name} · ${preset.name}` : src ? dayLabel(src) : p.name, linked ? `同步待改善缺失 ${issues.length} 件，重大停工 ${critical} 件。` : '本機延續，不含雲端稽查。',
         permits.map(row=>row.task+' · '+row.start+'–'+row.end).join('\n'),
         assessment ? '關聯核備風險評估：'+assessmentId+'。請核對實際作業條件及措施執行情形；核備不是作業許可。' : '',
-        notice?'從行前告知 '+noticeId+' 帶入文字；不代表工班已告知、簽名或可開工，請依今日現場重新評估及確認。':'',
+        notice?'從行前告知 '+noticeDisplayCode(noticeId)+' 帶入文字；不代表工班已告知、簽名或可開工，請依今日現場重新評估及確認。':'',
         critical?'相關作業須維持停工，待複查合格。':'',
         (preset || (linked && src?.article213PresetId)) ? ARTICLE_21_3_REMINDER : '',
         '原單保留。請重新確認作業、天氣、現場防護、勤前檢點並重新簽名。確定開新單？'].filter(Boolean).join('\n');

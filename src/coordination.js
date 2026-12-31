@@ -34,7 +34,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
   const sourceValid=(s,id)=>!!s&&s.id===id&&isContractorNotice(s)&&s.status==='signed'&&Number.isFinite(s.updatedAt);
   const idValid=id=>typeof id==='string'&&/^CN-[a-f0-9]{32}$/.test(id);
   const sourceSnapshot=s=>({id:s.id,updatedAt:s.updatedAt});
-  const sourceRefText=r=>r.id+'｜版本 '+r.updatedAt;
+  const sourceRefText=r=>noticeDisplayCode(r.id)+'｜版本 '+r.updatedAt;
   const freshSnapshot=s=>s.exists&&!s.metadata?.fromCache&&!s.metadata?.hasPendingWrites;
   function panel(p){
     const rows=ent.plans.filter(isCoordinationDoc);
@@ -57,7 +57,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
     if(seed&&!notices.some(r=>r.id===seed))return showToast('選取的行前告知已變更，請重新整理。','warning');
     const form=dialog('選擇共同作業協調資料來源','<p>可選取本專案已完成雙方簽認的行前告知（最多 '+maxSources+' 份），帶入實際承攬範圍、承攬商代表、危害及措施，原文件不會變更。新會議應由實際出席人重新確認及親簽。</p>'+
       (ent.partialDetails?.includes('plans')?'<p class="work-guide-banner">目前僅顯示已載入告知，若需較早紀錄請先關閉並載入完整紀錄。</p>':'')+
-      (ent.detailErrors?.includes('plans')?'<p role="status">告知讀取失敗，請重新整理。</p>':notices.map(r=>'<label class="permit-check"><input type="checkbox" data-coord-source value="'+esc(r.id)+'" '+(r.id===seed?'checked':'')+'><span>'+esc([r.contractor,r.recipientName,r.task,r.id].join('｜'))+'</span></label>').join('')||'<p>目前沒有已簽認的行前告知，可建立空白會議。</p>')+
+      (ent.detailErrors?.includes('plans')?'<p role="status">告知讀取失敗，請重新整理。</p>':notices.map(r=>'<label class="permit-check"><input type="checkbox" data-coord-source value="'+esc(r.id)+'" '+(r.id===seed?'checked':'')+'><span>'+esc([r.contractor,r.recipientName,r.task,noticeDisplayCode(r.id)].join('｜'))+'</span></label>').join('')||'<p>目前沒有已簽認的行前告知，可建立空白會議。</p>')+
       '<div class="permit-bar"><button type="button" class="permit-action primary" data-coord-import>帶入所選告知並建立</button><button type="button" class="permit-action" data-coord-empty>建立空白會議</button></div>');
     form.querySelector('[data-coord-empty]').onclick=()=>{if(opening||!current(p,u))return;form.closest('dialog').close();window.openProfessionalShortcut('coordination');edit(p,u,[]);};
     form.querySelector('[data-coord-import]').onclick=async()=>{
@@ -222,7 +222,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
     const line=(label,value)=>'<div><strong>'+esc(label)+'</strong><span>'+esc(value||'＿＿＿＿＿＿')+'</span></div>';
     const sign=(label,value)=>'<div><strong>'+esc(label)+'</strong>'+(row.status==='signed'&&imageSource(value)?'<img alt="'+esc(label)+'" style="max-height:75px;max-width:100%" src="'+imageSource(value)+'">':'<span style="min-height:65px;display:block">紙本親簽：________________　日期：________________</span>')+'</div>';
     return [line('工程專案',[row.projectCode,row.project].filter(Boolean).join('｜')),line('紀錄狀態',row.status==='signed'?'本系統完成簽認':'未完成全體簽認，僅供紙本確認及留存'),
-      ...Object.entries(fieldLabels).map(([k,v])=>line(v,row[k])),line('參考行前告知',(row.sourceRefs||[]).map(sourceRefText).join('\n')||'未帶入行前告知；按實況填寫'),
+      ...Object.entries(fieldLabels).map(([k,v])=>line(v,k==='sourceContext'?displayNoticeRefs(row[k]):row[k])),line('參考行前告知',(row.sourceRefs||[]).map(sourceRefText).join('\n')||'未帶入行前告知；按實況填寫'),
       ...decisionsOf(row).flatMap((d,i)=>[line('議題 '+(i+1),COORDINATION_THEMES[d.theme]||d.theme),line('協調決議',d.decision),line('負責單位／負責人',[d.company,d.owner].filter(Boolean).join('｜')),line('辦理期限',d.due),line('追蹤／複核',d.followup)]),
       line('確認說明','本紀錄不等於所有職安法定義務已完成，也不是開工許可；實際安全措施及追蹤須另行確認。'),
       ...peopleOf(row).flatMap((person,i)=>[line('出席人員 '+(i+1),[person.company,person.name,person.role].filter(Boolean).join('｜')),sign('出席人員 '+(i+1)+' 本人簽名',person.ink)]),
@@ -259,6 +259,7 @@ function createCoordinationMeetings({ent,getProj,getDb,withProject,writable,rend
         }
       }
       const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
+      pdf.setProperties({subject:'SafeSite Coordination ID: '+row.id+' | Notice refs: '+(row.sourceRefs||[]).map(r=>r.id+'@'+r.updatedAt).join(', ')});
       for(const [i,p] of pages.entries()){if(!stillCurrent())throw Error('帳號或專案已切換。');p.querySelector('footer').textContent=row.id+' ｜ '+row.updatedAt+' ｜ '+(i+1)+' / '+pages.length;
         const canvas=await html2canvas(p,{scale:1.6,backgroundColor:'#fff',logging:false});if(i)pdf.addPage();pdf.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
       if(!stillCurrent())throw Error('帳號或專案已切換。');return pdf.output('blob');

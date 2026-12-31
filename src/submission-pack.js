@@ -85,7 +85,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
       ${categories.map(([type,title])=>{
         const rows=documents.map((doc,i)=>({...doc,i})).filter(doc=>doc.type===type);
         return '<details class="plan-risk" '+(type==='plan'?'open':'')+'><summary class="cursor-pointer font-bold">'+title+'（'+rows.length+'）</summary>'+
-          (rows.map(({row,i})=>'<label class="permit-check"><input type="checkbox" name="packDocument" value="'+i+'"><span><strong>'+esc(label(row,type))+'</strong><small class="block">'+esc(row.id)+' ｜ '+esc(status(row,type))+'</small></span></label>').join('')||'<p>目前無此類可選文件；是否適用仍須人工確認。</p>')+'</details>';
+          (rows.map(({row,i})=>'<label class="permit-check"><input type="checkbox" name="packDocument" value="'+i+'"><span><strong>'+esc(label(row,type))+'</strong><small class="block">'+esc(noticeDisplayCode(row.id))+' ｜ '+esc(status(row,type))+'</small></span></label>').join('')||'<p>目前無此類可選文件；是否適用仍須人工確認。</p>')+'</details>';
       }).join('')}
       <label>業主要求／自訂核對事項（選填，每行一項）<textarea rows="3" maxlength="800" name="packChecklist" placeholder="例如：廠商保險證明\n業主指定工作許可格式"></textarea><small>列入 A4 待人工核對清單；不自動勾選完成。</small></label>
       <label>本次補充附件（選填，PDF／照片）<input type="file" name="packFiles" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" multiple><small>最多 10 份、合計 10 MB。保持原始位元，不寫入雲端或來源文件。</small></label>
@@ -186,9 +186,9 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
     for(const [i,doc] of selected.entries()){
       const row=currentRows[i],type=doc.type;
       summary.set(type,summary.get(type)+1);
-      const folder=String(i+1).padStart(2,'0')+'-'+namePart(categoryTitle(type),40)+'-'+namePart(row.id,55)+'/';
+      const folder=String(i+1).padStart(2,'0')+'-'+namePart(categoryTitle(type),40)+'-'+namePart(noticeDisplayCode(row.id),55)+'/';
       progress('正在整理 '+(i+1)+' / '+selected.length+'：'+categoryTitle(type));
-      checked.push([categoryTitle(type),row.id+' ｜ '+label(row,type)+'\n紀錄狀態：'+status(row,type)]);
+      checked.push([categoryTitle(type),noticeDisplayCode(row.id)+' ｜ '+label(row,type)+'\n紀錄狀態：'+status(row,type)]);
       let blob;
       if(type==='plan'||type==='assessment')blob=await plans.buildPlanPdfBlob(row,current);
       else if(type==='notice')blob=await notices.buildPdf(row,current);
@@ -246,7 +246,7 @@ function createEnterpriseSubmissionPack({ent,getProj,getDb,dialog,plans,notices,
     await add('00-送審封面與核對清單.pdf',await renderCover(rows,current));
     // A second server read prevents silently bundling cached or changed statuses/revisions.
     await Promise.all(selected.map(fresh));
-    const manifest='\ufeff'+rows.map(([k,v])=>k+'：'+v).join('\r\n')+'\r\n\r\n檔案清單與完整性檢查碼：\r\n'+listing.join('\r\n');
+    const manifest='\ufeff'+rows.map(([k,v])=>k+'：'+v).join('\r\n')+'\r\n\r\n告知短碼與完整識別碼（追溯用）：\r\n'+currentRows.filter(isContractorNotice).map(row=>noticeDisplayCode(row.id)+' ｜ '+row.id+' ｜ 版本 '+row.updatedAt).join('\r\n')+'\r\n\r\n檔案清單與完整性檢查碼：\r\n'+listing.join('\r\n');
     entries['00-送審清單.txt']=new TextEncoder().encode(manifest);
     assertCurrent(current);
     if(total+entries['00-送審清單.txt'].length>MAX_PACK)throw Error('送審包超過 40 MB，請分批匯出。');

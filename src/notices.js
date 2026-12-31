@@ -4,6 +4,16 @@ const CONTRACTOR_NOTICE_TYPE='contractor-notice';
 const CONTRACTOR_NOTICE_TITLE='承攬商行前危害告知';
 const isContractorNotice=row=>row?.kind===CONTRACTOR_NOTICE_KIND && row?.type===CONTRACTOR_NOTICE_TYPE;
 const isNoticeDraft=row=>isContractorNotice(row)&&['draft','waiting-recipient'].includes(row.status);
+// Eight-character display code only. All Firestore paths, revision checks,
+// encryption and persisted references continue using the complete UUID.
+function noticeDisplayCode(id) {
+  const value=String(id||'');
+  return /^CN-[a-f0-9]{32}$/i.test(value)?value.slice(-8).toUpperCase():value;
+}
+function displayNoticeRefs(text) {
+  return String(text??'').replace(/\bCN-[a-f0-9]{32}\b/gi,id=>noticeDisplayCode(id));
+}
+
 function createContractorNotices({ent,getProj,getDb,withProject,writable,renderEnterpriseWorkspace,dialog,action,signature}){
   const esc=escapeHtml, find=id=>ent.plans.find(row=>row.id===id && isContractorNotice(row));
   const labels={
@@ -65,6 +75,9 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
   const ownDraft=(row,user)=>isNoticeDraft(row)&&row.author===user?.uid&&row.submittedBy===user?.email;
   function panel(project){
     const rows=ent.plans.filter(isContractorNotice);
+    const codeCounts=new Map();
+    for(const row of rows){const code=noticeDisplayCode(row.id);codeCounts.set(code,(codeCounts.get(code)||0)+1);}
+
     return '<div class="permit-panel"><h3>承攬商行前危害告知</h3><p class="work-guide-banner">獨立於每日工具箱會議。依職業安全衛生法第26條及施行細則第36條，交付承攬前應實際進行風險評估，向承攬人代表人或授權代理人告知評估結果，並持續確認執行。此單僅供告知與簽認留存，不是開工許可。</p>'+
       (writable(project)?action('建立承攬商告知單','workPermits.notices.edit()',true):'')+
       '<h3>歷次告知紀錄</h3>'+
@@ -72,7 +85,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
         const signed=row.status==='signed',own=ownDraft(row,ent.user);
         const id=eventArg(row.id);
         let localQr=false;try{localQr=row.author===ent.user?.uid&&!!sessionStorage.getItem('safesite-cn-qr-v1:'+ent.user.uid+':'+project.id+':'+row.id);}catch{}
-        return '<div class="permit-row"><div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(row.recipientName||'負責人未填')+'</strong><small>'+esc(row.task||'作業名稱未填')+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>'+esc(stateLabel(row))+'・'+esc(row.id)+'</small></div>'+
+        return '<div class="permit-row" data-notice-id="'+esc(row.id)+'"><div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(row.recipientName||'負責人未填')+'</strong><small>'+esc(row.task||'作業名稱未填')+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>'+esc(stateLabel(row))+'・<span title="'+esc(row.id)+'">'+esc(noticeDisplayCode(row.id))+'</span></small>'+(codeCounts.get(noticeDisplayCode(row.id))>1?'<small>短碼相同，請核對承攬商、日期及完整識別碼。</small>':'')+'</div>'+
           action('檢視',"workPermits.notices.view('"+id+"')")+
           action(signed?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+id+"')")+
           (writable(project)&&signed?action('依此重開新版',"workPermits.notices.edit('"+id+"')")+action('建立共同作業協調',"workPermits.coordination.start('"+id+"')")+action('帶入 TBM',"startWorkDay('project','',[],'',true,'"+id+"')",true):'')+
@@ -108,8 +121,9 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
     const area=key=>'<label class="work-guided-label">'+labels[key]+'<textarea name="'+key+'" class="work-doc-autogrow" required rows="3" maxlength="1000" placeholder="'+esc(hints[key])+'">'+value(key)+'</textarea><small class="work-attachment-hint">'+esc(hints[key])+'</small></label>';
     const now=getLocalDateString(),time=getLocalTimeString();
     const form=dialog(CONTRACTOR_NOTICE_TITLE,'<p>'+esc([project.code,project.name].filter(Boolean).join(' ｜ '))+'</p><p class="work-guide-banner">一份單據對應一間承攬商。由實際告知人及受告知人簽認。若作業條件改變，請另開新版並重新告知；原紀錄保留。</p>'+
-      (previous?'<p>依原紀錄 '+esc(previous.id)+' 建立新版；須重填時點並重新簽認，舊簽名不沿用。</p>':'')+
-      (draft?'<p class="work-guide-banner">'+esc(stateLabel(draft))+' ｜ '+esc(id)+'。未完成雙方簽認，不是正式告知紀錄。修改任何告知內容須重新親簽。</p>':'')+
+      '<p>告知單號：<strong data-notice-display-code>'+esc(noticeDisplayCode(id))+'</strong></p>'+
+      (previous?'<p>依原紀錄 '+esc(noticeDisplayCode(previous.id))+' 建立新版；須重填時點並重新簽認，舊簽名不沿用。</p>':'')+
+      (draft?'<p class="work-guide-banner">'+esc(stateLabel(draft))+' ｜ '+esc(noticeDisplayCode(id))+'。未完成雙方簽認，不是正式告知紀錄。修改任何告知內容須重新親簽。</p>':'')+
       workSourcePicker(ent,'notice')+
       '<h3>一、告知雙方與工程</h3><div class="permit-grid">'+field('issuerCompany',window.brandProfile?.name||'')+field('issuerName',user.name||'')+field('issuerRole')+field('contractor',project.contractors?.[0]||'')+field('recipientName')+selected('recipientRole',roleOptions)+field('task')+field('location')+'</div>'+
       '<h3>二、告知方式與時間</h3><div class="permit-grid">'+selected('method',methodOptions)+field('contractDate','','date')+
@@ -122,11 +136,33 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
       '<p class="work-guide-banner">可先儲存未填完的草稿；若告知人已親簽且所有內容完整，可保留本人簽名並儲存為待承攬商簽認，待後續雙方確認。修改內容會清除簽名，不能沿用原簽認。</p>'+
       '<div class="permit-bar"><button type="button" class="permit-action" data-notice-save>儲存草稿／待簽認</button><button type="button" class="permit-action" data-notice-paper>下載待紙本簽認 A4</button></div>',
       '雙方簽認並歸檔',async(data,ink)=>{
-        if(data.get('confirmed')!=='yes')throw Error('請先確認實際已完成雙方告知。');
-        const row=read(data,true);row.issuerInk=issuerInk(row,()=>ink('noticeIssuer'));row.recipientInk=ink('noticeRecipient');
-        row.status='signed';row.confirmed=true;
-        await persist(row,source());
+        beginSave(form.querySelector('[type=submit]'));
+        try{
+          if(data.get('confirmed')!=='yes')throw Error('請先確認實際已完成雙方告知。');
+          const row=read(data,true);row.issuerInk=issuerInk(row,()=>ink('noticeIssuer'));row.recipientInk=ink('noticeRecipient');
+          row.status='signed';row.confirmed=true;
+          await persist(row,source());
+        }finally{endSave();}
       });
+    // Live status is a sibling of the inert editing form, so it remains
+    // available to assistive technology while duplicate inputs are blocked.
+    const modal=form.closest('dialog');
+    const saveStatus=document.createElement('div');
+    saveStatus.className='notice-save-status';saveStatus.setAttribute('role','status');saveStatus.setAttribute('aria-live','polite');
+    saveStatus.setAttribute('aria-atomic','true');saveStatus.dataset.noticeSaveStatus='true';
+    modal.append(saveStatus);
+    let saving=null;
+    function beginSave(button){
+      saving={button,label:button.textContent,disabled:button.disabled};
+      button.textContent='儲存中…';button.disabled=true;
+      saveStatus.innerHTML='<span class="notice-save-spinner" aria-hidden="true"></span><span>正在同步／儲存中… 請稍候，尚未確認雲端儲存。</span>';
+      saveStatus.classList.add('active');
+    }
+    function endSave(){
+      if(saving){saving.button.textContent=saving.label;saving.button.disabled=saving.disabled;saving=null;}
+      saveStatus.classList.remove('active');saveStatus.replaceChildren();
+    }
+    modal.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
     let savedInk=draft?.status==='waiting-recipient'&&imageSource(draft.issuerInk)?draft.issuerInk:'';
     if(savedInk&&(draft.project!==project.name||draft.projectCode!==(project.code||'')))savedInk='';
     const restoredSignature=form.querySelector('#permit-noticeIssuer').closest('.permit-sign');
@@ -168,8 +204,8 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
       if(!current(project,user)||!writable(project))throw Error('帳號或專案已切換。');
       if(row.issuerInk.length>400000||row.recipientInk.length>400000||new TextEncoder().encode(JSON.stringify(row)).length>930*1024)
         throw Error('簽名資料過大，請重新簽名。');
-      await withProject(getDb(),project,async(tx,ref,live)=>{
-        const doc=ref.collection('plans').doc(id),old=await tx.get(doc);
+      await withProject(getDb(),project,async(tx,ref,live,prepared)=>{
+        const {doc,old,past}=prepared;
         if(!current(project,user)||!writable(getProj())||live.name!==project.name||(live.code||'')!==(project.code||''))
           throw Error('專案或帳號已變更，請重新整理。');
         if(draft){
@@ -177,9 +213,13 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
           if(!old.exists||!ownDraft(actual,user)||actual.updatedAt!==draft.updatedAt||actual.status!==draft.status)
             throw Error('草稿已在其他裝置修改或正式簽認，請重新整理。');
         }else if(old.exists)throw Error('單據已建立，請重新整理。');
-        if(priorId){const past=await tx.get(ref.collection('plans').doc(priorId));if(!past.exists||!isContractorNotice(past.data())||past.data().status!=='signed')throw Error('原告知紀錄不存在。');}
-        if(imported)await requireReusableWorkSource(tx,ref,imported,'notice');
+        if(priorId&&(!past?.exists||!isContractorNotice(past.data())||past.data().status!=='signed'))throw Error('原告知紀錄不存在。');
         tx.set(doc,row);
+      },false,async(tx,ref)=>{
+        const doc=ref.collection('plans').doc(id);
+        const [old,past]=await Promise.all([tx.get(doc),priorId?tx.get(ref.collection('plans').doc(priorId)):null,
+          imported?requireReusableWorkSource(tx,ref,imported,'notice'):null]);
+        return {doc,old,past};
       });
       if(!current(project,user))return;
       ent.plans=[row,...ent.plans.filter(x=>x.id!==id)];renderEnterpriseWorkspace();
@@ -214,7 +254,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
     const draftButton=form.querySelector('[data-notice-save]');
     draftButton.onclick=async()=>{
       if(form.inert||draftButton.disabled)return;
-      draftButton.disabled=true;form.inert=true;
+      beginSave(draftButton);form.inert=true;
       try{
         const recipientCanvas=form.querySelector('#permit-noticeRecipient');
         if(recipientCanvas.dataset.ink==='true')throw Error('受告知人已簽名，請完成雙方確認並正式歸檔；若尚未完成，請先清除受告知人簽名。');
@@ -226,7 +266,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
         await persist(row,source());
         form.closest('dialog').close();
       }catch(e){form.querySelector('[role=alert]').textContent=e.message;}
-      finally{form.inert=false;draftButton.disabled=false;}
+      finally{form.inert=false;endSave();}
     };
     const paper=form.querySelector('[data-notice-paper]');
     paper.onclick=async()=>{if(form.inert||paper.disabled)return;paper.disabled=true;try{
@@ -241,19 +281,19 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
       if(current(project,user)&&form.isConnected)triggerBlobDownload(blob,pdfName(row));
     }catch(e){form.querySelector('[role=alert]').textContent=e.message;}finally{paper.disabled=false;}};
   }
-  const pdfName=row=>row.id+(row.status==='signed'?'':complete(row)?'-待紙本簽認':'-草稿未填完')+'.pdf';
+  const pdfName=row=>noticeDisplayCode(row.id)+(row.status==='signed'?'':complete(row)?'-待紙本簽認':'-草稿未填完')+'.pdf';
   const pdfState=row=>row.status==='signed'?'雙方簽認紀錄':!complete(row)?'未填完草稿・僅供補填':row.status==='waiting-recipient'?'告知人已簽・待承攬商紙本親簽・未完成':'待紙本簽認・未完成';
   function sections(row){
     const line=(key,val)=>'<div><strong>'+esc(key)+'</strong><span>'+esc(val)+'</span></div>';
     const sign=(label,ink)=>'<div><strong>'+esc(label)+'</strong>'+(imageSource(ink)?'<img style="max-height:72px;max-width:100%" alt="'+esc(label)+'" src="'+imageSource(ink)+'">':'<span style="min-height:70px;display:block">待紙本親簽：________________　　日期：_______________</span>')+'</div>';
-    return [line('工程專案',[row.projectCode,row.project].filter(Boolean).join(' ｜ ')),...keys.map(key=>line(labels[key],row[key]||'＿＿＿＿＿＿')),line('時點提醒',timing(row)),line('前版告知單',row.previousId||'初版'),line('雙方確認',(row.status==='signed'?'已完成本系統雙方簽認。':'尚未完成本系統雙方簽認；列印後須由實際雙方確認並親簽，自行留存紙本正本。')+' 實際告知、風險評估與後續執行應據實辦理。本單不是作業許可，不取代每日 TBM。'),sign('交付承攬方告知人簽名',row.issuerInk),sign('承攬商代表人／代理人簽名',row.status==='signed'?row.recipientInk:''),line('建立時間',row.submittedAt),line('文件版本時間',row.updatedAt?new Date(row.updatedAt).toISOString():'未記錄')];
+    return [line('工程專案',[row.projectCode,row.project].filter(Boolean).join(' ｜ ')),...keys.map(key=>line(labels[key],row[key]||'＿＿＿＿＿＿')),line('時點提醒',timing(row)),line('前版告知單',row.previousId?noticeDisplayCode(row.previousId):'初版'),line('雙方確認',(row.status==='signed'?'已完成本系統雙方簽認。':'尚未完成本系統雙方簽認；列印後須由實際雙方確認並親簽，自行留存紙本正本。')+' 實際告知、風險評估與後續執行應據實辦理。本單不是作業許可，不取代每日 TBM。'),sign('交付承攬方告知人簽名',row.issuerInk),sign('承攬商代表人／代理人簽名',row.status==='signed'?row.recipientInk:''),line('建立時間',row.submittedAt),line('文件版本時間',row.updatedAt?new Date(row.updatedAt).toISOString():'未記錄')];
   }
-  function view(id){const row=find(id),project=getProj(),user=ent.user;if(!row||!current(project,user))return;dialog(CONTRACTOR_NOTICE_TITLE,'<p>'+esc(id)+' ｜ '+esc(stateLabel(row))+'</p>'+
+  function view(id){const row=find(id),project=getProj(),user=ent.user;if(!row||!current(project,user))return;dialog(CONTRACTOR_NOTICE_TITLE,'<p>告知單號：<strong>'+esc(noticeDisplayCode(id))+'</strong> ｜ '+esc(stateLabel(row))+'</p><details><summary>查看完整識別碼（追溯用）</summary><p>'+esc(id)+'</p>'+ (row.previousId?'<p>前版：'+esc(row.previousId)+'</p>':'')+'</details>'+
     (row.status!=='signed'?'<p class="work-guide-banner">未完成雙方簽認；不是正式告知紀錄。</p>':'')+'<article class="permit-sheet">'+sections(row).join('')+'</article>'+
     action(row.status==='signed'?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+eventArg(id)+"')"));}
   async function buildPdf(row,stillCurrent){
     const stage=document.createElement('div');stage.className='plan-print';document.body.appendChild(stage);
-    const pages=[];const addPage=()=>{const p=document.createElement('section');p.innerHTML='<header>'+CONTRACTOR_NOTICE_TITLE+'｜'+esc(row.id)+'</header><h2>'+CONTRACTOR_NOTICE_TITLE+'（'+esc(pdfState(row))+'）</h2><article class="permit-sheet"></article><footer></footer>';stage.append(p);pages.push(p);return p.querySelector('article');};
+    const pages=[];const addPage=()=>{const p=document.createElement('section');p.innerHTML='<header>'+CONTRACTOR_NOTICE_TITLE+'｜'+esc(noticeDisplayCode(row.id))+'</header><h2>'+CONTRACTOR_NOTICE_TITLE+'（'+esc(pdfState(row))+'）</h2><article class="permit-sheet"></article><footer></footer>';stage.append(p);pages.push(p);return p.querySelector('article');};
     try{
       await document.fonts.ready;
       let sheet=addPage();
@@ -263,7 +303,8 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
         for(const part of parts){if(!stillCurrent())throw Error('帳號或專案已切換。');sheet.append(part);await Promise.all([...part.querySelectorAll('img')].map(img=>img.decode()));if(sheet.offsetHeight>900){part.remove();sheet=addPage();sheet.append(part);if(sheet.offsetHeight>900)throw Error('單項內容過長，請分段填寫。');}}
       }
       const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4'});
-      for(const [i,p] of pages.entries()){if(!stillCurrent())throw Error('帳號或專案已切換。');p.querySelector('footer').textContent=row.id+'　｜　'+(row.updatedAt||'')+'　｜　'+(i+1)+' / '+pages.length;const canvas=await html2canvas(p,{scale:1.6,backgroundColor:'#fff',logging:false});if(i)pdf.addPage();pdf.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
+      pdf.setProperties({title:noticeDisplayCode(row.id),subject:'SafeSite Notice ID: '+row.id+(row.previousId?' | Previous ID: '+row.previousId:'')});
+      for(const [i,p] of pages.entries()){if(!stillCurrent())throw Error('帳號或專案已切換。');p.querySelector('footer').textContent=noticeDisplayCode(row.id)+'　｜　'+(row.updatedAt||'')+'　｜　'+(i+1)+' / '+pages.length;const canvas=await html2canvas(p,{scale:1.6,backgroundColor:'#fff',logging:false});if(i)pdf.addPage();pdf.addImage(canvas.toDataURL('image/jpeg',.93),'JPEG',0,0,210,297);canvas.width=canvas.height=0;}
       if(!stillCurrent())throw Error('帳號或專案已切換。');return pdf.output('blob');
     }finally{stage.remove();}
   }
@@ -280,8 +321,8 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
       typeof expectedSnapshot!=='string'||!Number.isFinite(expectedUpdate)||
       typeof ink!=='string'||ink.length<=30||ink.length>400000||!ink.startsWith('data:image/png;base64,')||!imageSource(ink))
       throw Error('遠端回簽資料不符或權限已變更。');
-    const next=await withProject(getDb(),project,async(tx,ref,live)=>{
-      const doc=ref.collection('plans').doc(id),snap=await tx.get(doc),old=snap.data();
+    const next=await withProject(getDb(),project,async(tx,ref,live,prepared)=>{
+      const {doc,snap}=prepared,old=snap.data();
       if(!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!current(project,user)||!writable(getProj())||
         !ownDraft(old,user)||old.status!=='waiting-recipient'||old.updatedAt!==expectedUpdate||
         noticeSnapshot(old)!==expectedSnapshot||old.project!==live.name||old.projectCode!==(live.code||'')||
@@ -290,7 +331,7 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
       const next={...old,status:'signed',confirmed:true,recipientInk:ink,updatedAt:Math.max(Date.now(),old.updatedAt+1)};
       if(new TextEncoder().encode(JSON.stringify(next)).length>930*1024)throw Error('簽名資料過大，無法歸檔。');
       tx.set(doc,next);return next;
-    });
+    },false,async(tx,ref)=>{const doc=ref.collection('plans').doc(id);return {doc,snap:await tx.get(doc)};});
     if(current(project,user)){ent.plans=[next,...ent.plans.filter(x=>x.id!==id)];renderEnterpriseWorkspace();showToast('承攬商回簽已確認並歸檔','success');}
     return next;
   }

@@ -1797,3 +1797,20 @@ body.kb-open #hostMobileBottomNav {
 .workflow-guide-steps .workflow-guide-last{border-color:#08786b;background:#f8fcfb;}
 .workflow-guide-steps .workflow-guide-next{border-color:#e0c784;}
 .workflow-guide-mark{display:inline-block;margin-left:6px;color:#426079;font-size:.75rem;font-weight:750;line-height:1.5;overflow-wrap:anywhere;}
+
+/* Notice save feedback stays visible and accessible outside the inert editor. */
+.notice-save-status {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+.notice-save-status.active {
+  position:sticky; bottom:0; z-index:8; width:auto; height:auto; overflow:visible; clip-path:none;
+  display:flex; align-items:center; gap:10px; justify-content:center; padding:12px;
+  background:#edf8f5; color:#005e55; border-top:1px solid #a9d9d0;
+  font-size:max(14px,.875rem); font-weight:700; overflow-wrap:anywhere;
+}
+.notice-save-spinner {
+  flex:none; width:20px; height:20px; border:3px solid #b5ded6;
+  border-top-color:#006b61; border-radius:50%; animation:notice-save-spin .8s linear infinite;
+}
+@keyframes notice-save-spin {to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce) {.notice-save-spinner{animation:none;}}

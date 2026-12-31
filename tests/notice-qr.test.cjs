@@ -6,7 +6,7 @@ let browser;
 before(async()=>{browser=await require('playwright')[process.env.BROWSER||'chromium'].launch({executablePath:process.env.BROWSER_PATH||undefined});});
 after(async()=>browser?.close());
 async function fixture(t){
-  const state={sessions:new Map(),calls:[]};
+  const state={sessions:new Map(),calls:[],requests:[]};
   const contexts=[],errors=[];
   async function page(guest=false){
     const ctx=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,hasTouch:true,isMobile:true,locale:'zh-TW',timezoneId:'Asia/Taipei'});
@@ -16,6 +16,7 @@ async function fixture(t){
     },{capture:true,once:true}),guest);
     await ctx.route('**/*',async r=>{
       const req=r.request(),u=new URL(req.url());
+      state.requests.push({guest,url:req.url()});
       if(u.origin===new URL(url).origin)return r.fulfill({path:index,contentType:'text/html'});
       if(!u.hostname.endsWith('firebasedatabase.app'))return r.abort();
       const token=u.searchParams.get('auth'),host=token==='host-token',authed=host||token==='guest-token',method=req.method();
@@ -55,6 +56,7 @@ async function fixture(t){
     Object.assign(enterpriseState,{plan:'enterprise',user,projects:[project],selectedProjectId:project.id,plans:[row]});
     window.relayIdentity=async(host,expected)=>({uid:'pm',token:'host-token'});
     Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.qaCopied=text;}}});
+    Object.defineProperty(navigator,'share',{value:async data=>{window.qaShared=data;},configurable:true});
     switchTab(5);setEnterpriseSubTab('notices');window.qaMeetingBefore=JSON.stringify(currentMeeting);
   },{id,issuer});
   return {host,page,state,id,issuer};
@@ -84,11 +86,27 @@ async function signGuest(guest,link){
 test('contractor QR separate guest route, one encrypted return, host must review, actual transaction preserves issuer ink and TBM',async t=>{
   const {host,page,state,id,issuer}=await fixture(t);
   let {modal,link}=await openQr(host);
-  const parsed=new URL(link);assert.equal(parsed.search,'?g=1&cn=1');assert.match(parsed.hash,/^#k=[A-Za-z0-9_-]{43}$/);
+  const parsed=new URL(link);assert.equal(parsed.search,'');assert.match(parsed.hash,/^#n=[A-Za-z0-9_-]{43}$/);
+  const legacy=new URL(url);legacy.search='?g=1&cn=1';legacy.hash='k='+parsed.hash.slice(3);
+  assert.ok(link.length<legacy.href.length);
   assert.equal(parsed.href.includes(id),false);
   assert.equal(parsed.href.includes('代表人'),false);
   await modal.getByRole('button',{name:'一鍵複製回簽連結'}).click();
   assert.equal(await host.evaluate(()=>qaCopied),link);
+  await modal.getByRole('button',{name:'複製傳送文字'}).click();
+  const copied=await host.evaluate(()=>qaCopied);
+  assert.match(copied,/本人.*不需登入.*勿轉傳/s);assert.ok(copied.endsWith('\n'+link));
+  assert.equal(copied.includes('代表人陳工'),false,'message does not duplicate recipient name');
+  await modal.getByRole('button',{name:'手機分享'}).click();
+  const shared=await host.evaluate(()=>qaShared);
+  assert.equal(shared.url,link);assert.match(shared.text,/回傳後尚須告知人核對歸檔/);
+  await host.evaluate(()=>{navigator.clipboard.writeText=async()=>{throw Error('clipboard blocked');};});
+  await modal.getByRole('button',{name:'一鍵複製回簽連結'}).click();
+  assert.match(await modal.locator('[data-cn-host-status]').innerText(),/未允許自動複製/);
+  assert.equal(await modal.locator('[data-cn-link]').inputValue(),link);
+  await host.evaluate(()=>Object.defineProperty(navigator,'share',{value:async()=>{throw new DOMException('cancelled','AbortError');},configurable:true}));
+  await modal.getByRole('button',{name:'手機分享'}).click();
+  assert.match(await modal.locator('[data-cn-host-status]').innerText(),/已取消分享；未確認交付/);
   const encrypted=[...state.sessions.values()][0].brief;
   assert.equal(JSON.stringify(encrypted).includes(issuer),false);
   assert.equal(JSON.stringify(encrypted).includes('代表人'),false);
@@ -104,7 +122,7 @@ test('contractor QR separate guest route, one encrypted return, host must review
   const guest=await page(true);await signGuest(guest,link);
   await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.startsWith('已安全回傳'));
   assert.equal(await host.evaluate(()=>qaQrRows.values().next().value.status),'waiting-recipient');
-  const second=await page(true);await signGuest(second,link);
+  const second=await page(true);await signGuest(second,legacy.href);
   await second.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.includes('尚未確認回傳'));
   await modal.getByRole('button',{name:'確認收到回簽'}).click();
   const accept=modal.getByRole('button',{name:'確認並歸檔雙方簽認'});
@@ -119,11 +137,17 @@ test('contractor QR separate guest route, one encrypted return, host must review
   assert.equal(await host.evaluate(()=>qaQrWrites.length),1);
   const stored=[...state.sessions.values()][0];assert.equal(stored.brief.closed,true);assert.equal(Object.hasOwn(stored.brief,'ct'),false);assert.equal(stored.return,undefined);
   assert.ok(state.calls.every(x=>x[1].startsWith('/notice_qr/')));
+  const guestRequests=state.requests.filter(x=>x.guest).map(x=>x.url);
+  assert.ok(guestRequests.some(x=>new URL(x).pathname==='/Safety/'&&new URL(x).search===''));
+  assert.ok(guestRequests.some(x=>new URL(x).search==='?g=1&cn=1'));
+  assert.ok(guestRequests.every(x=>!x.includes(parsed.hash.slice(3))),'raw key not sent as HTTP path, query or header URL');
+  assert.ok(guestRequests.every(x=>!x.startsWith('https://accounts.google.com/gsi/')),'notice guests do not load Google host login');
 });
 test('old exact version cannot be archived after notice change; owner revokes stale ticket and reissues a new independent link',async t=>{
   const {host,page,state,id}=await fixture(t);
   const {modal,link}=await openQr(host),guest=await page(true);
-  await signGuest(guest,link);
+  const legacy=new URL(url);legacy.search='?g=1&cn=1';legacy.hash='k='+new URL(link).hash.slice(3);
+  await signGuest(guest,legacy.href); // Previously issued v1 link also produces a successful encrypted return.
   await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]').textContent.startsWith('已安全回傳'));
   await host.evaluate(id=>{const row={...qaQrRows.get(id),controls:'新版措施',updatedAt:qaQrRows.get(id).updatedAt+1};qaQrRows.set(id,row);enterpriseState.plans=[row];},id);
   await modal.getByRole('button',{name:'確認收到回簽'}).click();
@@ -158,4 +182,59 @@ test('same-tab reload retains only current-account QR keys; account switch and s
   await host.evaluate(()=>{sessionStorage.setItem('safesite-cn-qr-v1:next-user:site:doc','temporary');forgetForeignNoticeQrTickets();});
   assert.equal(await host.evaluate(()=>sessionStorage.getItem('safesite-cn-qr-v1:next-user:site:doc')),null);
   assert.equal(await host.evaluate(()=>sessionStorage.getItem('unrelated-test')),'preserved');
+});
+
+test('compact notice URL validates fragment before lookup, supports same-tab hash navigation and expired/invalid states',async t=>{
+  const {host,page,state,id}=await fixture(t);
+  const {modal,link}=await openQr(host);
+  const parsed=new URL(link);
+  const guest=await page(true);
+  // A fragment-only link can be followed inside the already-open first-party host tab.
+  await guest.goto(url);await guest.waitForFunction(()=>window.currentMeeting&&document.querySelector('#hazardPresetsGrid button'));
+  const followHash=async hash=>{
+    const loaded=guest.waitForEvent('domcontentloaded');
+    await guest.evaluate(value=>location.hash=value,hash);
+    await loaded;
+  };
+  await followHash(parsed.hash);
+  await guest.locator('[data-cn-self]').waitFor({state:'visible'});
+  assert.equal(await guest.locator('#hostMainHeader').isVisible(),false);
+  assert.equal(await guest.locator('#mainWorkspace').isVisible(),false);
+  assert.equal(await guest.locator('#hostMobileBottomNav').isVisible(),false);
+  assert.match(await guest.locator('[data-cn-guest-content]').innerText(),/代表人陳工/);
+  // Ambiguous/truncated fragment takes a safe guest error route with no server lookup.
+  const before=state.calls.length;
+  await followHash('#n='+parsed.hash.slice(3)+'&k=unexpected');
+  await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]')?.textContent.includes('無法開啟此告知簽認'));
+  assert.equal(await guest.locator('#hostMainHeader').isVisible(),false);
+  assert.equal(await guest.locator('[data-cn-self]').count(),0);
+  assert.equal(state.calls.length,before);
+  await followHash('#n');
+  await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]')?.textContent.includes('無法開啟此告知簽認'));
+  assert.equal(await guest.locator('[data-cn-self]').count(),0);
+  // A valid but different full-length key cannot decrypt or access the pending notice.
+  const another=await host.evaluate(()=>generateRelayKey());
+  await followHash('#n='+another);
+  await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]')?.textContent.includes('無法開啟此告知簽認'));
+  assert.equal(await guest.locator('[data-cn-self]').count(),0);
+  // Opening the correct key again in the same tab returns to its original notice.
+  await followHash(parsed.hash);
+  await guest.locator('[data-cn-self]').waitFor({state:'visible'});
+  // Expiry blocks both legacy and compact guest URLs on a fresh open.
+  [...state.sessions.values()][0].brief.expiresAt=Date.now()-1;
+  await guest.reload();
+  await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]')?.textContent.includes('無法開啟此告知簽認'));
+  assert.equal(await guest.locator('[data-cn-self]').count(),0);
+  const legacy=new URL(url);legacy.search='?g=1&cn=1';legacy.hash='k='+parsed.hash.slice(3);
+  await guest.goto(legacy.href);
+  await guest.waitForFunction(()=>document.querySelector('[data-cn-guest-status]')?.textContent.includes('無法開啟此告知簽認'));
+  assert.equal(await guest.locator('[data-cn-self]').count(),0);
+  // Expired owner link is hidden instead of copying a stale credential.
+  await host.evaluate(()=>{window.qaRealNow=Date.now;Date.now=()=>qaRealNow()+31*60*1000;});
+  await modal.getByRole('button',{name:'一鍵複製回簽連結'}).click();
+  assert.equal(await modal.locator('[data-cn-linkarea]').isVisible(),false);
+  assert.match(await modal.locator('[data-cn-host-status]').innerText(),/已到期/);
+  assert.equal(await host.evaluate(()=>qaQrRows.values().next().value.status),'waiting-recipient');
+  assert.equal(await host.evaluate(()=>qaQrWrites.length),0);
+  await host.evaluate(()=>{Date.now=qaRealNow;});
 });

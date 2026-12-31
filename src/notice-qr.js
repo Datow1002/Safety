@@ -7,8 +7,16 @@ const NOTICE_QR_FIELDS={
   scope:'承攬範圍與作業活動',environment:'工作環境及相鄰／共同作業條件',assessmentRef:'事前風險評估日期、編號與結果',
   hazards:'已辨識危害因素',controls:'應採安全衛生設備及防護措施',followup:'執行確認、配合事項與變更再告知',emergency:'停工條件、緊急應變與聯絡方式'
 };
-const noticeQrMode=()=>new URLSearchParams(location.search).get('g')==='1'&&new URLSearchParams(location.search).get('cn')==='1';
+// New compact first-party link uses the original 256-bit key, never a lookup code.
+const noticeQrCompactMode=(hash=location.hash)=>/^#n(?:=|$)/.test(String(hash||''));
+const noticeQrMode=()=>noticeQrCompactMode()||(new URLSearchParams(location.search).get('g')==='1'&&new URLSearchParams(location.search).get('cn')==='1');
 const noticeQrKeyValid=key=>/^[A-Za-z0-9_-]{43}$/.test(key||'');
+function noticeQrGuestKey(){
+  if(!noticeQrCompactMode())return readRelayKeyFromHash(); // original v1 guest URL
+  const key=/^#n=([A-Za-z0-9_-]{43})$/.exec(location.hash)?.[1]||'';
+  // Reject truncated, ambiguous or non-canonical fragment values; never fall back to a different key.
+  try{return noticeQrKeyValid(key)&&bytesToBase64Url(base64UrlToBytes(key))===key?key:'';}catch{return '';}
+}
 const noticeQrHash=async value=>workPlanPdfHash(new TextEncoder().encode(JSON.stringify(value)));
 const noticeQrRoute=key=>{if(!noticeQrKeyValid(key))throw Error('缺少安全加密金鑰');return 'n1_'+sha256HexSync('SafeSite/notice-qr/v1/'+key);};
 const noticeQrContent=row=>Object.fromEntries(['project','projectCode',...Object.keys(NOTICE_QR_FIELDS)].map(k=>[k,row[k]]));
@@ -24,8 +32,12 @@ async function noticeQrRevision(content,id,updatedAt,expiresAt){
 function noticeQrUrl(key){
   const u=new URL(location.href);u.search='';u.hash='';
   if(u.protocol!=='https:')throw Error('需在 HTTPS 正式網站使用');
-  u.searchParams.set('g','1');u.searchParams.set('cn','1');u.hash='k='+key;
+  if(!noticeQrKeyValid(key))throw Error('缺少安全加密金鑰');
+  u.hash='n='+key; // Fragment never travels in the HTTP request; no third-party redirect.
   return u.toString();
+}
+function noticeQrShareText(link,expiresAt){
+  return '請指定承攬商代表人／授權代理人本人於 '+new Date(expiresAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei',hour12:false})+'（台灣時間）前開啟以下完整私密連結，閱讀行前危害告知、親筆簽名並回傳。不需登入。請勿轉傳或代簽；回傳後尚須告知人核對歸檔。\n'+link;
 }
 async function noticeQrRequest(ticket,endpoint,{method='GET',data,owner=false}={}){
   const route=noticeQrRoute(ticket.key), path=relayEndpoint()+'/notice_qr/'+route+'/'+endpoint+'.json';
@@ -56,12 +68,12 @@ async function startContractorNoticeQrGuest(){
   const mount=document.createElement('main');mount.className='permit-panel';mount.style.cssText='max-width:740px;width:100%;margin:auto;';
   mount.innerHTML='<h1 class="font-bold text-lg">承攬商行前危害告知｜指定人員回簽</h1><p role="status" data-cn-guest-status>正在確認加密告知單…</p><section data-cn-guest-content hidden></section>';
   document.body.appendChild(mount);
-  const status=mount.querySelector('[data-cn-guest-status]'),body=mount.querySelector('[data-cn-guest-content]'),key=readRelayKeyFromHash();
+  const status=mount.querySelector('[data-cn-guest-status]'),body=mount.querySelector('[data-cn-guest-content]'),key=noticeQrGuestKey();
   try{
     if(!noticeQrKeyValid(key)||!isWebCryptoAvailable())throw Error('需開啟完整安全連結。');
     const ticket={key},brief=await noticeQrReadBrief(ticket);
     body.hidden=false;
-    body.innerHTML='<p class="work-guide-banner">本單僅供指定承攬商代表人／授權代理人親自簽認，不是 TBM 或開工許可。連結只證明持有人能讀取資料，不等於身分認證；不得轉傳代簽。告知人須另核對本人及實際告知後才歸檔。</p><p>告知紀錄：'+escapeHtml(brief.id)+'</p>'+noticeQrDetails(brief.content)+
+    body.innerHTML='<p class="work-guide-banner">本單僅供指定承攬商代表人／授權代理人親自簽認，不是 TBM 或開工許可。連結只證明持有人能讀取資料，不等於身分認證；不得轉傳代簽。告知人須另核對本人及實際告知後才歸檔。</p><p>告知紀錄：'+escapeHtml(noticeDisplayCode(brief.id))+'</p>'+noticeQrDetails(brief.content)+
       '<p>指定簽認人：<strong>'+escapeHtml(brief.content.recipientName)+'</strong>（'+escapeHtml(brief.content.contractor)+'）</p>'+
       '<label class="permit-check"><input type="checkbox" data-cn-self>我是上述指定承攬商代表人／授權代理人本人，已實際閱讀並確認告知內容。</label>'+
       '<div class="permit-sign"><strong>親筆簽名</strong><button type="button" class="permit-action" data-cn-clear>清除</button><canvas id="cn-guest-pad" aria-label="承攬人本人簽名"></canvas><span id="cn-guest-hint">在此親筆簽名</span></div>'+
@@ -117,12 +129,13 @@ function createContractorNoticeQr({ent,getProj,getDb,writable,current,completeRe
     if(!live()||!/^CN-[a-f0-9]{32}$/.test(id))return;
     const modal=document.createElement('dialog');
     modal.className='permit-dialog';modal.setAttribute('aria-label','承攬商告知 QR 回簽');modal.dataset.cnOwner=u.uid;
-    modal.innerHTML='<section class="permit-panel"><div class="permit-bar"><h3>承攬商告知 QR 回簽</h3><button type="button" class="permit-action" data-cn-close>關閉視窗</button></div><p class="work-guide-banner">專供本單指定代表人回簽，請私下交付完整連結。不是身分證實；歸檔前須人工核對本人。僅原登入帳號及目前瀏覽分頁可取回加密簽名（可重新整理）；不得登出、換帳號、換分頁或清除瀏覽資料。若中斷請改紙本。</p><p role="status" data-cn-host-status>正在讀取原告知單…</p><section data-cn-host-body></section></section>';
+    modal.innerHTML='<section class="permit-panel"><div class="permit-bar"><h3>承攬商告知 QR 回簽｜'+escapeHtml(noticeDisplayCode(id))+'</h3><button type="button" class="permit-action" data-cn-close>關閉視窗</button></div><p class="work-guide-banner">專供本單指定代表人回簽，請私下交付完整連結。不是身分證實；歸檔前須人工核對本人。僅原登入帳號及目前瀏覽分頁可取回加密簽名（可重新整理）；不得登出、換帳號、換分頁或清除瀏覽資料。若中斷請改紙本。</p><p role="status" data-cn-host-status>正在讀取原告知單…</p><section data-cn-host-body></section></section>';
     document.body.appendChild(modal);modal.showModal();
     const status=modal.querySelector('[data-cn-host-status]'),body=modal.querySelector('[data-cn-host-body]'),active=()=>live()&&modal.open&&modal.isConnected;
     const keyName=storageKey(p,u,id);
     modal.querySelector('[data-cn-close]').onclick=()=>modal.close();
-    modal.onclose=()=>modal.remove();
+    let linkExpiryTimer=0;
+    modal.onclose=()=>{clearTimeout(linkExpiryTimer);modal.remove();};
     const ref=()=>getDb().collection('projects').doc(p.id).collection('plans').doc(id);
     const fresh=async()=>{if(!active())throw Error('帳號或專案已切換。');const snap=await ref().get({source:'server'});const row=snap.data();if(!active()||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||!validPending(row,p,u,id))throw Error('僅原告知人可收件，且單據須保留待受告知人簽名狀態。');return row;};
     let ticket=null,seen=null;
@@ -194,19 +207,48 @@ function createContractorNoticeQr({ent,getProj,getDb,writable,current,completeRe
       if(!existing.closed&&Date.now()<ticket.expiresAt)await noticeQrReadBrief(ticket,true);
       body.innerHTML='<p>指定人員：<strong>'+escapeHtml(content.recipientName)+'</strong>｜'+escapeHtml(content.contractor)+'</p>'+
         '<p>有效期限：'+escapeHtml(new Date(ticket.expiresAt).toLocaleString('zh-TW'))+'</p>'+
-        '<div data-cn-qrbox></div><div data-cn-linkarea hidden><label>完整私密連結<input readonly data-cn-link></label><button type="button" class="permit-action" data-cn-copy>一鍵複製回簽連結</button></div>'+
+        '<div data-cn-qrbox></div><div data-cn-linkarea hidden><label>精簡私密回簽連結<input readonly spellcheck="false" autocapitalize="none" data-cn-link></label>'+
+        '<p class="text-xs">可直接私訊指定本人，無須登入或安裝。完整網址含加密金鑰（#n= 後方字串），勿截短、貼在公開群組或轉傳；若通訊軟體內建瀏覽器有問題，請複製完整網址至 Safari／Chrome 開啟。</p>'+
+        '<div class="flex flex-wrap gap-2"><button type="button" class="permit-action" data-cn-copy>一鍵複製回簽連結</button><button type="button" class="permit-action" data-cn-copy-message>複製傳送文字</button><button type="button" class="permit-action" data-cn-share hidden>手機分享</button></div></div>'+
         '<button type="button" class="permit-action" data-cn-check>確認收到回簽</button> <button type="button" class="permit-action" data-cn-revoke>結束收件並清除暫存</button><section data-cn-review></section>';
       const qrbox=body.querySelector('[data-cn-qrbox]'),linkarea=body.querySelector('[data-cn-linkarea]'),link=body.querySelector('[data-cn-link]'),review=body.querySelector('[data-cn-review]');
       const check=body.querySelector('[data-cn-check]'),cancel=body.querySelector('[data-cn-revoke]');
-      function hideLink(){qrbox.replaceChildren();link.value='';linkarea.hidden=true;}
+      function hideLink(){clearTimeout(linkExpiryTimer);qrbox.replaceChildren();link.value='';linkarea.hidden=true;}
       if(!existing.closed&&Date.now()<ticket.expiresAt){
         const url=noticeQrUrl(ticket.key);new QRCode(qrbox,{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M});
         link.value=url;linkarea.hidden=false;
-        linkarea.querySelector('[data-cn-copy]').onclick=async()=>{
-          if(!active()||!link.value)return;
-          try{await navigator.clipboard.writeText(link.value);status.textContent='已複製完整回簽連結，請僅私下交付指定本人。';}
-          catch{link.focus();link.select();status.textContent='瀏覽器未允許自動複製，請長按或手動複製已選取的完整連結。';}
+        function canShareLink(){
+          if(!active()||!link.value)return false;
+          if(Date.now()>=ticket.expiresAt){hideLink();status.textContent='連結已到期，不能再交付；可核對先前已回傳的簽名。';return false;}
+          return true;
+        }
+        async function copyLink(withText){
+          if(!canShareLink())return;
+          const value=withText?noticeQrShareText(link.value,ticket.expiresAt):link.value;
+          try{
+            await navigator.clipboard.writeText(value);
+            if(active())status.textContent=withText?'已複製傳送說明及完整連結，請僅私訊指定本人。':'已複製完整回簽連結，請僅私下交付指定本人。';
+          }catch{
+            if(active()&&link.value){link.focus();link.select();status.textContent='瀏覽器未允許自動複製，請長按或手動複製已選取的完整連結；另確認有效期限及指定本人。';}
+          }
+        }
+        linkarea.querySelector('[data-cn-copy]').onclick=()=>copyLink(false);
+        linkarea.querySelector('[data-cn-copy-message]').onclick=()=>copyLink(true);
+        const share=linkarea.querySelector('[data-cn-share]');
+        share.hidden=typeof navigator.share!=='function';
+        share.onclick=async()=>{
+          if(!canShareLink())return;
+          try{
+            // Share only after an explicit tap; the user chooses the intended recipient in the system sheet.
+            await navigator.share({title:'承攬商行前危害告知回簽',text:noticeQrShareText('',ticket.expiresAt).trim(),url:link.value});
+            if(active())status.textContent='已完成系統分享操作，請確認僅交付指定本人；尚未確認對方收到。';
+          }catch(e){
+            if(active())status.textContent=e?.name==='AbortError'?'已取消分享；未確認交付。':'手機分享不可用，請改用複製傳送文字。';
+          }
         };
+        linkExpiryTimer=setTimeout(()=>{
+          if(active()&&!linkarea.hidden){hideLink();status.textContent='連結已到期，仍可核對先前已回傳的簽名。';}
+        },Math.max(0,ticket.expiresAt-Date.now()));
         status.textContent='已發佈安全回簽連結，請私下提供指定簽認人。';
       }else status.textContent='連結已作廢或到期，仍可核對先前收件。';
       check.onclick=async()=>{
