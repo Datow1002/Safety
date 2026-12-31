@@ -3909,3 +3909,38 @@ test('preliminary crane planning hides unknown actual fields, prints a concise u
   assert.equal(permit.status,'draft');assert.equal(permit.planId,'');assert.deepEqual(permit.draftChecks,[]);
   assert.equal(permit.details.find(x=>x.id==='W01'&&x.key==='該工況額定荷重（kg）').value,'');
 });
+
+test('six non-lifting plan editors and A4 use workflow-first order without weakening actual checks',async t=>{
+  const p=await permitFixture(t,{desktop:true});
+  await p.evaluate(()=>{if(!window.isPcSplitMode)togglePcSplitMode();openProfessionalShortcut('plans');});
+  const modal=p.locator('dialog.permit-dialog[open]');
+  const cases=[['confined','救援安排'],['height','防墜設施'],['hotwork','監火安排'],['panel-loto','零能量驗證'],['excavation','地下設施'],['moving','搬運物件']];
+  for(const [type,word] of cases){
+    await p.evaluate(type=>workPermits.plans.edit(type),type);
+    await modal.waitFor();
+    assert.equal(await modal.locator('[name=diagram]').count(),1);
+    assert.equal(await modal.locator('[name=procedure]').count(),1);
+    assert.equal(await modal.locator('[name=procedure]').evaluate(e=>e.required),true);
+    assert.equal(await modal.locator('[name=diagram]').evaluate(e=>e.required),true);
+    const headings=await modal.locator('h3').allTextContents();
+    assert.ok(headings.indexOf('施工流程與動線檢討')<headings.indexOf('風險評估'));
+    assert.ok(headings.indexOf('風險評估')<headings.indexOf('作業條件、人員配置與查核事項'));
+    assert.ok((await modal.locator('[name=procedure]').inputValue()).includes(word));
+    await modal.locator('[name=procedure]').fill('現場工程師先寫的內容');
+    await modal.locator('[data-plan-flow-example]').click();
+    const value=await modal.locator('[name=procedure]').inputValue();
+    assert.match(value,/^現場工程師先寫的內容/);
+    assert.ok(value.includes(word));
+    await modal.locator('[data-plan-flow-example]').click();
+    assert.equal(await modal.locator('[name=procedure]').inputValue(),value);
+    assert.equal(await modal.locator('[name=controls]').inputValue(),'');
+    assert.equal(await modal.locator('form').evaluate(f=>f.checkValidity()),false);
+    await p.waitForFunction(()=>Array.from(document.querySelectorAll('.work-live-paper h2')).some(h=>h.textContent==='作業條件、人員配置與查核事項'));
+    const pages=await modal.locator('.work-live-paper h2').allTextContents();
+    assert.ok(pages.indexOf('施工流程與動線檢討')<pages.indexOf('風險評估表'));
+    assert.ok(pages.indexOf('風險評估表')<pages.indexOf('作業條件、人員配置與查核事項'));
+    assert.match((await modal.locator('.work-live-paper').allTextContents()).join(' '),/現場工程師先寫的內容/);
+    await modal.getByRole('button',{name:'關閉',exact:true}).click();
+    await modal.waitFor({state:'hidden'});
+  }
+});
