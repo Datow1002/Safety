@@ -9,7 +9,7 @@ const PERMIT_TYPES = {
   lifting: {
     title: '吊掛作業許可單', icon: 'fa-truck-ramp-box',
     fields: ['吊物名稱及尺寸', '吊物重量（kg）', '起重機型式、規格及車號', '作業半徑（m）', '吊臂長度（m）', '該工況額定荷重（kg）', '含吊具總吊重（kg）', '吊索與吊具規格及檢查結果', '起重機操作人員', '吊掛人員', '指揮人員', '地面承載與支撐方式', '吊掛路徑、警戒範圍及指揮信號'],
-    checks: ['已依實際工況查核荷重表、吊重及吊具', '已查驗機具、人員資格、支腿及地面承載', '已劃設警戒區並確認吊運路徑及指揮信號'],
+    checks: ['已依實際工況查核荷重表、吊重及吊具', '已依適用法令及業主要求查驗一機三證、人機一致、支腿及地面承載', '已劃設警戒區並確認吊運路徑及指揮信號'],
   },
   height: {
     title: '高架作業許可單', icon: 'fa-helmet-safety',
@@ -444,7 +444,7 @@ const WORK_FIELD_GUIDANCE = {
   "改版原因及變更範圍": "例：作業範圍、工具、天候或人員變更；說明哪些內容須重評。",
   "吊物名稱及尺寸": "例：AHU-01；依設備圖填長×寬×高與單位。",
   "吊物重量（kg）": "依設備銘牌、出貨資料或量測紀錄填實際重量 kg。",
-  "起重機型式、規格及車號": "填實際型式、廠牌型號、車號／機號及規格，核對檢查資料。",
+  "起重機型式、規格及車號": "填實際型式、廠牌型號、車號／機號及規格；核對適用檢查證明，記錄其編號及效期。",
   "作業半徑（m）": "依吊裝計畫與實際工況核對作業半徑 m，不以目測猜填。",
   "吊臂長度（m）": "依實際吊機配置及荷重表資料填 m。",
   "該工況額定荷重（kg）": "依設備荷重表核對半徑、臂長及實際配置對應額定荷重 kg；非吊車名目噸數。",
@@ -854,18 +854,20 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
           (files.length?'已選：'+files.map(f=>f.name).join('、'):'')+(refs.size?' 已引用 '+refs.size+' 份資格台帳 PDF。':'');
         if(fileList && fileList.textContent!==description)fileList.textContent=description;
       }
+      const planning=form.elements.planCranePhase?.value==='planning';
       const required=[...form.querySelectorAll('input[required],textarea[required],select[required]')]
-        .filter(el=>!el.disabled && (el.getClientRects().length||el.closest('[data-transport-card]')));
-      const signatures=[...form.querySelectorAll('canvas')];
+        .filter(el=>!el.disabled && !(planning&&(el.closest('[data-work-transport-type="lifting"]')||el.name==='diagram')) && (el.getClientRects().length||el.closest('[data-transport-card]')));
+      const signatures=planning?[]:[...form.querySelectorAll('canvas')];
       missing=required.filter(el=>!el.validity.valid || (!['file','checkbox','radio'].includes(el.type)&&!el.value.trim()));
       missing.push(...signatures.filter(el=>el.dataset.ink!=='true'));
       const total=required.length+signatures.length;
-      const text=`必填項目 ${total-missing.length}/${total}`;
+      const text=planning?`規劃填寫 ${total-missing.length}/${total}（非查驗）`:`必填項目 ${total-missing.length}/${total}`;
       if(progress.textContent!==text)progress.textContent=text;
       next.disabled=missing.length===0;
       const warnings=[];
       if(fileWarning)warnings.push(fileWarning);
-      const credentials=[...form.querySelectorAll('[data-person-part=credential]')];
+      const credentials=planning?[]:[...form.querySelectorAll('[data-person-part=credential]')];
+      if(planning)warnings.push('預定機具尚未查驗；實際一機三證、工況及原廠荷重表須於進場確認。');
       if(credentials.some(el=>!el.value.trim()))warnings.push('有資格證明編號未填；適用時請補登或附有效資格文件。');
       if(credentials.length && attachmentCount===0)warnings.push('尚未附機具或人員資格佐證；請依業主及實際作業要求檢附。');
       const editor=form.querySelector('[data-work-equipment-type="lifting"]');
@@ -993,7 +995,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       catch(e){form.querySelector('[role=alert]').textContent=e.message;return;}
       form.inert = true;
       try {
-        for (const [key,value] of values) if (key !== 'result' && typeof value === 'string' && !value.trim()) throw Error('請填妥所有欄位');
+        for (const [key,value] of values) {
+          const optionalCraneEstimate=/^planCraneM[0-9]{2,4}(radius|height)$/.test(key)&&form.elements[key]?.hasAttribute('data-crane-optional-estimate');
+          if (key !== 'result' && !optionalCraneEstimate && typeof value === 'string' && !value.trim()) throw Error('請填妥所有欄位');
+        }
         await save(values, ink);
         modal.close();
       } catch(e) {
@@ -1087,10 +1092,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     finally{resuming=false;}
   }
 
-  function open(type, plan = null, draft = null, stalePlan=false) {
+  function open(type, plan = null, draft = null, stalePlan=false, preliminary=null) {
     const p = getProj(), user = ent.user;
     if (!samePermitAccount(p,user) || !Object.hasOwn(PERMIT_TYPES,type) || (draft&&!ownDraft(draft,user))) return;
-    const spec = PERMIT_TYPES[type],title=draft?.title||spec.title,planId=draft?.planId||plan?.id||'',base=draft||plan||{};
+    const spec = PERMIT_TYPES[type],title=draft?.title||spec.title,planId=draft?.planId||plan?.id||'',base=draft||plan||(type==='lifting'&&preliminary?{task:preliminary.task,location:preliminary.location,contractor:preliminary.contractor}:{});
     const id = draft?.id || (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
     const fields = spec.fields.map((label,i)=>field('item'+i,label,base.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
     const sourceDetails=workSafetyBaseDetails(base.details);
@@ -1103,11 +1108,14 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       ${draft?'<p class="work-guide-banner">未送審草稿。上次填寫內容已帶回；任何簽名不會沿用，需重新親簽。先前的檢點選項只供參考，請重新逐項核對。</p>':''}
       ${planId ? `<strong>依據核准計畫 ${esc(planId)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
       ${stalePlan?'<p class="work-guide-banner">原計畫尚未確認為現行核准版本，本草稿可繼續保存，但不可送審。請先確認最新核准計畫；必要時從新版計畫另開許可。</p>':''}
+      ${type==='lifting'&&preliminary&&!planId?`<section class="work-guide-banner" data-preliminary-permit-reference><strong>預定規劃參考 ${esc(preliminary.id)}｜獨立吊掛許可（非核准計畫帶入）</strong><p style="white-space:pre-line">${esc(preliminary.summary)}</p><p>只帶入基本作業資料；不帶入或推算實際吊車、額定荷重、工況、資格或檢點結果。依適用法令或業主要求須先核准正式計畫者，仍應先完成。</p></section>`:''}
       <div class="permit-grid">${field('task','作業內容',base.task)}${field('location','作業地點',base.location)}
       ${field('contractor','承攬廠商',draft?base.contractor:(base.contractor||p.contractors?.[0]||''))}${field('applicant','申請人',draft?base.applicant:user.name)}
       ${field('date','作業日期',draft?base.date:getLocalDateString(),'date')}
       ${field('start','有效起始時間',draft?base.start:'','time')}${field('end','有效截止時間（同日）',draft?base.end:'','time')}</div>
-      <h3>作業條件及人員</h3>${equipment?equipment.html:`<div class="permit-grid">${fields}</div>`}
+      <h3>作業條件及人員</h3>
+      ${type==='lifting'?'<section class="work-guide-banner"><strong>進場實際查核｜一機三證</strong><p>依適用法令及業主要求，查驗有效機具檢查合格證（適用時）、起重機操作人員資格及吊掛作業人員訓練／資格證明。核對原件、人機與效期，再填實際車號、規格、人員、工況及下方檢點。另確認原廠荷重表、總吊重、吊具與地盤支腿。未查驗或不符不得勾選合格。</p><p class="text-xs"><a href="https://www.wra.gov.tw/wralaw/Law_Content.aspx?n=9334&amp;s=10178&amp;sms=9191" target="_blank" rel="noopener noreferrer">參考：水利署施工規範第01574章</a>；依現場契約與法令適用。</p></section>':''}
+      ${equipment?equipment.html:`<div class="permit-grid">${fields}</div>`}
       ${compliance.html}
       ${type==='lifting' && !planId ? `<label>吊掛配置圖（拍照或上傳）<input ${originalDiagram?'':'required'} type="file" accept="image/*" name="diagram"></label>${imageSource(originalDiagram)?'<p>已保留草稿配置圖；可選擇新圖替換。</p><img alt="已保存草稿配置圖" style="max-height:180px;max-width:100%" src="'+imageSource(originalDiagram)+'">':''}` : ''}
       ${workGuidedLabel('現場防護措施與停工條件',`<textarea required name="controls" maxlength="650" rows="3" ${workHintAttributes('現場防護措施與停工條件')}>${esc(base.controls)}</textarea>`)}

@@ -16651,14 +16651,65 @@ function planCraneNumeric(value){
   const n=Number(text);
   return Number.isFinite(n)&&n>0&&n<=99999?text:'';
 }
+
+function isPlanCranePreliminary(row){
+  return row?.type==='lifting'&&row?.status==='draft'&&row.draftFields?.planCranePhase?.[0]==='planning';
+}
+const PLAN_CRANE_CERT_REQUIREMENT='依適用法令與業主要求，進場前核對機具檢查合格證（適用時）、起重機操作資格及吊掛作業人員訓練／資格證明，確認人機與有效資料一致；尚未查驗。';
+
+
+const PLAN_CRANE_PRELIM_FLOW=[
+  '預定作業時程（各階段實際日期、時間及負責人依工程填寫）',
+  '1. 進場前：與業主及工班確認時程、範圍、動線與文件準備，實施危害宣導。',
+  '2. 進場定位：依核對之動線引導車輛，安排定位、警戒隔離與交管。',
+  '3. 吊運前：依實際進場機具查驗一機三證、原廠荷重表、吊具、總吊重、支腿及地盤，確認適用許可與核准程序。',
+  '4. 吊運定位：依實際核准之工況與指定指揮作業，維持警戒；異常即停工。',
+  '5. 完工撤場：核對設備定位、工區復原及交接。'
+].join('\n');
+function planCranePreliminaryCargo(row){
+  const cargo=new Map();
+  for(const d of row.details||[]){if(d?.section!=='cargo'||!/^L[0-9]{2,4}$/.test(d.id||'')||typeof d.value!=='string')continue;if(!cargo.has(d.id))cargo.set(d.id,{});cargo.get(d.id)[d.key]=d.value;}
+  return new Map([...cargo].filter(([,g])=>g.name?.trim()||g['吊物重量（kg）']?.trim()||g.dimensions?.trim()));
+}
+function planCranePreliminaryCargoRows(row){
+  const esc=escapeHtml,line=(label,value)=>'<div><strong>'+esc(label)+'</strong><span>'+esc(value)+'</span></div>';
+  const cargo=planCranePreliminaryCargo(row),rows=[];
+  for(const [id,g] of cargo)rows.push(line('預定物料 '+id,[(g.name||'名稱待確認'),g.kind?'種類：'+g.kind:'',g.quantity?'預計數量：'+g.quantity+' 件':'',g['吊物重量（kg）']?'預計單件重量：'+g['吊物重量（kg）']+' kg':'重量待確認',g.dimensions?'尺寸／重心：'+g.dimensions:''].filter(Boolean).join('｜')+'（進場實際核對）'));
+  return rows.length?rows:[line('預定物料清單','尚未填寫；已知名稱、件數及重量可先登錄，進場確認。')];
+}
+function planCranePreliminaryRows(row){
+  const esc=escapeHtml,line=(label,value)=>'<div><strong>'+esc(label)+'</strong><span>'+esc(value)+'</span></div>';
+  const rows=[line('文件階段','預定吊車規劃｜待實際進場查驗；僅供事前規劃／紙本溝通，不是核准吊掛計畫或開工許可。'),
+    line('一機三證（進場查驗要求）',PLAN_CRANE_CERT_REQUIREMENT),
+    line('實際進場後補填','吊車型式與車號、操作／吊掛／指揮人員、實際吊物及總吊重、原廠荷重表、半徑與臂長、吊具及地盤支腿、配置與警戒；於現場吊掛許可實際查驗。依適用條件須先核准正式計畫者，仍應完成該程序。')];
+  const details=row.details||[],knownMachines=new Set(details.filter(x=>x.section==='machines'&&x.key==='name'&&typeof x.value==='string'&&x.value.trim()).map(x=>x.id)),knownCargo=planCranePreliminaryCargo(row);
+  const actual=details.filter(x=>x.section!=='cargo'&&!isPlanCranePlanningDetail(x)&&typeof x.value==='string'&&x.value.trim()&&
+    (!['kind','quantity'].includes(x.key))&&(x.key!=='machineRef'||knownMachines.has(x.ref))&&(x.key!=='cargoRef'||knownCargo.has(x.ref)));
+  if(actual.length)rows.push(line('已填實際明細','以下為已輸入但尚未完成查驗之資料；不代表合格。'),...actual.map(x=>line(x.label,x.value)));
+  return rows;
+}
 function bindPlanCraneDiagram(form,previous){
   const transport=form.querySelector('[data-work-transport-type="lifting"]');
   if(!transport||form.querySelector('[data-plan-crane-editor]'))return;
   const initial=planCranePlanningGroups(previous?.details||[]);
+  const phase=document.createElement('section');phase.className='work-transport-section';phase.dataset.planCranePhaseChooser='';
+  phase.innerHTML='<div class="work-transport-guide"><strong>吊車資料填寫方式</strong><p>尚未知道進場車型？預定規劃填噸級及施工範圍，已知物料可先登錄；詳細機具與工況留待進場查驗。原本已填資料會保留。</p><div class="permit-grid"><button type="button" class="permit-action" data-crane-phase="planning">預定規劃（待進場查驗）</button><button type="button" class="permit-action" data-crane-phase="actual">正式明細（已知實際機具）</button></div><input type="hidden" name="planCranePhase" value="actual"><p data-crane-phase-note role="status" class="text-xs"></p></div>';
+  transport.before(phase);
+  const phaseField=phase.querySelector('[name=planCranePhase]'),phaseNote=phase.querySelector('[data-crane-phase-note]'),submit=form.querySelector('[type=submit]');
+  let originalSubmitDisabled=!!submit?.disabled;
+  const preliminary=()=>phaseField.value==='planning';
+  const flowCard=document.createElement('section');flowCard.className='work-transport-section';flowCard.dataset.prelimCraneFlow='';
+  flowCard.innerHTML='<div class="work-transport-guide"><strong>第一步｜施工順序與吊掛動線檢討</strong><p>先確認作業起訖、車輛進場及站位、吊運起終點、警戒交管、周邊障礙與其他工班；必要時另附實際配置圖。示意圖不代替現場動線。</p><button type="button" class="permit-action" data-plan-crane-flow>加入預定施工流程範本</button></div><div data-prelim-crane-flow-fields></div>';
+  phase.after(flowCard);
+  const flowFields=flowCard.querySelector('[data-prelim-crane-flow-fields]');
+  
+  const moveFields=['procedure','controls','diagram'].map(key=>form.elements[key]?.closest('label')).filter(Boolean).map(el=>{const marker=document.createComment('plan preliminary original position');el.before(marker);return {el,marker};});
   const panel=document.createElement('section');
   panel.className='work-transport-section';panel.dataset.planCraneEditor='';
   panel.innerHTML='<div class="work-transport-guide"><strong>吊車作業範圍通用示意圖（選用）</strong><p>填寫概略吊車噸級及預計施工範圍即可生成規劃示意；半徑、吊升高度可選填。圖形不按比例、不含荷重曲線或能力判定，不是原廠荷重表、配置圖或開工許可。</p><p>仍須另依實際機型、原廠荷重表及適用工況（臂長、半徑、支腿／地盤、實際吊重等）完成原有明細、配置圖及查核。</p></div><div data-plan-crane-list></div>';
   transport.after(panel);
+  const guide=panel.querySelector('.work-transport-guide'),detailGuide=guide.innerHTML;
+  const simpleGuide='<strong>預定吊車規劃</strong><p>只填預計吊車噸級及施工範圍。可先存草稿，再於紀錄下載 A4；未查驗前不得視為核准作業。</p><p><b>一機三證：</b>'+escapeHtml(PLAN_CRANE_CERT_REQUIREMENT)+'</p><button type="button" class="permit-action primary" data-plan-crane-add>新增預定吊車</button>';
   const list=panel.querySelector('[data-plan-crane-list]');
   const machineCards=()=>[...transport.querySelectorAll('[data-transport-card="machines"]')].filter(c=>/^M[0-9]{2,4}$/.test(c.dataset.transportId||''));
   const editorFor=id=>[...list.children].find(c=>c.dataset.planCraneMachine===id);
@@ -16668,7 +16719,7 @@ function bindPlanCraneDiagram(form,previous){
     card.dataset.planCraneEnabled=enabled?'1':'0';
     button.textContent=enabled?'移除通用示意圖':'加入通用示意圖';button.setAttribute('aria-expanded',String(enabled));
     if(!enabled){area.replaceChildren();return;}
-    const num=(key,required=false)=>'<label class="work-guided-label">'+escapeHtml(PLAN_CRANE_LABELS[key])+'<input data-plan-crane-input="'+key+'" name="planCrane'+card.dataset.planCraneMachine+key+'" type="number" inputmode="decimal" min="0.001" max="99999" step="any" '+(required?'required ':'')+'placeholder="'+(key==='tonnage'?'例：50':'非實際值可留白')+'"></label>';
+    const num=(key,required=false)=>'<label class="work-guided-label">'+escapeHtml(PLAN_CRANE_LABELS[key])+'<input data-plan-crane-input="'+key+'" name="planCrane'+card.dataset.planCraneMachine+key+'" type="number" inputmode="decimal" min="0.001" max="99999" step="any" '+(required?'required ':'data-crane-optional-estimate ')+'placeholder="'+(key==='tonnage'?'例：50':'非實際值可留白')+'"></label>';
     area.innerHTML='<div class="permit-grid">'+num('tonnage',true)+
       '<label class="work-guided-label work-field-long">'+escapeHtml(PLAN_CRANE_LABELS.scope)+'<textarea data-plan-crane-input="scope" name="planCrane'+card.dataset.planCraneMachine+'scope" required maxlength="180" rows="2" placeholder="例：A區設備吊運，由卸貨區至預計安置點"></textarea></label>'+
       num('radius')+num('height')+'</div><p class="text-xs">此處數值為概估，不會帶入既有工況半徑、額定荷重或安全判定。</p>';
@@ -16685,10 +16736,11 @@ function bindPlanCraneDiagram(form,previous){
       let card=editorFor(id);
       if(!card){
         card=document.createElement('div');card.className='work-transport-card';
-        card.dataset.planCraneMachine=id;card.innerHTML='<div class="work-transport-body"><div class="work-transport-bar"><strong data-plan-crane-name></strong><button type="button" class="permit-action" data-plan-crane-toggle></button></div><div data-plan-crane-fields></div></div>';
+        card.dataset.planCraneMachine=id;card.innerHTML='<div class="work-transport-body"><div class="work-transport-bar"><strong data-plan-crane-name></strong><button type="button" class="permit-action" data-plan-crane-toggle></button><button type="button" class="permit-action" data-prelim-crane-remove hidden>移除此預定吊車</button></div><div data-plan-crane-fields></div></div>';
         list.append(card);
         const old=initial.get(id);
         setEnabled(card,!!old,old||{});
+        card.querySelector('[data-prelim-crane-remove]').onclick=()=>{if(preliminary()&&!form.inert){machine.querySelector('[data-transport-remove]')?.click();refresh();form.dispatchEvent(new Event('input',{bubbles:true}));}};
         card.querySelector('[data-plan-crane-toggle]').onclick=()=>{
           const on=card.dataset.planCraneEnabled==='1';
           if(on&&Object.values(getValues(card)).some(v=>v.trim())&&!confirm('移除此機具通用作業範圍示意及其規劃資料？原機具、工況明細及配置圖不受影響。'))return;
@@ -16696,12 +16748,61 @@ function bindPlanCraneDiagram(form,previous){
           form.dispatchEvent(new Event('input',{bubbles:true}));
         };
       }
+      if(preliminary()&&card.dataset.planCraneEnabled!=='1')setEnabled(card,true);
+      const toggle=card.querySelector('[data-plan-crane-toggle]');
+      toggle.hidden=preliminary();toggle.style.display=preliminary()?'none':'';
+      const remove=card.querySelector('[data-prelim-crane-remove]'),showRemove=preliminary()&&cards.length>1;
+      if(remove){remove.hidden=!showRemove;remove.style.display=showRemove?'':'none';}
+      for(const el of card.querySelectorAll('[data-plan-crane-input=radius],[data-plan-crane-input=height]')){
+        const label=el.closest('label'),hide=preliminary()&&!String(el.value||'').trim();
+        label.hidden=hide;label.style.display=hide?'none':'';
+      }
       const heading=machine.querySelector('[data-transport-heading]')?.textContent||id;
       const el=card.querySelector('[data-plan-crane-name]');
-      if(el.textContent!==heading)el.textContent=heading;
+      const display=preliminary()&&heading.includes('尚未命名')?id+'｜預定吊車':heading;
+      if(el.textContent!==display)el.textContent=display;
     }
   };
-  refresh();
+  const setPhase=(mode,notify=true)=>{
+    const next=mode==='planning'?'planning':'actual',was=preliminary();
+    phaseField.value=next;const simple=preliminary();
+    
+    
+    
+    transport.hidden=false;transport.style.display='';
+    const transportGuide=transport.querySelector(':scope > .work-transport-guide');
+    if(transportGuide){transportGuide.hidden=simple;transportGuide.style.display=simple?'none':'';}
+    for(const section of transport.querySelectorAll(':scope > [data-transport-section]')){
+      const hide=simple&&section.dataset.transportSection!=='cargo';section.hidden=hide;section.style.display=hide?'none':'';
+    }
+    flowCard.hidden=!simple;flowCard.style.display=simple?'':'none';
+    if(simple){for(const {el} of moveFields)if(el.parentElement!==flowFields)flowFields.append(el);transport.after(panel);}
+    else{for(const {el,marker} of moveFields)if(marker.nextSibling!==el)marker.after(el);transport.after(panel);}
+    guide.innerHTML=simple?simpleGuide:detailGuide;
+    for(const b of phase.querySelectorAll('[data-crane-phase]')){
+      b.setAttribute('aria-pressed',String(b.dataset.cranePhase===next));b.classList.toggle('primary',b.dataset.cranePhase===next);
+    }
+    if(submit){if(simple){if(!was)originalSubmitDisabled=submit.disabled;submit.disabled=true;}else if(was)submit.disabled=originalSubmitDisabled;}
+    phaseNote.textContent=simple?'預定規劃可儲存草稿及輸出規劃 A4；正式計畫送審需切回明細。進場後可從草稿另建獨立吊掛許可。':'已知實際機具後填妥原有機具、吊物與工況，依現場查核後正式送審。';
+    refresh();if(notify)form.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  phase.querySelectorAll('[data-crane-phase]').forEach(b=>b.onclick=()=>{if(!form.inert)setPhase(b.dataset.cranePhase);});
+  guide.addEventListener('click',e=>{
+    if(!preliminary()||form.inert)return;
+    if(e.target.closest('[data-plan-crane-add]')){
+      const add=transport.querySelector('[data-transport-add=machines]');
+      if(add&&!add.disabled){add.click();refresh();form.dispatchEvent(new Event('input',{bubbles:true}));}
+    }
+  });
+  flowCard.addEventListener('click',e=>{
+    if(!preliminary()||form.inert||!e.target.closest('[data-plan-crane-flow]'))return;
+      const field=form.elements.procedure;if(!field)return;
+      if(field.value.includes(PLAN_CRANE_PRELIM_FLOW)){showToast('此預定流程範本已加入，可直接編輯。','info');field.focus();return;}
+      const next=(field.value.trimEnd()?field.value.trimEnd()+'\n\n':'')+PLAN_CRANE_PRELIM_FLOW;
+      if(next.length>field.maxLength){showToast('施工程序欄位空間不足，原文字已保留。請先整理內容。','warning');return;}
+      field.value=next;field.dispatchEvent(new Event('input',{bubbles:true}));field.focus();field.scrollIntoView({block:'center',behavior:'auto'});
+  });
+  setPhase(isPlanCranePreliminary(previous)?'planning':'actual',false);
   const machineList=transport.querySelector('[data-transport-section="machines"] [data-transport-list]');
   const observer=new MutationObserver(refresh);
   if(machineList)observer.observe(machineList,{childList:true});
@@ -16750,17 +16851,17 @@ function planCraneSketchSvg(){
 }
 function planCraneDiagramRows(row){
   if(row?.type!=='lifting')return [];
-  const esc=escapeHtml,groups=planCranePlanningGroups(row.details);
+  const esc=escapeHtml,groups=planCranePlanningGroups(row.details),preliminary=isPlanCranePreliminary(row);
   const number=(v,unit)=>planCraneNumeric(v)?esc(planCraneNumeric(v))+' '+unit:'未填／待確認';
   const cell=(caption,value)=>'<div style="padding:7px 10px;border:1px solid #d2dee8;background:#f8fbfc;min-width:0"><span style="display:block;color:#526a78;font-size:13px">'+esc(caption)+'</span><span style="font-weight:700;overflow-wrap:anywhere">'+value+'</span></div>';
   return [...groups].map(([id,g])=>
     '<div class="plan-image plan-crane-diagram" data-plan-crane-sheet="'+esc(id)+'" style="display:block">'+
-      '<strong> '+esc(id)+'｜'+esc(g.name||'未命名機具')+'｜吊車作業範圍通用示意</strong>'+
+      '<strong> '+esc(id)+'｜'+esc(g.name||(preliminary?'預定吊車':'未命名機具'))+'｜吊車作業範圍通用示意</strong>'+
       '<div style="padding:9px 11px;white-space:normal;overflow-wrap:anywhere">'+
       '<div style="padding:8px 10px;background:#fff5db;border:1px solid #d4aa5b;color:#704b13;font-weight:700;margin-bottom:8px">僅供規劃溝通｜圖形非比例・非機型荷重／作業能力圖・不得據以核准或吊掛</div>'+
-      '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:7px">'+
+      '<div style="display:grid;grid-template-columns:repeat('+(preliminary?1+Number(!!g.radius)+Number(!!g.height):3)+',minmax(0,1fr));gap:6px;margin-bottom:7px">'+
       cell('概估吊車噸級（非額定荷重）',number(g.tonnage,'t'))+
-      cell('概估水平作業半徑',number(g.radius,'m'))+cell('概估吊升高度',number(g.height,'m'))+'</div>'+
+      (!preliminary||g.radius?cell('概估水平作業半徑',number(g.radius,'m')):'')+(!preliminary||g.height?cell('概估吊升高度',number(g.height,'m')):'')+'</div>'+
       '<div style="padding:7px 10px;border:1px solid #d2dee8;background:#f8fbfc;margin-bottom:8px;white-space:pre-line"><span style="font-weight:700">預計施工範圍／吊運區域：</span>'+esc(g.scope||'未填／待確認')+'</div>'+
       planCraneSketchSvg()+
       '<p style="margin:8px 0 0;font-size:13px;color:#34505e">實際吊掛前應依實際機型及有效原廠荷重表，核對吊臂、半徑、支腿／地盤、吊具及總吊重、施工配置與相關查核；本示意不取代原計畫明細、實際配置圖，也不代表安全警戒距離。</p></div></div>');
@@ -17071,11 +17172,12 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       const deletable=row.status==='draft'&&canEdit&&row.author===ent.user?.uid&&row.submittedBy===ent.user?.email;
       return `<div class="permit-row${deletable?' draft-delete-card':''}">${deletable?draftDeleteButton('plan',row.id):''}<div class="plan-meta"><strong>${esc(name(row))} · ${esc(row.task)}</strong>
         <small>${esc(row.id)} ｜ ${esc(row.contractor)} ｜ ${esc(row.location)}</small>
-        <small>${esc(row.period)} ｜ ${esc(statuses[row.status])}</small></div>
+        <small>${esc(row.period)} ｜ ${esc(statuses[row.status])}${isPlanCranePreliminary(row)?'・預定吊車規劃（待查驗）':''}</small></div>
         ${row.status==='draft'&&canEdit&&row.author===ent.user?.uid?action('繼續編輯',`workPermits.plans.edit('${row.type}','${id}')`):''}
         ${action(review?'檢視與審核':'檢視計畫',`workPermits.plans.view('${id}')`)}
         ${row.status==='draft'?'':action('一鍵送審包 ZIP',`workPermits.plans.submissionPackage('${id}')`,true)}
         ${action('預覽 A4',`workPermits.plans.pdf('${id}',true)`)}${action('A4 PDF',`workPermits.plans.pdf('${id}')`)}
+        ${deletable&&isPlanCranePreliminary(row)?action('開現場吊掛許可（規劃參考）',`workPermits.plans.issuePreliminary('${id}')`,true):''}
         ${canEdit && !row.successor && ['approved','rejected'].includes(row.status) ?
           action('建立新版',`workPermits.plans.edit('${row.type}','${id}')`) : ''}
         ${canEdit && row.status==='approved' ? (row.type==='article213' ? action('帶入 TBM',`workPermits.plans.issue('${id}')`,true) : action('產生作業許可',`workPermits.plans.issue('${id}')`,true)):''}</div>`;
@@ -17197,7 +17299,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       const data=new FormData(form),value=key=>String(data.get(key)||'').trim(),snapshot=draftSnapshot(form);
       const attachments=data.has('removeFiles')?[]:(previous?.attachments||[]);
       const row={...Object.fromEntries(['task','location','contractor','period','manager','recipient','controls','criteria','procedure','emergency'].map(k=>[k,value(k)])),
-        id,type,title,project:project.name,client:project.client||'',status:'draft',details:readDetails(data),
+        id,type,title,project:project.name,client:project.client||'',status:'draft',details:readDetails(data),draftFields:snapshot.draftFields,
         risks:encodeWorkPlanRiskRows(draftRiskValues(snapshot)),riskChecks:data.getAll('riskStatus'),riskMethod:data.get('riskMethod'),
         recipient:recipient||value('recipient'),reason:value('reason')||'初版',planner:user.name||'',submittedBy:user.email,
         submittedAt:previous?.submittedAt||'尚未儲存',plannerInk:'',diagram:await livePreviewImage(data.get('diagram'),previous?.diagram,compressInspectionPhoto),
@@ -17257,6 +17359,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const persistPlan=async(data,ink,snapshot=null)=>{
         const imported=source() || draft?.draftSource;
         const isDraft=!!snapshot;
+        if(!isDraft&&type==='lifting'&&data.get('planCranePhase')==='planning')throw Error('預定吊車規劃不可正式送審；請先切換正式明細並完成實際查驗。');
         const value = key=>String(data.get(key)||'').trim();
         const {entries,...ratings}=isDraft?{entries:draftRiskValues(snapshot),riskMethod:data.get('riskMethod')}:workRiskParse(data,riskLabels);
         const details = [...(equipment?equipment.read(data,!isDraft):labels.map((label,i)=>({label,value:value('detail'+i)}))),...compliance.read(form,!isDraft)];
@@ -17410,15 +17513,20 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       `<div class="plan-image"><strong>${esc(label)}</strong><img src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
     const signatureLine = (label,url) => imageSource(url) ?
       `<div><strong>${esc(label)}</strong><img style="max-height:72px" src="${imageSource(url)}" alt="${esc(label)}"></div>` : '';
+    const preliminary=isPlanCranePreliminary(row);
     return [
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
-        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(row.reusedSourceId?[line('文字資料來源（非核准）',noticeDisplayCode(row.reusedSourceId))]:[])]],
-      ['施工流程與配置', [...workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]],
+        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(preliminary?[line('規劃狀態','預定規劃，待實際機具進場查驗；非核准吊掛計畫或開工許可')]:[]),...(row.reusedSourceId?[line('文字資料來源（非核准）',noticeDisplayCode(row.reusedSourceId))]:[])]],
+      ...(preliminary?[
+        ['施工流程與動線檢討',[line('預定施工程序與時程',row.procedure||'尚待填寫'),line('動線、警戒與停工條件',row.controls||'尚待確認'),image('進場路線／吊掛動線及現場配置圖',row.diagram)||line('實際動線及配置圖','尚未附圖，須依現場完成路線、站位、警戒、障礙及交叉作業檢討；通用示意不得代替。')]],
+        ['預定物料清單',planCranePreliminaryCargoRows(row)]
+      ]:[['施工流程與配置', [...workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]]]),
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...workPlanRiskRows(row).map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
-      ['緊急應變與配置圖',[...planEmergencyDiagramRows(row),image('現場配置圖',row.diagram)]],
+      ...(preliminary?[['預定吊車及進場查驗',[...planCranePreliminaryRows(row),...planCraneDiagramRows(row)]]]:[]),
+      [preliminary?'緊急應變與演練':'緊急應變與配置圖',[...planEmergencyDiagramRows(row),...(preliminary?[]:[image('現場配置圖',row.diagram)])]],
       ['附件',((row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
         line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : (row.previewFiles?.length?[]:[line('附件','無補充附件')])).concat((row.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),(row.previewPhotos||[]).map((url,i)=>image('本次選取的照片 '+(i+1)+'（尚未儲存）',url)))],
       ['簽核紀錄',[...(paper?[]:[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt)]),signatureLine('編製人簽名',row.plannerInk),
@@ -17687,6 +17795,24 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     finally{packaging=false;}
   }
 
+  let openingPreliminary=false;
+  async function issuePreliminary(id){
+    const p=getProj(),u=ent.user,chosen=find(id);
+    const current=()=>writable(getProj())&&getProj()?.id===p?.id&&ent.user?.uid===u?.uid&&ent.user?.email===u?.email&&!window.switchingWorkspace;
+    const owns=row=>row?.author===u?.uid&&row?.submittedBy===u?.email;
+    if(openingPreliminary||!current()||!isPlanCranePreliminary(chosen)||!owns(chosen))return;
+    openingPreliminary=true;
+    try{
+      const snap=await getDb().collection('projects').doc(p.id).collection('plans').doc(id).get({source:'server'}),fresh=snap.data();
+      if(!current()||!snap.exists||snap.metadata?.fromCache||snap.metadata?.hasPendingWrites||fresh?.id!==id||!owns(fresh)||!isPlanCranePreliminary(fresh))
+        throw Error('預定規劃草稿已變更或尚未同步，請重新開啟。');
+      const groups=planCranePlanningGroups(fresh.details);
+      if(!fresh.task?.trim()||!fresh.location?.trim()||!groups.size||[...groups.values()].some(g=>!planCraneNumeric(g.tonnage)||!g.scope?.trim()))throw Error('請先完成規劃工項、地點及各台預計吊車噸級與施工範圍。');
+      const suffix='\n（預定規劃參考：'+id+'；非核准計畫）',task=String(fresh.task);
+      openPermit('lifting',null,null,false,{id,task:task.length+suffix.length<=650?task+suffix:task,location:fresh.location,contractor:fresh.contractor||'',summary:[...groups].map(([key,g])=>key+'｜概估 '+g.tonnage+' t｜'+g.scope).join('\n')});
+    }catch(e){showToast('開啟吊掛許可失敗：'+e.message,'error');}
+    finally{openingPreliminary=false;}
+  }
   function issue(id) {
     const row = find(id);
     if (row?.status==='approved') {
@@ -17694,7 +17820,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       openPermit(row.type,row);
     }
   }
-  return {panel,edit,view,pdf,issue,quickSelected,downloadAttachment,submissionPackage,buildPlanPdfBlob};
+  return {panel,edit,view,pdf,issue,issuePreliminary,quickSelected,downloadAttachment,submissionPackage,buildPlanPdfBlob};
 }
 
 
@@ -20247,7 +20373,7 @@ const PERMIT_TYPES = {
   lifting: {
     title: '吊掛作業許可單', icon: 'fa-truck-ramp-box',
     fields: ['吊物名稱及尺寸', '吊物重量（kg）', '起重機型式、規格及車號', '作業半徑（m）', '吊臂長度（m）', '該工況額定荷重（kg）', '含吊具總吊重（kg）', '吊索與吊具規格及檢查結果', '起重機操作人員', '吊掛人員', '指揮人員', '地面承載與支撐方式', '吊掛路徑、警戒範圍及指揮信號'],
-    checks: ['已依實際工況查核荷重表、吊重及吊具', '已查驗機具、人員資格、支腿及地面承載', '已劃設警戒區並確認吊運路徑及指揮信號'],
+    checks: ['已依實際工況查核荷重表、吊重及吊具', '已依適用法令及業主要求查驗一機三證、人機一致、支腿及地面承載', '已劃設警戒區並確認吊運路徑及指揮信號'],
   },
   height: {
     title: '高架作業許可單', icon: 'fa-helmet-safety',
@@ -20682,7 +20808,7 @@ const WORK_FIELD_GUIDANCE = {
   "改版原因及變更範圍": "例：作業範圍、工具、天候或人員變更；說明哪些內容須重評。",
   "吊物名稱及尺寸": "例：AHU-01；依設備圖填長×寬×高與單位。",
   "吊物重量（kg）": "依設備銘牌、出貨資料或量測紀錄填實際重量 kg。",
-  "起重機型式、規格及車號": "填實際型式、廠牌型號、車號／機號及規格，核對檢查資料。",
+  "起重機型式、規格及車號": "填實際型式、廠牌型號、車號／機號及規格；核對適用檢查證明，記錄其編號及效期。",
   "作業半徑（m）": "依吊裝計畫與實際工況核對作業半徑 m，不以目測猜填。",
   "吊臂長度（m）": "依實際吊機配置及荷重表資料填 m。",
   "該工況額定荷重（kg）": "依設備荷重表核對半徑、臂長及實際配置對應額定荷重 kg；非吊車名目噸數。",
@@ -21092,18 +21218,20 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
           (files.length?'已選：'+files.map(f=>f.name).join('、'):'')+(refs.size?' 已引用 '+refs.size+' 份資格台帳 PDF。':'');
         if(fileList && fileList.textContent!==description)fileList.textContent=description;
       }
+      const planning=form.elements.planCranePhase?.value==='planning';
       const required=[...form.querySelectorAll('input[required],textarea[required],select[required]')]
-        .filter(el=>!el.disabled && (el.getClientRects().length||el.closest('[data-transport-card]')));
-      const signatures=[...form.querySelectorAll('canvas')];
+        .filter(el=>!el.disabled && !(planning&&(el.closest('[data-work-transport-type="lifting"]')||el.name==='diagram')) && (el.getClientRects().length||el.closest('[data-transport-card]')));
+      const signatures=planning?[]:[...form.querySelectorAll('canvas')];
       missing=required.filter(el=>!el.validity.valid || (!['file','checkbox','radio'].includes(el.type)&&!el.value.trim()));
       missing.push(...signatures.filter(el=>el.dataset.ink!=='true'));
       const total=required.length+signatures.length;
-      const text=`必填項目 ${total-missing.length}/${total}`;
+      const text=planning?`規劃填寫 ${total-missing.length}/${total}（非查驗）`:`必填項目 ${total-missing.length}/${total}`;
       if(progress.textContent!==text)progress.textContent=text;
       next.disabled=missing.length===0;
       const warnings=[];
       if(fileWarning)warnings.push(fileWarning);
-      const credentials=[...form.querySelectorAll('[data-person-part=credential]')];
+      const credentials=planning?[]:[...form.querySelectorAll('[data-person-part=credential]')];
+      if(planning)warnings.push('預定機具尚未查驗；實際一機三證、工況及原廠荷重表須於進場確認。');
       if(credentials.some(el=>!el.value.trim()))warnings.push('有資格證明編號未填；適用時請補登或附有效資格文件。');
       if(credentials.length && attachmentCount===0)warnings.push('尚未附機具或人員資格佐證；請依業主及實際作業要求檢附。');
       const editor=form.querySelector('[data-work-equipment-type="lifting"]');
@@ -21231,7 +21359,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       catch(e){form.querySelector('[role=alert]').textContent=e.message;return;}
       form.inert = true;
       try {
-        for (const [key,value] of values) if (key !== 'result' && typeof value === 'string' && !value.trim()) throw Error('請填妥所有欄位');
+        for (const [key,value] of values) {
+          const optionalCraneEstimate=/^planCraneM[0-9]{2,4}(radius|height)$/.test(key)&&form.elements[key]?.hasAttribute('data-crane-optional-estimate');
+          if (key !== 'result' && !optionalCraneEstimate && typeof value === 'string' && !value.trim()) throw Error('請填妥所有欄位');
+        }
         await save(values, ink);
         modal.close();
       } catch(e) {
@@ -21325,10 +21456,10 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
     finally{resuming=false;}
   }
 
-  function open(type, plan = null, draft = null, stalePlan=false) {
+  function open(type, plan = null, draft = null, stalePlan=false, preliminary=null) {
     const p = getProj(), user = ent.user;
     if (!samePermitAccount(p,user) || !Object.hasOwn(PERMIT_TYPES,type) || (draft&&!ownDraft(draft,user))) return;
-    const spec = PERMIT_TYPES[type],title=draft?.title||spec.title,planId=draft?.planId||plan?.id||'',base=draft||plan||{};
+    const spec = PERMIT_TYPES[type],title=draft?.title||spec.title,planId=draft?.planId||plan?.id||'',base=draft||plan||(type==='lifting'&&preliminary?{task:preliminary.task,location:preliminary.location,contractor:preliminary.contractor}:{});
     const id = draft?.id || (type === 'hotwork' ? 'HW' : type === 'lifting' ? 'LT' : 'WP') + '-' + generateMeetingKey();
     const fields = spec.fields.map((label,i)=>field('item'+i,label,base.details?.find(item=>item.label===label)?.value || '',/（kg|（m）/.test(label)?'number':'text')).join('');
     const sourceDetails=workSafetyBaseDetails(base.details);
@@ -21341,11 +21472,14 @@ function createWorkPermits({ent, getProj, getDb, withProject, isPmOrAdmin, isArc
       ${draft?'<p class="work-guide-banner">未送審草稿。上次填寫內容已帶回；任何簽名不會沿用，需重新親簽。先前的檢點選項只供參考，請重新逐項核對。</p>':''}
       ${planId ? `<strong>依據核准計畫 ${esc(planId)}</strong><p>此表沿用計畫資料，不代表已查驗。請核對當日實際人員、機具、數值與條件；不符核准範圍時應先修訂評估及計畫，再送審許可。</p>` : ''}
       ${stalePlan?'<p class="work-guide-banner">原計畫尚未確認為現行核准版本，本草稿可繼續保存，但不可送審。請先確認最新核准計畫；必要時從新版計畫另開許可。</p>':''}
+      ${type==='lifting'&&preliminary&&!planId?`<section class="work-guide-banner" data-preliminary-permit-reference><strong>預定規劃參考 ${esc(preliminary.id)}｜獨立吊掛許可（非核准計畫帶入）</strong><p style="white-space:pre-line">${esc(preliminary.summary)}</p><p>只帶入基本作業資料；不帶入或推算實際吊車、額定荷重、工況、資格或檢點結果。依適用法令或業主要求須先核准正式計畫者，仍應先完成。</p></section>`:''}
       <div class="permit-grid">${field('task','作業內容',base.task)}${field('location','作業地點',base.location)}
       ${field('contractor','承攬廠商',draft?base.contractor:(base.contractor||p.contractors?.[0]||''))}${field('applicant','申請人',draft?base.applicant:user.name)}
       ${field('date','作業日期',draft?base.date:getLocalDateString(),'date')}
       ${field('start','有效起始時間',draft?base.start:'','time')}${field('end','有效截止時間（同日）',draft?base.end:'','time')}</div>
-      <h3>作業條件及人員</h3>${equipment?equipment.html:`<div class="permit-grid">${fields}</div>`}
+      <h3>作業條件及人員</h3>
+      ${type==='lifting'?'<section class="work-guide-banner"><strong>進場實際查核｜一機三證</strong><p>依適用法令及業主要求，查驗有效機具檢查合格證（適用時）、起重機操作人員資格及吊掛作業人員訓練／資格證明。核對原件、人機與效期，再填實際車號、規格、人員、工況及下方檢點。另確認原廠荷重表、總吊重、吊具與地盤支腿。未查驗或不符不得勾選合格。</p><p class="text-xs"><a href="https://www.wra.gov.tw/wralaw/Law_Content.aspx?n=9334&amp;s=10178&amp;sms=9191" target="_blank" rel="noopener noreferrer">參考：水利署施工規範第01574章</a>；依現場契約與法令適用。</p></section>':''}
+      ${equipment?equipment.html:`<div class="permit-grid">${fields}</div>`}
       ${compliance.html}
       ${type==='lifting' && !planId ? `<label>吊掛配置圖（拍照或上傳）<input ${originalDiagram?'':'required'} type="file" accept="image/*" name="diagram"></label>${imageSource(originalDiagram)?'<p>已保留草稿配置圖；可選擇新圖替換。</p><img alt="已保存草稿配置圖" style="max-height:180px;max-width:100%" src="'+imageSource(originalDiagram)+'">':''}` : ''}
       ${workGuidedLabel('現場防護措施與停工條件',`<textarea required name="controls" maxlength="650" rows="3" ${workHintAttributes('現場防護措施與停工條件')}>${esc(base.controls)}</textarea>`)}
