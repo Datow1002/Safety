@@ -455,7 +455,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     const labels = [...PERMIT_TYPES[type].fields,...specific];
     const equipment=hasWorkEquipment(type)?workTransportEditor(type,labels,'detail',workSafetyBaseDetails(previous?.details),field,false,!!draft):null;
     const compliance=workSafetyCompliance(type,'plan',previous?.details||[]);
-    const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="650" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
+    const area = (key,label)=>workGuidedLabel(label,`<textarea required name="${key}" rows="3" maxlength="${key==='emergency'?1800:650}" ${workHintAttributes(label)}>${esc(previous?.[key])}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       ${!predecessor?workSourcePicker(ent,'plan'):''}
       <div class="permit-grid">${field('task','作業名稱',previous?.task)}
@@ -505,6 +505,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
           planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:isDraft?'':ink('planner'),
           diagram:data.get('diagram').size ? await compressInspectionPhoto(data.get('diagram')) : previous?.diagram||'',
           attachments:prepared.attachments,...(imported?{reusedSourceId:imported.id,reusedSourceType:imported.type}:previous?.reusedSourceId?{reusedSourceId:previous.reusedSourceId,reusedSourceType:previous.reusedSourceType}:{})};
+        if (!isDraft)validatePlanEmergencyTemplate(row.emergency);
         if (!isDraft&&!row.diagram) throw Error('請上傳配置圖');
         if(isDraft)Object.assign(row,snapshot,{submittedAt:draft?.submittedAt||row.submittedAt,draftPrevious:predecessor?{id:predecessor.id,status:predecessor.status}:null,draftSource:imported?{id:imported.id,type:imported.type,draftSignature:imported.draftSignature||workSourceSignature(imported)}:null});
         await save(project,user,id,row,predecessor,false,prepared.chunks,imported,draft);
@@ -529,7 +530,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       };
     }});
     restoreDraft(form,draft);
-    bindPlanEmergencyDiagram(form);
+    bindPlanEmergencyDiagram(form,type);
     if(type==='lifting')bindPlanCraneDiagram(form,previous);
     compliance.bind(form);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
@@ -582,7 +583,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     // Retain text when revising, but require a fresh rating and control check.
     const risks = previous ? workPlanRiskRows(previous).map(r=>[r[0],r[1],'',r[3],'',r[5]]) :
       presets.flatMap(p=>p.hazards.map((hazard,i)=>[p.name,hazard,'',p.measures[i],'',user.name]));
-    const area = (key,label,value='')=>workGuidedLabel(label,`<textarea required name="${key}" rows="2" maxlength="650" ${workHintAttributes(label)}>${esc(value)}</textarea>`);
+    const area = (key,label,value='')=>workGuidedLabel(label,`<textarea required name="${key}" rows="2" maxlength="${key==='emergency'?1800:650}" ${workHintAttributes(label)}>${esc(value)}</textarea>`);
     const form = dialog(title,`<p>${esc(project.name)} ｜ ${esc(id)}</p>
       <p>可採 3×3 參考矩陣選擇可能性與嚴重度，自動計算風險；也可依公司準則手動分級。任何分數均不表示允許開工。</p>
       <div class="permit-grid">${field('task','作業名稱',previous?.task || presets.map(p=>p.name).join('、'))}
@@ -623,12 +624,13 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
           planner:user.name,submittedBy:user.email,submittedAt:new Date().toISOString(),plannerInk:isDraft?'':ink('planner'),
           diagram:data.get('diagram')?.size?await compressInspectionPhoto(data.get('diagram')):previous?.diagram||'',
           attachments:prepared.attachments};
+        if(!isDraft)validatePlanEmergencyTemplate(row.emergency);
         if(isDraft)Object.assign(row,snapshot,{submittedAt:draft?.submittedAt||row.submittedAt,draftPrevious:predecessor?{id:predecessor.id,status:predecessor.status}:null});
         await save(project,user,id,row,predecessor,false,prepared.chunks,null,draft);
       };
     workRiskBind(form,quickRiskLine);
     restoreDraft(form,draft);
-    bindPlanEmergencyDiagram(form);
+    bindPlanEmergencyDiagram(form,'article213',presets);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistArticle(data,null,snapshot));
     bindWorkPlanExample(form,'article213',presets);
