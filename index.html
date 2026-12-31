@@ -401,6 +401,9 @@ img,video{
 .collapse{
   visibility:collapse;
 }
+.static{
+  position:static;
+}
 .fixed{
   position:fixed;
 }
@@ -4457,6 +4460,15 @@ html[data-font-scale]:not([data-font-scale=auto]) .field-form-modal .permit-bar 
 .work-paper-preview-header p,.work-paper-preview-status{font-size:.75rem;color:#46657a}
 .work-paper-preview-status{padding:8px 12px}
 .work-paper-preview-dialog > .work-live-pages{padding-bottom:16px}
+.workbench-doc-button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:0;overflow-wrap:anywhere}
+.workbench-doc-badges,.workbench-doc-legend{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px 8px;line-height:1.45}
+.workbench-doc-legend{justify-content:flex-start;margin-top:6px}
+.workbench-doc-state{font-weight:700;font-size:max(12px,.76rem);white-space:normal;overflow-wrap:anywhere}
+.workbench-doc-state.state-complete{color:#087047}
+.workbench-doc-state.state-incomplete{color:#b42318}
+.workbench-doc-state.state-editing{color:#925600}
+.workbench-doc-state.state-history,.workbench-doc-state.state-unknown,.workbench-doc-state.state-none{color:#5a6874}
+html[data-font-scale]:not([data-font-scale=auto]) .workbench-doc-state{font-size:max(13px,.85rem)}
 .a4-paper{
   justify-content:space-between;
   padding:24px 28px;
@@ -16371,6 +16383,290 @@ function bindReadOnlyWorkExample(form,openExample){
 }
 
 
+
+const PLAN_EMERGENCY_START='【緊急應變流程圖 v1】';
+const PLAN_EMERGENCY_END='【緊急應變流程圖結束】';
+const PLAN_EMERGENCY_FIELDS=[
+  ['site','現場通報人及電話',64,true,'例：工地主任／工安姓名、實際聯絡電話'],
+  ['owner','業主／承攬窗口及電話',64,false,'依本專案通報對象填寫'],
+  ['target','內部通知目標時間',30,false,'例如：立即；不得延後救援或法定通報'],
+  ['rescue','急救／救援分工',64,true,'依現場編組填負責人與實際處置'],
+  ['route','撤離集合點／救援送醫動線',80,true,'實際集合點、救護車進出動線及送醫安排'],
+  ['branch','設備／事件／人員處置分工',70,true,'填各類異常處置人員、隔離及救援方式'],
+  ['follow','調查改善及回報安排',64,true,'填實際調查人員、改善、回報及複核安排']
+];
+const PLAN_EMERGENCY_LEGAL='死亡、罹災三人以上、罹災一人以上且經醫療機構診斷需住院治療，或中央主管機關指定之職災，雇主應自明知或可得而知起八小時內向轄區勞動檢查機構通報。除必要急救、搶救外，法定通報災害未經司法機關或勞檢機構許可，不得移動或破壞現場。';
+function planEmergencyParse(value){
+  const raw=String(value??'').replace(/\r\n/g,'\n');
+  const lines=raw.split('\n'), first=lines.indexOf(PLAN_EMERGENCY_START);
+  if(first<0||first!==lines.lastIndexOf(PLAN_EMERGENCY_START))return null;
+  const last=first+PLAN_EMERGENCY_FIELDS.length+1;
+  if(lines[last]!==PLAN_EMERGENCY_END||last!==lines.lastIndexOf(PLAN_EMERGENCY_END))return null;
+  const data={};
+  for(let i=0;i<PLAN_EMERGENCY_FIELDS.length;i++){
+    const [key,label,max]=PLAN_EMERGENCY_FIELDS[i],prefix=label+'：',line=lines[first+i+1]||'';
+    if(!line.startsWith(prefix)||line.slice(prefix.length).length>max)return null;
+    data[key]=line.slice(prefix.length);
+  }
+  
+  const before=lines.slice(0,first).join('\n'),after=lines.slice(last+1).join('\n');
+  const manual=before.replace(/\n$/,'')+(after?(before?'\n':'')+after:'');
+  return {manual,data};
+}
+function planEmergencySerialize(manual,data){
+  const clean=String(manual??'').replace(/\r\n/g,'\n');
+  const block=[PLAN_EMERGENCY_START,...PLAN_EMERGENCY_FIELDS.map(([key,label])=>
+    label+'：'+String(data[key]??'').replace(/[\r\n]/g,' ')),PLAN_EMERGENCY_END].join('\n');
+  return clean?clean+'\n\n'+block:block;
+}
+function bindPlanEmergencyDiagram(form){
+  const raw=form.elements.emergency;
+  if(!raw||raw.dataset.planEmergencyBound)return;
+  raw.dataset.planEmergencyBound='true';
+  const original=raw.closest('label'),max=raw.maxLength>0?raw.maxLength:650;
+  if(!original)return;
+  const wrap=document.createElement('div');
+  wrap.className='work-equipment-editor';
+  wrap.dataset.planEmergencyEditor='true';
+  wrap.style.cssText='border:1px solid #c9dce5;border-radius:10px;padding:12px;margin:10px 0 14px;min-width:0';
+  wrap.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong>緊急應變與事故通報流程圖（選用）</strong><button type="button" class="permit-action" data-plan-emergency-toggle>加入通用流程圖</button></div>'
+    +'<small style="display:block;color:#50677b;margin:6px 0">可依實際工程填寫，套用後自動更新原緊急應變欄位及 A4。原手寫內容會保留；本圖不取代實際應變計畫或法定通報。</small>'
+    +'<div data-plan-emergency-controls hidden><div class="permit-grid">'
+    +PLAN_EMERGENCY_FIELDS.map(([key,label,limit,required,hint])=>'<label>'+escapeHtml(label)+(required?'（必填）':'（選填）')+'<input type="text" data-plan-emergency-field="'+key+'" maxlength="'+limit+'" placeholder="'+escapeHtml(hint)+'"></label>').join('')
+    +'</div><label>補充緊急應變說明（保留原文字）<textarea rows="3" data-plan-emergency-manual></textarea></label>'
+    +'<p style="font-size:12px;color:#50677b">固定流程：立即停止危險作業、急救、警戒與必要疏散；內部通報同步進行，不得延誤救援。法定通報另依 <a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060001" target="_blank" rel="noopener noreferrer">職業安全衛生法第37條</a> 及 <a href="https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0060002" target="_blank" rel="noopener noreferrer">施行細則</a> 辦理。</p></div>'
+    +'<p role="status" aria-live="polite" style="font-size:12px;color:#50677b;margin:6px 0 0" data-plan-emergency-status></p>';
+  original.after(wrap);
+  const toggle=wrap.querySelector('[data-plan-emergency-toggle]'),controls=wrap.querySelector('[data-plan-emergency-controls]'),
+    manual=wrap.querySelector('[data-plan-emergency-manual]'),status=wrap.querySelector('[data-plan-emergency-status]');
+  const fields=Object.fromEntries([...wrap.querySelectorAll('[data-plan-emergency-field]')].map(el=>[el.dataset.planEmergencyField,el]));
+  const oldDisplay=original.style.display;
+  let active=false,syncing=false,accepted=null;
+  const currentData=()=>Object.fromEntries(Object.entries(fields).map(([key,el])=>[key,el.value]));
+  function show(parsed){
+    active=!!parsed;controls.hidden=!active;controls.style.display=active?'':'none';
+    original.style.display=active?'none':oldDisplay;
+    toggle.textContent=active?'移除流程圖（保留補充說明）':'加入通用流程圖';
+    toggle.setAttribute('aria-expanded',String(active));
+    for(const [key,,limit,required] of PLAN_EMERGENCY_FIELDS){
+      fields[key].required=active&&required;fields[key].disabled=!active;
+      fields[key].value=parsed?.data[key]||'';fields[key].maxLength=limit;
+    }
+    manual.disabled=!active;manual.value=parsed?.manual||'';
+    accepted=parsed;
+    if(active){
+      const blockLength=planEmergencySerialize('',parsed.data).length;
+      manual.maxLength=Math.max(0,max-blockLength-2);
+      status.textContent='已加入流程圖｜原緊急應變欄位 '+raw.value.length+'／'+max+' 字。請核對實際人員、電話及動線後送審。';
+    }else status.textContent='';
+  }
+  function write(value){
+    syncing=true;
+    try{raw.value=value;raw.dispatchEvent(new Event('input',{bubbles:true}));}
+    finally{syncing=false;}
+  }
+  const sync=()=>{
+    if(!active||form.inert)return;
+    const data=currentData(),text=planEmergencySerialize(manual.value,data);
+    if(text.length>max||!planEmergencyParse(text)){
+      
+      if(accepted)show(accepted);
+      status.textContent='未更新：欄位超過 '+max+' 字或包含流程圖保留標記。請精簡或調整內容。';
+      return;
+    }
+    write(text);accepted=planEmergencyParse(text);
+    manual.maxLength=Math.max(0,max-planEmergencySerialize('',data).length-2);
+    status.textContent='流程圖已更新｜'+text.length+'／'+max+' 字，請依實際現場確認。';
+  };
+  controls.addEventListener('input',sync);
+  toggle.addEventListener('click',()=>{
+    if(form.inert)return;
+    const parsed=planEmergencyParse(raw.value);
+    if(parsed){
+      if(Object.values(parsed.data).some(v=>v.trim())&&!confirm('移除本流程圖及其已填流程資料？原補充說明仍會保留。'))return;
+      write(parsed.manual);show(null);status.textContent='流程圖已移除，補充說明已保留。';return;
+    }
+    const data=Object.fromEntries(PLAN_EMERGENCY_FIELDS.map(([key])=>[key,'']));
+    const text=planEmergencySerialize(raw.value,data),next=planEmergencyParse(text);
+    if(text.length>max||!next){
+      status.textContent='尚未加入：原內容過長或含流程圖保留標記。請先整理原欄位，總長度須不超過 '+max+' 字。';return;
+    }
+    write(text);show(next);fields.site.focus();
+  });
+  
+  
+  const reload=()=>{if(!syncing)show(planEmergencyParse(raw.value));};
+  raw.addEventListener('input',reload);raw.addEventListener('change',reload);
+  show(planEmergencyParse(raw.value));
+}
+
+function planEmergencyDiagramRows(row){
+  const esc=escapeHtml,parsed=planEmergencyParse(row?.emergency);
+  const line=(label,value)=>'<div><strong>'+esc(label)+'</strong><span>'+esc(value??'')+'</span></div>';
+  if(!parsed)return [line('緊急應變',row?.emergency)];
+  const d=parsed.data,filled=(key)=>d[key]?.trim()?esc(d[key]):'<span style="color:#9b3d17">尚待確認</span>';
+  const card=(title,content,alert=false)=>'<div style="border:1px solid '+(alert?'#d49a70':'#b8ced8')+';border-radius:8px;background:'+(alert?'#fff5e8':'#f3f8fa')+';padding:9px 11px;min-width:0;overflow-wrap:anywhere"><div style="font-weight:700;color:'+(alert?'#873619':'#123f53')+';margin-bottom:3px">'+title+'</div><div style="font-size:13px;line-height:1.42;white-space:normal">'+content+'</div></div>';
+  const duo=(left,right)=>'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch">'+left+right+'</div>';
+  const arrow='<div aria-hidden="true" style="text-align:center;height:20px;line-height:20px;color:#006b61;font-size:17px;font-weight:700">↓</div>';
+  const split='<div aria-hidden="true" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));text-align:center;height:20px;line-height:20px;color:#006b61;font-size:17px;font-weight:700"><div>↓</div><div>↓</div></div>';
+  const flow='<div class="plan-image" data-plan-emergency-diagram style="display:block"><strong>緊急應變與事故通報流程圖</strong><div style="padding:9px 10px;line-height:1.4;white-space:normal;font-size:13px">'
+    +card('01｜事故發現・立即停止危險作業','發現事故或立即危險時，先停止作業、通知周遭人員、啟動緊急應變。需要時立即撥 119；不得等待內部通報。',true)+split
+    +duo(card('02｜急救、搶救與現場管制','救援分工：'+filled('rescue')+'<br>撤離及送醫動線：'+filled('route')),card('03｜同步通知負責人／工安','現場：'+filled('site')+'<br>業主／承攬：'+filled('owner')+'<br>內部目標：'+(d.target?.trim()?filled('target'):'立即通知（實際目標待填）')+'<br>不得延誤救援或法定通報。'))+split
+    +duo(card('04｜依事故類別啟動應變','人員、設備及事件之處置分工：'+filled('branch')),card('05｜法定通報・同步確認',esc(PLAN_EMERGENCY_LEGAL),true))+split
+    +card('06｜調查、回報及改善複核','會同勞工代表調查、分析並作成紀錄。實際安排：'+filled('follow')+'<br>須依現場改善及適用核准程序確認復工條件，不代表已通報或准予復工。')
+    +'<div style="margin-top:8px;color:#50677b;font-size:11px;line-height:1.4">法源：職業安全衛生法第37條、施行細則相關規定。流程圖為作業計畫附圖，須依實際工地、人員、聯絡電話及救援動線核對。</div></div></div>';
+  return [...(parsed.manual.trim()?[line('補充緊急應變說明',parsed.manual)]:[]),flow];
+}
+
+
+
+const PLAN_CRANE_KEYS = {
+  enabled:'cranePlanningEnabledV1', tonnage:'cranePlanningTonnageV1', scope:'cranePlanningScopeV1',
+  radius:'cranePlanningRadiusV1', height:'cranePlanningHeightV1'
+};
+const PLAN_CRANE_LABELS = {
+  enabled:'通用作業範圍示意（非荷重表）', tonnage:'概估吊車噸級（t）', scope:'預計施工範圍／吊運區域',
+  radius:'概估水平作業半徑（m，選填）', height:'概估吊升高度（m，選填）'
+};
+function isPlanCranePlanningDetail(row){
+  return row?.section==='machines' && /^M[0-9]{2,4}$/.test(row.id||'') &&
+    Object.values(PLAN_CRANE_KEYS).includes(row.key);
+}
+function planCranePlanningGroups(details){
+  const machines=new Map(),groups=new Map();
+  for(const row of Array.isArray(details)?details:[]){
+    if(row?.section==='machines'&&row.key==='name'&&/^M[0-9]{2,4}$/.test(row.id||'')&&!machines.has(row.id))machines.set(row.id,String(row.value??''));
+    if(!isPlanCranePlanningDetail(row)||typeof row.value!=='string')continue;
+    const field=Object.keys(PLAN_CRANE_KEYS).find(key=>PLAN_CRANE_KEYS[key]===row.key);
+    if(!groups.has(row.id))groups.set(row.id,{});
+    const group=groups.get(row.id);
+    if(!Object.hasOwn(group,field))group[field]=row.value.slice(0,field==='scope'?180:32);
+  }
+  return new Map([...groups].filter(([id,group])=>machines.has(id)&&group.enabled==='1')
+    .map(([id,group])=>[id,{...group,name:machines.get(id)}]));
+}
+function planCraneNumeric(value){
+  const text=String(value??'').trim();
+  if(!text||text.length>20||!/^\d+(?:\.\d+)?$/.test(text))return '';
+  const n=Number(text);
+  return Number.isFinite(n)&&n>0&&n<=99999?text:'';
+}
+function bindPlanCraneDiagram(form,previous){
+  const transport=form.querySelector('[data-work-transport-type="lifting"]');
+  if(!transport||form.querySelector('[data-plan-crane-editor]'))return;
+  const initial=planCranePlanningGroups(previous?.details||[]);
+  const panel=document.createElement('section');
+  panel.className='work-transport-section';panel.dataset.planCraneEditor='';
+  panel.innerHTML='<div class="work-transport-guide"><strong>吊車作業範圍通用示意圖（選用）</strong><p>填寫概略吊車噸級及預計施工範圍即可生成規劃示意；半徑、吊升高度可選填。圖形不按比例、不含荷重曲線或能力判定，不是原廠荷重表、配置圖或開工許可。</p><p>仍須另依實際機型、原廠荷重表及適用工況（臂長、半徑、支腿／地盤、實際吊重等）完成原有明細、配置圖及查核。</p></div><div data-plan-crane-list></div>';
+  transport.after(panel);
+  const list=panel.querySelector('[data-plan-crane-list]');
+  const machineCards=()=>[...transport.querySelectorAll('[data-transport-card="machines"]')].filter(c=>/^M[0-9]{2,4}$/.test(c.dataset.transportId||''));
+  const editorFor=id=>[...list.children].find(c=>c.dataset.planCraneMachine===id);
+  const getValues=card=>Object.fromEntries([...card.querySelectorAll('[data-plan-crane-input]')].map(el=>[el.dataset.planCraneInput,el.value]));
+  const setEnabled=(card,enabled,values={})=>{
+    const area=card.querySelector('[data-plan-crane-fields]'),button=card.querySelector('[data-plan-crane-toggle]');
+    card.dataset.planCraneEnabled=enabled?'1':'0';
+    button.textContent=enabled?'移除通用示意圖':'加入通用示意圖';button.setAttribute('aria-expanded',String(enabled));
+    if(!enabled){area.replaceChildren();return;}
+    const num=(key,required=false)=>'<label class="work-guided-label">'+escapeHtml(PLAN_CRANE_LABELS[key])+'<input data-plan-crane-input="'+key+'" name="planCrane'+card.dataset.planCraneMachine+key+'" type="number" inputmode="decimal" min="0.001" max="99999" step="any" '+(required?'required ':'')+'placeholder="'+(key==='tonnage'?'例：50':'非實際值可留白')+'"></label>';
+    area.innerHTML='<div class="permit-grid">'+num('tonnage',true)+
+      '<label class="work-guided-label work-field-long">'+escapeHtml(PLAN_CRANE_LABELS.scope)+'<textarea data-plan-crane-input="scope" name="planCrane'+card.dataset.planCraneMachine+'scope" required maxlength="180" rows="2" placeholder="例：A區設備吊運，由卸貨區至預計安置點"></textarea></label>'+
+      num('radius')+num('height')+'</div><p class="text-xs">此處數值為概估，不會帶入既有工況半徑、額定荷重或安全判定。</p>';
+    for(const el of area.querySelectorAll('[data-plan-crane-input]')){
+      const value=values[el.dataset.planCraneInput]||'';
+      el.value=el.dataset.planCraneInput==='scope'?String(value).slice(0,180):planCraneNumeric(value);
+    }
+  };
+  const refresh=()=>{
+    const cards=machineCards(),ids=new Set(cards.map(c=>c.dataset.transportId));
+    for(const existing of [...list.children])if(!ids.has(existing.dataset.planCraneMachine))existing.remove();
+    for(const machine of cards){
+      const id=machine.dataset.transportId;
+      let card=editorFor(id);
+      if(!card){
+        card=document.createElement('div');card.className='work-transport-card';
+        card.dataset.planCraneMachine=id;card.innerHTML='<div class="work-transport-body"><div class="work-transport-bar"><strong data-plan-crane-name></strong><button type="button" class="permit-action" data-plan-crane-toggle></button></div><div data-plan-crane-fields></div></div>';
+        list.append(card);
+        const old=initial.get(id);
+        setEnabled(card,!!old,old||{});
+        card.querySelector('[data-plan-crane-toggle]').onclick=()=>{
+          const on=card.dataset.planCraneEnabled==='1';
+          if(on&&Object.values(getValues(card)).some(v=>v.trim())&&!confirm('移除此機具通用作業範圍示意及其規劃資料？原機具、工況明細及配置圖不受影響。'))return;
+          setEnabled(card,!on);
+          form.dispatchEvent(new Event('input',{bubbles:true}));
+        };
+      }
+      const heading=machine.querySelector('[data-transport-heading]')?.textContent||id;
+      const el=card.querySelector('[data-plan-crane-name]');
+      if(el.textContent!==heading)el.textContent=heading;
+    }
+  };
+  refresh();
+  const machineList=transport.querySelector('[data-transport-section="machines"] [data-transport-list]');
+  const observer=new MutationObserver(refresh);
+  if(machineList)observer.observe(machineList,{childList:true});
+  form.addEventListener('work-equipment-added',refresh);
+  transport.addEventListener('input',refresh);
+  form.closest('dialog')?.addEventListener('close',()=>{
+    observer.disconnect();form.removeEventListener('work-equipment-added',refresh);transport.removeEventListener('input',refresh);
+  },{once:true});
+}
+
+
+function planCranePlanningDetails(form,transportDetails,strict=false){
+  const machines=new Set((transportDetails||[]).filter(r=>r?.section==='machines'&&r.key==='name'&&/^M[0-9]{2,4}$/.test(r.id||'')).map(r=>r.id));
+  const out=[];
+  for(const card of form.querySelectorAll('[data-plan-crane-machine][data-plan-crane-enabled="1"]')){
+    const id=card.dataset.planCraneMachine;if(!machines.has(id))continue;
+    const value=key=>String(card.querySelector('[data-plan-crane-input="'+key+'"]')?.value||'').trim();
+    const scope=value('scope'),tonnage=value('tonnage'),radius=value('radius'),height=value('height');
+    const valid=planCraneNumeric(tonnage),r=planCraneNumeric(radius),h=planCraneNumeric(height);
+    if(strict&&(!valid||!scope||scope.length>180||(radius&&!r)||(height&&!h)))throw Error(id+'：通用示意請填有效概估噸級及施工範圍；選填半徑、高度如有填寫須為正數。');
+    
+    
+    const fields={enabled:'1',tonnage:valid,scope:scope.slice(0,180),radius:r,height:h};
+    for(const [key,v] of Object.entries(fields))out.push({section:'machines',id,key:PLAN_CRANE_KEYS[key],label:id+'｜'+PLAN_CRANE_LABELS[key],value:v});
+  }
+  return out;
+}
+
+
+function planCraneSketchSvg(){
+  return '<svg viewBox="0 0 650 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="側視與施工區域概念圖，圖形非比例，無安全荷重或作業限制" style="width:100%;height:auto;display:block;background:#fff">'+
+    '<rect x="4" y="4" width="316" height="220" rx="9" fill="#f4f8fa" stroke="#bacdd7"/><rect x="330" y="4" width="316" height="220" rx="9" fill="#f4f8fa" stroke="#bacdd7"/>'+
+    '<g font-family="system-ui,sans-serif" font-size="14" fill="#17344a"><text x="20" y="25" font-weight="700">吊運側視概念｜非比例</text><text x="346" y="25" font-weight="700">平面施工區域概念｜非比例</text></g>'+
+    '<g stroke="#8ea6b2" stroke-width="2"><path d="M19 181H304"/><path d="M346 204H630"/></g>'+
+    '<g stroke="#18384b" stroke-width="2" stroke-linejoin="round">'+
+    '<rect x="41" y="145" width="105" height="20" rx="4" fill="#647b8a"/><path d="M35 165v-20h16v-13h23l13 13v20z" fill="#d2dce0"/><path d="M53 148h22l-7-12H53z" fill="#e9f7fc"/>'+
+    '<circle cx="57" cy="172" r="9" fill="#213443"/><circle cx="130" cy="172" r="9" fill="#213443"/><circle cx="57" cy="172" r="3" fill="#c7d2d8"/><circle cx="130" cy="172" r="3" fill="#c7d2d8"/>'+
+    '<path d="M38 163H29v14h-7M145 163h13v14h8" fill="none" stroke-width="3"/>'+
+    '<rect x="89" y="131" width="35" height="14" rx="4" fill="#e7a33b"/><path d="M99 132 112 135 212 64 204 56 99 128Z" fill="#e5a63d"/><path d="M142 105 205 61" fill="none" stroke="#8e5f19" stroke-width="4"/>'+
+    '<circle cx="208" cy="62" r="5" fill="#415360"/><path d="M209 66v61q0 7 6 7" fill="none"/><rect x="194" y="139" width="30" height="24" rx="2" fill="#92b7c2"/><path d="M209 128l-15 11m15-11 15 11" fill="none"/>'+
+    '<rect x="378" y="106" width="85" height="35" rx="5" fill="#d1dce0"/><rect x="378" y="113" width="15" height="21" rx="2" fill="#88abba"/><path d="M398 102v43m38-43v43" fill="none" stroke-width="4"/><path d="M392 102h12m26 0h12m-50 43h12m26 0h12" fill="none" stroke-width="3"/><circle cx="436" cy="124" r="7" fill="#e5a63d"/><path d="M436 124 527 78" stroke-width="10" stroke="#ba8530"/><path d="M436 124 527 78" stroke-width="6" stroke="#e5a63d"/>'+
+    '<rect x="520" y="64" width="23" height="26" rx="2" fill="#92b7c2"/><rect x="558" y="140" width="38" height="30" rx="2" fill="#92b7c2" stroke-dasharray="4 3"/>'+
+    '</g><rect x="493" y="48" width="123" height="140" rx="8" fill="none" stroke="#278b86" stroke-width="1.6" stroke-dasharray="6 4"/>'+
+    '<g fill="none" stroke="#21817b" stroke-width="1.7" stroke-linecap="round"><path d="M108 188v12m101-12v12m-101-5h101m-101 0 6-4m-6 4 6 4m95-4-6-4m6 4-6 4"/><path d="M230 63h13m-13 100h13m-5-100v100m0-100-4 6m4-6 4 6m-4 94-4-6m4 6 4-6"/><path d="M541 95q26 14 38 39m0 0-7-4m7 4 2-7" stroke-dasharray="4 3"/></g>'+
+    '<g font-family="system-ui,sans-serif" fill="#1e6965" font-size="12"><text x="113" y="215">水平半徑</text><text x="246" y="111">吊升</text><text x="246" y="126">高度</text><text x="505" y="105">預計吊運區</text><text x="351" y="219">區域、路徑與警戒位置須依現場另行確認</text></g></svg>';
+}
+function planCraneDiagramRows(row){
+  if(row?.type!=='lifting')return [];
+  const esc=escapeHtml,groups=planCranePlanningGroups(row.details);
+  const number=(v,unit)=>planCraneNumeric(v)?esc(planCraneNumeric(v))+' '+unit:'未填／待確認';
+  const cell=(caption,value)=>'<div style="padding:7px 10px;border:1px solid #d2dee8;background:#f8fbfc;min-width:0"><span style="display:block;color:#526a78;font-size:13px">'+esc(caption)+'</span><span style="font-weight:700;overflow-wrap:anywhere">'+value+'</span></div>';
+  return [...groups].map(([id,g])=>
+    '<div class="plan-image plan-crane-diagram" data-plan-crane-sheet="'+esc(id)+'" style="display:block">'+
+      '<strong> '+esc(id)+'｜'+esc(g.name||'未命名機具')+'｜吊車作業範圍通用示意</strong>'+
+      '<div style="padding:9px 11px;white-space:normal;overflow-wrap:anywhere">'+
+      '<div style="padding:8px 10px;background:#fff5db;border:1px solid #d4aa5b;color:#704b13;font-weight:700;margin-bottom:8px">僅供規劃溝通｜圖形非比例・非機型荷重／作業能力圖・不得據以核准或吊掛</div>'+
+      '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:7px">'+
+      cell('概估吊車噸級（非額定荷重）',number(g.tonnage,'t'))+
+      cell('概估水平作業半徑',number(g.radius,'m'))+cell('概估吊升高度',number(g.height,'m'))+'</div>'+
+      '<div style="padding:7px 10px;border:1px solid #d2dee8;background:#f8fbfc;margin-bottom:8px;white-space:pre-line"><span style="font-weight:700">預計施工範圍／吊運區域：</span>'+esc(g.scope||'未填／待確認')+'</div>'+
+      planCraneSketchSvg()+
+      '<p style="margin:8px 0 0;font-size:13px;color:#34505e">實際吊掛前應依實際機型及有效原廠荷重表，核對吊臂、半徑、支腿／地盤、吊具及總吊重、施工配置與相關查核；本示意不取代原計畫明細、實際配置圖，也不代表安全警戒距離。</p></div></div>');
+}
+
+
 const WORK_PLANS = {
   lifting: ['吊掛作業計畫書', '吊點、重心與索具配置', '荷重表依據、作業半徑與限制', '吊運順序、試吊及落位方式'],
   confined: ['局限空間作業計畫書', '空間構造、出入口及進出管制', '能源隔離、通風與測定頻率', '異常撤離與救援分工'],
@@ -16864,6 +17160,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
         const value = key=>String(data.get(key)||'').trim();
         const {entries,...ratings}=isDraft?{entries:draftRiskValues(snapshot),riskMethod:data.get('riskMethod')}:workRiskParse(data,riskLabels);
         const details = [...(equipment?equipment.read(data,!isDraft):labels.map((label,i)=>({label,value:value('detail'+i)}))),...compliance.read(form,!isDraft)];
+        if(type==='lifting')details.push(...planCranePlanningDetails(form,details,!isDraft));
         const files = data.getAll('attachments').filter(file=>file.size);
         const referenced=await getQualificationEvidence(form,ent,getProj,getDb,project,user);
         const previousFiles=data.has('removeFiles')?[]:(previous?.attachments||[]);
@@ -16900,13 +17197,17 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       };
     }});
     restoreDraft(form,draft);
+    bindPlanEmergencyDiagram(form);
+    if(type==='lifting')bindPlanCraneDiagram(form,previous);
     compliance.bind(form);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistPlan(data,null,snapshot));
     bindWorkPlanExample(form,type);
-    bindPlanLivePreview(form,project,user,id,type,title,previous,data=>[
-      ...(equipment?equipment.read(data,false):labels.map((label,i)=>({label,value:String(data.get('detail'+i)||'').trim()}))),...compliance.read(form,false)
-    ]);
+    bindPlanLivePreview(form,project,user,id,type,title,previous,data=>{
+      const details=[...(equipment?equipment.read(data,false):labels.map((label,i)=>({label,value:String(data.get('detail'+i)||'').trim()}))),...compliance.read(form,false)];
+      if(type==='lifting')details.push(...planCranePlanningDetails(form,details,false));
+      return details;
+    });
   }
 
   function article213Picker() {
@@ -16995,6 +17296,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       };
     workRiskBind(form,quickRiskLine);
     restoreDraft(form,draft);
+    bindPlanEmergencyDiagram(form);
     if(draft?.draftSource&&form.querySelector('[data-work-source-status]'))form.querySelector('[data-work-source-status]').textContent='草稿保留來源 '+noticeDisplayCode(draft.draftSource.id)+'；送審時會重新核對來源版本。';
     bindDraftSave(form,(data,snapshot)=>persistArticle(data,null,snapshot));
     bindWorkPlanExample(form,'article213',presets);
@@ -17010,11 +17312,11 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
         line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(row.reusedSourceId?[line('文字資料來源（非核准）',noticeDisplayCode(row.reusedSourceId))]:[])]],
-      ['施工流程與配置', [...workEquipmentDisplayDetails(row.details,row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
+      ['施工流程與配置', [...workEquipmentDisplayDetails((row.details||[]).filter(item=>!isPlanCranePlanningDetail(item)),row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls),...planCraneDiagramRows(row)]],
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...workPlanRiskRows(row).map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>
           `<b>${riskLabels[i+1]}</b>　${esc(value)}`).join('<br>') + (row.type==='article213' ? '<br><b>措施執行查核</b>　'+esc(row.riskChecks?.[index] || '尚未確認') : '')}</span></div>`)]],
-      ['緊急應變與配置圖',[line('緊急應變',row.emergency),image('現場配置圖',row.diagram)]],
+      ['緊急應變與配置圖',[...planEmergencyDiagramRows(row),image('現場配置圖',row.diagram)]],
       ['附件',((row.attachments||[]).length ? row.attachments.map((file,i)=>isWorkPlanPdf(file)?
         line('PDF 附件 '+(i+1),file.name+' ｜ '+workPlanPdfSize(file.size)+'\n原始 PDF 請於專案計畫書檢視下載。'):image('附件 '+(i+1),file)) : (row.previewFiles?.length?[]:[line('附件','無補充附件')])).concat((row.previewFiles||[]).map(name=>line('本次選取的附件（尚未儲存）',name)),(row.previewPhotos||[]).map((url,i)=>image('本次選取的照片 '+(i+1)+'（尚未儲存）',url)))],
       ['簽核紀錄',[...(paper?[]:[line('編製',row.planner+' ｜ '+row.submittedBy+' ｜ '+row.submittedAt)]),signatureLine('編製人簽名',row.plannerInk),
@@ -23512,15 +23814,47 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       forms=(ent.formLibrary||[]).filter(x=>isFieldRecord(x)&&x.status==='pending').length,
       findings=ent.inspections.filter(x=>x.status!=='closed').length;
     const ownDraft=row=>row.author===ent.user.uid&&row.submittedBy===ent.user.email;
+    
+    
+    
+    
+    const ownPlanHistory=row=>ownDraft(row)||(row.status!=='draft'&&!row.author&&row.submittedBy===ent.user.email);
     const draftGroups=[
-      ['plans','計畫／評估',ent.plans.filter(row=>ownDraft(row)&&row.status==='draft'&&Object.hasOwn(WORK_PLANS,row.type)).length,'plans'],
-      ['permits','作業許可',ent.permits.filter(row=>ownDraft(row)&&row.status==='draft').length,'permits'],
-      ['plans','承攬商告知',ent.plans.filter(row=>ownDraft(row)&&isContractorNotice(row)&&['draft','waiting-recipient'].includes(row.status)).length,'notices'],
-      ['plans','共同作業協調',ent.plans.filter(row=>ownDraft(row)&&isCoordinationDoc(row)&&row.status==='draft').length,'coordination'],
-      ['formLibrary','工安表單',(ent.formLibrary||[]).filter(row=>ownDraft(row)&&isFieldRecord(row)&&row.status==='draft').length,'formLibrary']
+      ['plans','計畫／評估',ent.plans.filter(row=>Object.hasOwn(WORK_PLANS,row.type)&&ownPlanHistory(row)),'plans'],
+      ['permits','作業許可',ent.permits.filter(row=>ownDraft(row)&&Object.hasOwn(PERMIT_TYPES,row.type)),'permits'],
+      ['plans','承攬商告知',ent.plans.filter(row=>ownDraft(row)&&isContractorNotice(row)&&row.status!=='purged'),'notices'],
+      ['plans','共同作業協調',ent.plans.filter(row=>ownDraft(row)&&isCoordinationDoc(row)),'coordination'],
+      ['formLibrary','工安表單',(ent.formLibrary||[]).filter(row=>ownDraft(row)&&isFieldRecord(row)),'formLibrary']
     ];
-    const draftTotal=draftGroups.reduce((sum,g)=>sum+g[2],0);
+    const draftCount=rows=>rows.filter(row=>['draft','waiting-recipient'].includes(row.status)).length;
+    const draftTotal=draftGroups.reduce((sum,g)=>sum+draftCount(g[2]),0);
     const draftValue=displayCount(['plans','permits','formLibrary'],draftTotal);
+    const docState=(target,row)=>{
+      if(row.status==='draft')return 'editing';
+      if(['superseded','voided'].includes(row.status)||(target==='plans'&&row.status==='rejected'&&row.successor))return 'history';
+      if(target==='permits'&&isPermitDraft(row))return 'unknown';
+      if((['plans','formLibrary'].includes(target)&&row.status==='approved')||
+          (target==='permits'&&row.status==='closed')||
+          (['notices','coordination'].includes(target)&&row.status==='signed'))return 'complete';
+      if(['pending','waiting-recipient','rejected'].includes(row.status)||(target==='permits'&&row.status==='approved'))return 'incomplete';
+      return 'unknown';
+    };
+    const docLabels={complete:'已完成',incomplete:'未完成',editing:'編輯中',history:'歷史／作廢',unknown:'待確認',none:'無文件'};
+    const docBadge=(state,label=docLabels[state],id='')=>'<span class="workbench-doc-state state-'+state+'"'+(id?' id="'+esc(id)+'"':'')+'>'+esc(label)+'</span>';
+    const groupSummary=(key,rows,target)=>{
+      if(loading||ent.detailErrors?.includes(key))return docBadge('unknown','資料待確認');
+      const partial=ent.partialDetails?.includes(key);
+      const counts={complete:0,incomplete:0,editing:0,history:0,unknown:0};
+      for(const row of rows)counts[docState(target,row)]++;
+      const positive=Object.keys(counts).filter(state=>counts[state]>0);
+      const summary=positive.map(state=>docBadge(state,docLabels[state]+' '+(partial?'至少 ':'')+counts[state])).join('');
+      return summary||docBadge(partial?'unknown':'none',partial?'資料尚未完整':'無文件');
+    };
+    const draftGroupButton=([key,label,rows,target])=>{
+      const title=label+' '+displayCount(key,draftCount(rows)),desc='workbench-doc-summary-'+target;
+      return '<button type="button" class="workbench-action workbench-doc-button" data-workbench-target="'+esc(target)+'" aria-label="'+esc(title)+'" aria-describedby="'+desc+'" onclick="openProfessionalShortcut(this.dataset.workbenchTarget)" '+(restricted?'disabled':'')+'><span>'+esc(title)+'</span><span id="'+desc+'" class="workbench-doc-badges">'+groupSummary(key,rows,target)+'</span></button>';
+    };
+    const draftStateButton=(label,target,state,stateLabel,disabled=false,descId='workbench-doc-summary-'+target)=>'<button type="button" class="workbench-action workbench-doc-button" data-workbench-target="'+esc(target)+'" aria-label="'+esc(label)+'" aria-describedby="'+descId+'" onclick="openProfessionalShortcut(this.dataset.workbenchTarget)" '+(disabled?'disabled':'')+'><span>'+esc(label)+'</span><span class="workbench-doc-badges">'+docBadge(state,stateLabel,descId)+'</span></button>';
     
     const localPrefix=ent.user.uid+'::'+p.id+'::';
     const dates=new Set();let hasInspection=false;
@@ -23531,8 +23865,29 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
         if(key==='tbm_insp_draft_'+localPrefix+'inspection')hasInspection=true;
       }
     }catch{}
-    const localDraftLinks=[...dates].sort().reverse().map(date=>'<div class="permit-row draft-delete-card"><button type="button" class="workbench-action" data-draft-date="'+esc(date)+'" onclick="resumeWorkbenchDailyDraft(this.dataset.draftDate)" '+(restricted?'disabled':'')+'>施工日誌｜'+esc(date)+'</button><button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機施工日誌草稿 '+esc(date)+'" data-local-draft-date="'+esc(date)+'" onclick="deleteLocalWorkDraft(\'daily\',this.dataset.localDraftDate)">×</button></div>').join('')+(hasInspection?'<div class="permit-row draft-delete-card">'+button('稽查缺失（本機草稿）','inspections',false,restricted)+'<button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機稽查草稿" onclick="deleteLocalWorkDraft(\'inspection\',\'\')">×</button></div>':'');
-    const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>草稿尚未送審，待簽認不等於正式完成。</p><div class="workbench-quick">'+draftGroups.map(([key,label,count,target])=>button(label+' '+displayCount(key,count),target,false,restricted)).join('')+'</div>'+(localDraftLinks?'<p>日誌／稽查本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'<p>施工日誌／稽查個人雲端草稿（獨立於上方專案文件統計）</p><div class="workbench-quick">'+button('查看個人雲端草稿','privateCloudDrafts')+'</div><p>整合送審文件包（僅本裝置、同帳號與專案；未送審）</p><div class="workbench-quick">'+button('續填整合送審包','submissionDraft',false,restricted)+'</div></details>';
+    const localDraftLinks=[...dates].sort().reverse().map(date=>'<div class="permit-row draft-delete-card"><button type="button" class="workbench-action workbench-doc-button" data-draft-date="'+esc(date)+'" aria-label="施工日誌｜'+esc(date)+'" aria-describedby="workbench-daily-state-'+esc(date)+'" onclick="resumeWorkbenchDailyDraft(this.dataset.draftDate)" '+(restricted?'disabled':'')+'><span>施工日誌｜'+esc(date)+'</span><span class="workbench-doc-badges">'+docBadge('editing','編輯中・本機草稿','workbench-daily-state-'+date)+'</span></button><button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機施工日誌草稿 '+esc(date)+'" data-local-draft-date="'+esc(date)+'" onclick="deleteLocalWorkDraft(&quot;daily&quot;,this.dataset.localDraftDate)">×</button></div>').join('')+(hasInspection?'<div class="permit-row draft-delete-card">'+draftStateButton('稽查缺失（本機草稿）','inspections','editing','編輯中・本機草稿',restricted)+'<button type="button" class="draft-delete-btn" title="刪除本機草稿" aria-label="刪除本機稽查草稿" onclick="deleteLocalWorkDraft(&quot;inspection&quot;,&quot;&quot;)">×</button></div>':'');
+    
+    
+    const knownCloudDrafts=Object.entries(ent.fieldCloudDraftState||{}).filter(([key,state])=>key.startsWith(localPrefix)&&/^(?:inspection|\d{4}-\d{2}-\d{2})$/.test(key.slice(localPrefix.length))&&Number.isSafeInteger(state?.version)&&state.version>0&&!state.error).length;
+    const draftSummary='<details id="workbenchDrafts" class="saas-card workbench-first-guide workbench-drafts"><summary>我的草稿／待簽認（'+esc(draftValue)+' 筆雲端'+(localDraftLinks?'・另有本機草稿':'')+'）</summary><p>各項名稱旁的數字仍為草稿／待簽認件數；下方色標為自己的文件狀態。完成僅指系統核准計畫／表單、已簽認告知／協調、已結案許可，不代表現場或法規已確認。</p><div class="workbench-doc-legend" aria-label="文件狀態圖例">'+docBadge('complete')+docBadge('incomplete')+docBadge('editing')+docBadge('none','無文件／待確認')+'</div><div class="workbench-quick">'+draftGroups.map(draftGroupButton).join('')+'</div>'+(localDraftLinks?'<p>日誌／稽查本機草稿（僅本裝置，登出將清除）</p><div class="workbench-quick">'+localDraftLinks+'</div>':'')+'<p>施工日誌／稽查個人雲端草稿（獨立於上方專案文件統計）</p><div class="workbench-quick">'+draftStateButton('查看個人雲端草稿','privateCloudDrafts',knownCloudDrafts?'editing':'unknown',knownCloudDrafts?'編輯中・已知 '+knownCloudDrafts+' 筆':'雲端清單待確認')+'</div><p>整合送審文件包（僅本裝置、同帳號與專案；未送審）</p><div class="workbench-quick">'+draftStateButton('續填整合送審包','submissionDraft','unknown','本機草稿待確認',restricted)+'</div></details>';
+    const updateLocalSubmissionDraftBadge=async()=>{
+      const badge=byId('workbench-doc-summary-submissionDraft'),uid=ent.user.uid,projectId=p.id;
+      const current=()=>badge?.isConnected&&ent.user?.uid===uid&&getProj()?.id===projectId;
+      if(!current())return;
+      
+      
+      let db;
+      try{
+        db=await openTbmIndexedDb();
+        if(!current())return;
+        const found=await new Promise((resolve,reject)=>{
+          const tx=db.transaction('kv','readonly'),store=tx.objectStore('kv');
+          const key='tbm_submission_draft_v1:'+encodeURIComponent(uid)+':'+encodeURIComponent(projectId);
+          const req=store.getKey(key);req.onsuccess=()=>resolve(req.result!==undefined);req.onerror=()=>reject(req.error);
+        });
+        if(current()){badge.className='workbench-doc-state state-'+(found?'editing':'none');badge.textContent=found?'編輯中・本機草稿':'無本機草稿';}
+      }catch{}finally{db?.close();}
+    };
     const role=roleEmail(p.pmEmail)===roleEmail(ent.user.email)?'專案負責人':isAdmin(p)?'專案管理員':'工程小組成員';
     const options=ent.projects.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===p.id?'selected':'')+'>'+esc([x.status==='archived'?'[已封存]':'',x.code,x.name].filter(Boolean).join(' ｜ '))+'</option>').join('');
     const metric=(label,value,sub,target)=>'<button class="workbench-metric saas-card'+(['continue','plans','pending'].includes(target)&&label!=='列管風險評估'?' workbench-alert':'')+'" type="button" onclick="openProfessionalShortcut(\''+target+'\')"><span>'+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(sub)+'</small></button>';
@@ -23578,6 +23933,7 @@ ${blockers.slice(0,5).join('\n')}${blockers.length>5?'\n…':''}`,
       '<div class="workbench-task"><div><strong>資格效期及資料提醒</strong><small>'+esc(displayCount('qualifications',(ent.qualifications||[]).filter(row=>isQualificationDoc(row)&&qualificationStatus(row).needsAttention).length))+' 筆</small></div>'+button('查看','qualifications')+'</div></section>'+
       '<section class="saas-card workbench-card"><h3>第 21-3 條作業提醒</h3><p class="text-xs text-slate-600">'+esc(ARTICLE_21_3_REMINDER)+'</p>'+button('查看自主風險評估','plans',false,restricted)+'</section>';
     revealSelectedGroup();
+    void updateLocalSubmissionDraftBadge();
   };
 
   function renderEnterpriseWorkspace() {

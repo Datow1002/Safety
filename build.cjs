@@ -316,6 +316,8 @@ async function build() {
     'guest',
     'crypto',
     'plan-examples',
+    'plan-emergency-diagram',
+    'plan-crane-diagram',
     'plans',
     'qualifications',
     'site-compliance',
@@ -339,7 +341,7 @@ async function build() {
       corePlugins: { preflight: true },
     }),
   ]).process('@tailwind base;\n@tailwind components;\n@tailwind utilities;', { from: undefined });
-  const rawCss = [utilities.css, iconCss(content), read('src/base.css'), read('src/field.css'), read('src/report-iso.css')].join('\n');
+  const rawCss = [utilities.css, iconCss(content), read('src/base.css'), read('src/field.css'), read('src/document-status-colors.css'), read('src/report-iso.css')].join('\n');
   const css = minifyCss(rawCss);
   const minifiedScripts = minifyJsPreserveGlobals(scripts);
   // Fail the build immediately if minified JS has any syntax error.
