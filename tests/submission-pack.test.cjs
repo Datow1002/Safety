@@ -124,7 +124,9 @@ test('submission bundle local draft resumes selected unchanged references, text 
   await modal.getByRole('button',{name:'儲存本機草稿'}).click();
   await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('本機草稿已儲存'));
   await modal.getByRole('button',{name:'關閉',exact:true}).click();
-  await p.getByRole('button',{name:'續填本機草稿',exact:true}).click();
+  await p.evaluate(()=>openProfessionalWorkbenchHome());
+  await p.getByRole('button',{name:/^(繼續未完成文件|查看我的草稿)$/}).click();
+  await p.getByRole('button',{name:'續填整合送審包',exact:true}).click();
   let reopened=p.getByRole('dialog',{name:'整合送審文件包'});
   await p.waitForFunction(()=>document.querySelector('[data-pack-progress]').textContent.includes('已載入本機草稿'));
   assert.equal(await reopened.locator('[name=packTitle]').inputValue(),'保留送審草稿');

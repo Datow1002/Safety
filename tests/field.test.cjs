@@ -1056,6 +1056,17 @@ test('enterprise backup settings download a named JSON and explicitly upload the
   const first=await local;
   assert.match(first.suggestedFilename(),/^1150000-測試廠房-.*-完整備份-v4\.json$/);
   assert.equal(await p.evaluate(()=>backupUploads.length),0);
+  await p.waitForFunction(()=>document.querySelector('#entBackupReceipt').textContent.includes('最近產檔：20'));
+  assert.match(await p.locator('#entBackupReceipt').innerText(),/最近 Drive 儲存確認：本機無紀錄/);
+  const original= require('node:fs').readFileSync(await first.path());
+  await p.locator('#entBackupCheckFile').setInputFiles({name:'完整備份.json',mimeType:'application/json',buffer:original});
+  await p.waitForFunction(()=>document.querySelector('#entBackupCheckResult').textContent.includes('檔案檢查通過'));
+  assert.match(await p.locator('#entBackupCheckResult').innerText(),/未執行還原/);
+  const receipt=await p.locator('#entBackupReceipt').innerText();
+  const damaged=JSON.parse(original.toString());damaged.project.name='變更內容';
+  await p.locator('#entBackupCheckFile').setInputFiles({name:'損壞備份.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(damaged))});
+  await p.waitForFunction(()=>document.querySelector('#entBackupCheckResult').textContent.includes('檢查失敗'));
+  assert.equal(await p.locator('#entBackupReceipt').innerText(),receipt);
   const dual=p.waitForEvent('download');
   await p.getByRole('button',{name:'本機＋Drive 備份',exact:true}).click();
   const second=await dual;
@@ -1065,11 +1076,13 @@ test('enterprise backup settings download a named JSON and explicitly upload the
   assert.equal(uploaded.data.project.status,'archived');
   assert.equal(uploaded.data.partial,false);
   assert.equal(uploaded.owner,'lead@example.test');
+  await p.waitForFunction(()=>document.querySelector('#entBackupReceipt').textContent.includes('最近 Drive 儲存確認：20'));
   await p.evaluate(()=>{
     enterpriseState.user={uid:'member',email:'worker@example.test',name:'工班'};
     setEnterpriseSubTab('settings');
   });
   assert.equal(await p.getByRole('button',{name:'本機＋Drive 備份',exact:true}).count(),0);
+  assert.match(await p.locator('#entBackupReceipt').innerText(),/最近產檔：本機無紀錄｜最近 Drive 儲存確認：本機無紀錄/);
 });
 test('enterprise work permits require signatures, review and current approval before combined TBM', async t => {
   const p = await permitFixture(t);
