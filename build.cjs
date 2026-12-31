@@ -318,6 +318,7 @@ async function build() {
     'plans',
     'qualifications',
     'notices',
+    'notice-qr',
     'submission-pack',
     'permits',
     'projects',

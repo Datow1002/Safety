@@ -71,11 +71,13 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
       (ent.detailErrors?.includes('plans')?'<p role="alert">資料讀取失敗，請重新整理。</p>':rows.map(row=>{
         const signed=row.status==='signed',own=ownDraft(row,ent.user);
         const id=eventArg(row.id);
+        let localQr=false;try{localQr=row.author===ent.user?.uid&&!!sessionStorage.getItem('safesite-cn-qr-v1:'+ent.user.uid+':'+project.id+':'+row.id);}catch{}
         return '<div class="permit-row"><div class="record-card-copy"><strong>'+esc(row.contractor||'承攬商未填')+'｜'+esc(row.recipientName||'負責人未填')+'</strong><small>'+esc(row.task||'作業名稱未填')+'｜'+esc(row.noticeDate)+' '+esc(row.noticeTime)+'</small><small>'+esc(stateLabel(row))+'・'+esc(row.id)+'</small></div>'+
           action('檢視',"workPermits.notices.view('"+id+"')")+
           action(signed?'A4 PDF':'下載 A4（紙本）',"workPermits.notices.pdf('"+id+"')")+
           (writable(project)&&signed?action('依此重開新版',"workPermits.notices.edit('"+id+"')")+action('帶入 TBM',"startWorkDay('project','',[],'',true,'"+id+"')",true):'')+
           (writable(project)&&own?action('續填／簽認',"workPermits.notices.resume('"+id+"')",true):'')+
+          (writable(project)&&((own&&row.status==='waiting-recipient')||localQr)?action(own&&row.status==='waiting-recipient'?'QR 遠端回簽':'QR 暫存清理',"workPermits.notices.qrReturn('"+id+"')",true):'')+
           '</div>';
       }).join('')||'<p>尚無行前危害告知紀錄。</p>')+
       (ent.partialDetails?.includes('plans')?action('載入完整紀錄','loadAllProjectDetails()'):'')+'</div>';
@@ -292,5 +294,6 @@ function createContractorNotices({ent,getProj,getDb,withProject,writable,renderE
     if(current(project,user)){ent.plans=[next,...ent.plans.filter(x=>x.id!==id)];renderEnterpriseWorkspace();showToast('承攬商回簽已確認並歸檔','success');}
     return next;
   }
-  return {panel,edit,resume,view,pdf,buildPdf,completeRemote};
+  const qr=createContractorNoticeQr({ent,getProj,getDb,writable,current,completeRemote,snapshot:noticeSnapshot});
+  return {panel,edit,resume,view,pdf,buildPdf,completeRemote,qrReturn:qr.open};
 }

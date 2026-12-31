@@ -24,6 +24,56 @@
           ".write": "auth != null && auth.uid === $uid && (newData.val() === null || (newData.isString() && newData.val().matches(/^v2_[a-f0-9]{64}$/) && (!data.exists() || newData.val() === data.val())))"
         }
       }
+    },
+    "notice_qr": {
+      "$route": {
+        "brief": {
+          ".read": "$route.matches(/^n1_[a-f0-9]{64}$/) && auth != null && (data.child('ownerUid').val() === auth.uid || (data.exists() && data.child('closed').val() === false && data.child('expiresAt').val() > now))",
+          ".write": "$route.matches(/^n1_[a-f0-9]{64}$/) && auth != null && newData.exists() && ((!data.exists() && auth.token.firebase.sign_in_provider === 'google.com' && newData.child('ownerUid').val() === auth.uid && newData.child('closed').val() === false && newData.child('expiresAt').val() > now && newData.child('expiresAt').val() <= now + 1800000) || (data.exists() && data.child('ownerUid').val() === auth.uid && newData.child('ownerUid').val() === auth.uid && data.child('closed').val() === false && newData.child('closed').val() === true && newData.child('revision').val() === data.child('revision').val() && newData.child('expiresAt').val() === data.child('expiresAt').val()))",
+          ".validate": "newData.hasChildren(['ownerUid','revision','expiresAt','closed']) && ((newData.child('closed').val() === false && newData.hasChildren(['iv','ct'])) || (newData.child('closed').val() === true && !newData.child('iv').exists() && !newData.child('ct').exists()))",
+          "ownerUid": {
+            ".validate": "newData.isString() && newData.val().length <= 128"
+          },
+          "revision": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
+          },
+          "expiresAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "closed": {
+            ".validate": "newData.isBoolean()"
+          },
+          "iv": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16}$/)"
+          },
+          "ct": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 100000 && newData.val().matches(/^[A-Za-z0-9+\\/=]+$/)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "return": {
+          ".read": "$route.matches(/^n1_[a-f0-9]{64}$/) && auth != null && root.child('notice_qr').child($route).child('brief').child('ownerUid').val() === auth.uid",
+          ".write": "$route.matches(/^n1_[a-f0-9]{64}$/) && auth != null && ((!data.exists() && newData.exists() && root.child('notice_qr').child($route).child('brief').exists() && root.child('notice_qr').child($route).child('brief').child('closed').val() === false && root.child('notice_qr').child($route).child('brief').child('expiresAt').val() > now && root.child('notice_qr').child($route).child('brief').child('ownerUid').val() !== auth.uid && newData.child('guestUid').val() === auth.uid && newData.child('revision').val() === root.child('notice_qr').child($route).child('brief').child('revision').val()) || (data.exists() && !newData.exists() && root.child('notice_qr').child($route).child('brief').child('ownerUid').val() === auth.uid && root.child('notice_qr').child($route).child('brief').child('closed').val() === true))",
+          ".validate": "newData.hasChildren(['guestUid','revision','iv','ct'])",
+          "guestUid": {
+            ".validate": "newData.isString() && newData.val().length <= 128"
+          },
+          "revision": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
+          },
+          "iv": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{16}$/)"
+          },
+          "ct": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 550000 && newData.val().matches(/^[A-Za-z0-9+\\/=]+$/)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }

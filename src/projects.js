@@ -261,6 +261,7 @@
             ent.inspDraft = null;
           }
           ent.user = u ? { uid: u.uid, email: (u.email || '').toLowerCase(), name: u.displayName || u.email || '使用者' } : null;
+          forgetForeignNoticeQrTickets(u?.uid || '');
           if (ent.user) {
             const uid = ent.user.uid;
             suppressAutoFirebaseSync = false;

@@ -873,6 +873,7 @@ function confirmClearAllLocalData() {
     '確定要徹底清除這台裝置上所有會議紀錄、常用名冊、親筆簽名、現場照片與登入狀態嗎？（已同步至個人 Google 雲端硬碟的檔案不會被刪除）',
     async () => {
       window.__tbmWipingLocalData = true;
+      forgetForeignNoticeQrTickets();
       if (typeof hostRemotePollTimer !== 'undefined' && hostRemotePollTimer) {
         clearInterval(hostRemotePollTimer);
         hostRemotePollTimer = null;

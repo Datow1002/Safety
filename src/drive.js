@@ -284,6 +284,7 @@ function trySilentGoogleReconnect() {
 }
 
 function signOutGoogleAccount(silent = false) {
+  forgetForeignNoticeQrTickets();
   clearTimeout(cloudAutoSyncDebounce);
   clearTimeout(rosterAutoSyncDebounce);
   window._pendingCloudAction = window._pendingCloudDoc = null;
