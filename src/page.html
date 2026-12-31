@@ -25,12 +25,21 @@
     <!-- END_SOURCE_ENTRY -->
     <script>
         // Only the host uses Google login. Guests do not need its client library.
-        if (/^https?:$/.test(location.protocol) && !new URLSearchParams(location.search).has('g') && !new URLSearchParams(location.search).has('guest')) {
+        // Compact notice links are fragment-only; malformed compact links still take the guest error route.
+        const compactNoticeFragment = hash => /^#n(?:=|$)/.test(String(hash || ''));
+        if (/^https?:$/.test(location.protocol) && !compactNoticeFragment(location.hash) && !new URLSearchParams(location.search).has('g') && !new URLSearchParams(location.search).has('guest')) {
             const gsi = document.createElement('script');
             gsi.src = 'https://accounts.google.com/gsi/client';
             gsi.async = true;
             document.head.appendChild(gsi);
         }
+        // Same-page hash navigation must not leave a host app (or a prior notice) on screen.
+        // Reload the same first-party URL without putting the key into the query or contacting a shortener.
+        window.addEventListener('hashchange',event=>{
+            const oldHash=event.oldURL ? new URL(event.oldURL).hash : '';
+            const newNotice=new URLSearchParams(location.search);
+            if(compactNoticeFragment(oldHash)||compactNoticeFragment(location.hash)||(newNotice.get('g')==='1'&&newNotice.get('cn')==='1'))location.reload();
+        });
     </script>
 </head>
 <body class="min-h-screen flex flex-col pb-24 lg:pb-10">

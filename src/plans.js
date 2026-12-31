@@ -214,7 +214,7 @@ function workSourcePicker(ent,kind) {
     '<p>只帶入已填文字與危害對策；不沿用簽名、評分、查驗結果、核准或附件。歷史告知單亦須確認是否仍適用。</p>'+
     (ent.detailErrors?.includes('plans')?'<p>文件讀取失敗，請重新整理。</p>':
       choices.length?'<div class="permit-bar"><label class="flex-1">選擇來源文件<select data-work-source-id><option value="">請選擇</option>'+
-        choices.map(r=>'<option value="'+escapeHtml(r.id)+'">'+escapeHtml((r.type==='article213'?'自主評估':isContractorNotice(r)?'行前告知':'作業計畫')+'｜'+r.task+'｜'+r.id)+'</option>').join('')+
+        choices.map(r=>'<option value="'+escapeHtml(r.id)+'">'+escapeHtml((r.type==='article213'?'自主評估':isContractorNotice(r)?'行前告知':'作業計畫')+'｜'+r.task+'｜'+noticeDisplayCode(r.id))+'</option>').join('')+
         '</select></label><button type="button" class="permit-action" data-work-source-import>帶入資料</button></div>':
         '<p>目前無可帶入的來源文件。</p>')+
     (ent.partialDetails?.includes('plans')?'<p>目前僅顯示已載入文件；若需更早紀錄，請關閉本表並先載入完整紀錄。</p>':'')+
@@ -236,11 +236,11 @@ function bindWorkSourcePicker(form,{ent,project,user,getProj,getDb,kind,writable
       const row={...doc.data(),id};
       if(!current()||!doc.exists||doc.metadata?.fromCache||doc.metadata?.hasPendingWrites||!reusableWorkSource(row,kind))throw Error('來源文件版本已變更，請重新整理。');
       const change=apply(row);
-      if(!confirm('帶入 '+id+'，將替換對應的工程及危害內容、清除本表簽名與確認。原文件保留；請重新核對實際內容。確定帶入？'))return;
+      if(!confirm('帶入 '+noticeDisplayCode(id)+'，將替換對應的工程及危害內容、清除本表簽名與確認。原文件保留；請重新核對實際內容。確定帶入？'))return;
       if(!current())return;
       change();
       source=row;
-      status.textContent='已帶入 '+id+' 的文字資料；仍須依現場重新確認及簽認。';
+      status.textContent='已帶入 '+noticeDisplayCode(id)+' 的文字資料；仍須依現場重新確認及簽認。';
     }catch(e){status.textContent='未帶入：'+e.message;}
     finally{busy=false;button.disabled=false;}
   };
@@ -535,7 +535,7 @@ function createWorkPlans({ent, getProj, getDb, withProject, isPmOrAdmin, writabl
     return [
       ['工程概要', [line('工程名稱',row.project),line('業主',row.client),line('送審單位',row.recipient),
         line('作業名稱',row.task),line('地點',row.location),line('承攬廠商',row.contractor),
-        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(row.reusedSourceId?[line('文字資料來源（非核准）',row.reusedSourceId)]:[])]],
+        line('施工期間',row.period),line('現場負責人',row.manager),line('版次說明',row.reason),...(row.reusedSourceId?[line('文字資料來源（非核准）',noticeDisplayCode(row.reusedSourceId))]:[])]],
       ['施工流程與配置', [...workEquipmentDisplayDetails(row.details,row.type).map(item=>line(item.label,item.value)),line('施工程序',row.procedure),line('防護與停工條件',row.controls)]],
       ['風險評估表', [line('評估依據',row.criteria),...(row.riskMethod ? [line('評估方式',row.riskMethod==='matrix'?'3×3 參考矩陣｜'+(row.riskMatrixVersion||''): '公司自訂分級')] : []),...row.risks.map((risk,index)=>
         `<div class="plan-risk-table"><strong>${index+1}. ${esc(risk[0])}</strong><span>${risk.slice(1).map((value,i)=>

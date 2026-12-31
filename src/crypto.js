@@ -1086,7 +1086,7 @@ function mountInAppBrowserBanner() {
 async function cleanupExpiredRemoteRelays() {
   if (window.__tbmExpiredCleanupDone) return;
   window.__tbmExpiredCleanupDone = true;
-  if (new URLSearchParams(location.search).has('g') || new URLSearchParams(location.search).has('guest')) return;
+  if (new URLSearchParams(location.search).has('g') || new URLSearchParams(location.search).has('guest') || (typeof noticeQrMode==='function'&&noticeQrMode())) return;
   const url = typeof relayEndpoint === 'function' ? relayEndpoint() : '';
   if (!url || detectRemoteRelayType(url) !== 'firebase') return;
   const now = Date.now();

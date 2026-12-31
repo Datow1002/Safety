@@ -69,7 +69,7 @@ test('enterprise integrated submission ZIP includes A4 cover, selected snapshots
   const bundle=await dl;
   assert.match(bundle.suggestedFilename(),/^QA-225-廠房送審測試-QA 專業送審包-整合送審包\.zip$/);
   const zip=unzipSync(fs.readFileSync(await bundle.path())),names=Object.keys(zip);
-  for(const key of ['00-送審封面與核對清單.pdf','01-作業計畫書-PL-QA-R01/作業計畫書.pdf','02-已核備風險評估-RA-QA-R01/已核備風險評估.pdf','03-承攬商行前危害告知-CN-cccccccccccccccccccccccccccccccc/承攬商行前危害告知.pdf','04-作業許可-HW-QA01/作業許可.pdf','05-人員／機具資格佐證-QL-dddddddddddddddddddddddddddddddd/資格台帳摘要.pdf']){
+  for(const key of ['00-送審封面與核對清單.pdf','01-作業計畫書-PL-QA-R01/作業計畫書.pdf','02-已核備風險評估-RA-QA-R01/已核備風險評估.pdf','03-承攬商行前危害告知-CCCCCCCC/承攬商行前危害告知.pdf','04-作業許可-HW-QA01/作業許可.pdf','05-人員／機具資格佐證-QL-dddddddddddddddddddddddddddddddd/資格台帳摘要.pdf']){
     // The pack orders documents by category displayed in the selection dialog.
     assert.ok(zip[key],key+' missing: '+names.join(','));
     assert.match(Buffer.from(zip[key]).subarray(0,6).toString(),/^%PDF-/);
@@ -84,6 +84,7 @@ test('enterprise integrated submission ZIP includes A4 cover, selected snapshots
   assert.match(manifest,/外部參考文字，未自動擷取檔案/);
   assert.match(manifest,/已逾效期|已過期|已到期|效期已過/);
   assert.match(manifest,/尚未送件/);
+  assert.match(manifest,/CCCCCCCC ｜ CN-cccccccccccccccccccccccccccccccc/);
   assert.match(manifest,new RegExp(createHash('sha256').update(Buffer.from(pdf)).digest('hex')));
   assert.equal(await p.evaluate(()=>qaWrites.length),0);
   assert.ok((await p.evaluate(()=>qaReads)).every(x=>x[2]==='server'));
